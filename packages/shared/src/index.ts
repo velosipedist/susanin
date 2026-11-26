@@ -278,6 +278,14 @@ export type AdminSessionResponse = {
 	account: AdminAccount;
 };
 
+/** Which sign-in options the API currently offers to the admin app. */
+export type AdminAuthMethodsResponse = {
+	/** Telegram OIDC is configured. */
+	telegram: boolean;
+	/** The local DEV_AUTH demo session is available. */
+	dev: boolean;
+};
+
 /**
  * A section is `empty` when it has no authored field at all, `complete` when it
  * has authored content and no empty field left, and `partial` otherwise. Fields

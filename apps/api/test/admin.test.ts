@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type {
+	AdminAuthMethodsResponse,
 	AdminDashboardResponse,
 	AdminSessionResponse,
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
+import { seedDemoAccount } from '../src/db/seed';
 import { topicFields, topics } from '../src/db/schema';
 import {
+	BASE_NOW,
 	createTestApi,
 	extractCookie,
 	extractSessionCookie,
@@ -250,7 +253,45 @@ describe('admin sign-in over HTTP', () => {
 
 		const response = await api.app.request('/api/admin/auth/login');
 
-		expect(response.status).toBe(503);
+		expect(response.status).toBe(302);
+		expect(response.headers.get('location')).toBe(`${ADMIN_APP_URL}?error=login-unavailable`);
+		api.close();
+	});
+
+	it('reports which admin sign-in methods the API offers', async () => {
+		const api = createTestApi();
+
+		const response = await api.app.request('/api/admin/auth/methods');
+		expect(response.status).toBe(200);
+		expect((await response.json()) as AdminAuthMethodsResponse).toEqual({
+			telegram: false,
+			dev: false
+		});
+		api.close();
+	});
+
+	it('offers the local demo sign-in when DEV_AUTH is on', async () => {
+		const api = createTestApi({ devAuth: true, devTelegramId: 1, adminIds: [1] });
+		seedDemoAccount(api.db, {
+			telegramId: 1,
+			displayName: 'Dev',
+			group: 'B',
+			now: BASE_NOW
+		});
+
+		const methods = await api.app.request('/api/admin/auth/methods');
+		expect((await methods.json()) as AdminAuthMethodsResponse).toEqual({
+			telegram: false,
+			dev: true
+		});
+
+		const login = await api.app.request('/api/dev/session', { method: 'POST' });
+		expect(login.status).toBe(200);
+
+		const session = await api.app.request('/api/admin/session', {
+			headers: { cookie: extractSessionCookie(login) }
+		});
+		expect(((await session.json()) as AdminSessionResponse).account.isAdmin).toBe(true);
 		api.close();
 	});
 });

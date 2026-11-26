@@ -211,9 +211,13 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
+	app.get('/api/admin/auth/methods', (c) => {
+		return c.json({ telegram: Boolean(oidc), dev: config.devAuth });
+	});
+
 	app.get('/api/admin/auth/login', (c) => {
 		if (!oidc) {
-			return c.json({ error: 'admin-login-unavailable' }, 503);
+			return c.redirect(adminLanding(config, 'login-unavailable'));
 		}
 
 		const { verifier, challenge } = createPkcePair();

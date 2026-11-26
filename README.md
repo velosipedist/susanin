@@ -96,11 +96,12 @@ server (port 5174) each proxy `/api` to `http://localhost:3000`.
 
 - Node.js 22.17 or newer and pnpm 11.
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
-- Telegram `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org)
-  for the local Bot API server.
-- The [`telegram-bot-api`](https://github.com/tdlib/telegram-bot-api) binary.
-- Optional for a phone: an HTTPS tunnel (for example
-  [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)).
+- Optional for a phone: an HTTPS URL that reaches the Vite dev server. Any
+  tunnel or reverse proxy works; [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
+  is only one example.
+- Optional: a local Bot API server and Telegram `api_id` / `api_hash` from
+  [my.telegram.org](https://my.telegram.org). Susanin does not need it; see
+  [Optional: local Bot API server](#3-optional-local-bot-api-server).
 
 ## 1. Configure
 
@@ -115,7 +116,9 @@ Fill in `.env`:
 - `INVITE_CODE` — the shared secret.
 - `SESSION_SECRET` — a long random string that signs the session cookie.
 - `BOT_API_SECRET` — a shared secret between the bot and the API.
-- `TELEGRAM_API_BASE` — leave at `http://localhost:8081` for local Bot API mode.
+- `TELEGRAM_API_BASE` — `https://api.telegram.org` for Telegram's cloud Bot API
+  (the default). Set `http://localhost:8081` only if you run the optional local
+  Bot API server.
 - `WEBAPP_URL` — the Mini App URL.
 - `ADMIN_IDS` — comma-separated Telegram ids that may open the admin dashboard.
 - `TELEGRAM_OIDC_CLIENT_ID` / `TELEGRAM_OIDC_CLIENT_SECRET` — from
@@ -134,7 +137,38 @@ cloudflared tunnel --url http://localhost:5173
 # WEBAPP_URL=https://random-words.trycloudflare.com/learn/
 ```
 
-## 2. Start the local Bot API server
+`cloudflared` is just one hosted option. Without a tunnel vendor, run Caddy or
+nginx on a VPS with a DNS name and certificate, forward the Vite port over SSH
+(`ssh -N -R 5173:127.0.0.1:5173 user@vps`), and reverse-proxy the VPS's HTTPS
+site to `127.0.0.1:5173`. Self-hosted `frp` or `rathole` do the same job. The
+learner app proxies `/api` through Vite, so only port 5173 has to be reachable
+from the phone. For a desktop browser, skip the tunnel:
+`http://localhost:5173/learn/` is enough.
+
+## 2. Run the whole stack
+
+```sh
+pnpm full-stack:dev
+```
+
+This starts the API (port 3000), the learner app (5173), the admin app (5174)
+and the bot together, with prefixed logs. Ctrl-C stops all four. It does not
+start the optional local Bot API server. The sections below start each component
+on its own when you want separate terminals.
+
+## 3. Optional: local Bot API server
+
+You do not need this to run Susanin. The bot's calls — `getUpdates`,
+`sendMessage`, `editMessageText` and `answerCallbackQuery` — all work against
+Telegram's cloud Bot API, so leave `TELEGRAM_API_BASE=https://api.telegram.org`
+in `.env` and skip this step.
+
+A local [`telegram-bot-api`](https://github.com/tdlib/telegram-bot-api) server is
+the official Telegram server implementation, not a stub. Run it only when you
+want something the cloud Bot API does not give you: files up to 2 GB instead of
+20 MB, your own request limits and logs, or an HTTP endpoint you control. It
+still talks to Telegram, so it needs `api_id` and `api_hash`, and the same bot
+token can only have one `getUpdates` consumer.
 
 In a separate terminal:
 
@@ -146,11 +180,15 @@ telegram-bot-api \
   --http-port=8081
 ```
 
-The bot only needs `TELEGRAM_API_BASE`; the token path is added automatically.
-Stop any other process that polls the same bot token, because Telegram allows one
-`getUpdates` consumer at a time.
+Then set `TELEGRAM_API_BASE=http://localhost:8081` in `.env` and restart the bot.
+The token path is added automatically. Stop any other process that polls the same
+bot token, because Telegram allows one `getUpdates` consumer at a time.
 
-## 3. Start the API
+If the bot logs `Telegram poll failed: fetch failed` and `http://localhost:8081`
+is not responding, the local server is not running. Either start it, or switch
+`TELEGRAM_API_BASE` back to `https://api.telegram.org` and restart the bot.
+
+## 4. Start the API
 
 ```sh
 pnpm api
@@ -160,7 +198,7 @@ This applies the committed Drizzle migrations to `DATABASE_FILE` (by default
 `apps/api/data/susanin.db`), seeds the 25 placeholder sections and the A–E
 mapping, and listens on `API_PORT`.
 
-## 4. Serve the Mini App
+## 5. Serve the Mini App
 
 ```sh
 pnpm dev
@@ -182,9 +220,8 @@ pnpm admin
 ```
 
 Open <http://localhost:5174/admin/>. The shell loads for anyone but shows no data
-until **Sign in with Telegram** completes the OIDC flow and the callback sets the
-session cookie. A signed-in account without admin rights sees a refusal; the
-data routes return 403 to it directly as well.
+until a sign-in method sets the session cookie. A signed-in account without admin
+rights sees a refusal; the data routes return 403 to it directly as well.
 
 The login uses PKCE. The API builds the authorization URL, stores the verifier
 in a short-lived signed cookie, exchanges the code server-side, verifies the
@@ -192,7 +229,13 @@ in a short-lived signed cookie, exchanges the code server-side, verifies the
 the shared session cookie. Register the redirect URI in BotFather before trying
 it against Telegram.
 
-## 6. Start the bot
+For local development without OIDC credentials, set `DEV_AUTH=true` and put the
+demo account's Telegram id in `ADMIN_IDS` (with the defaults, `ADMIN_IDS=1`).
+The sign-in panel then offers **Use the local demo account**, which uses the
+same `POST /api/dev/session` as the learner app. **Leave `DEV_AUTH=false`
+anywhere real.**
+
+## 7. Start the bot
 
 In another terminal:
 
@@ -300,6 +343,7 @@ observable behaviour, not private helpers or SQL shapes.
 
 | Command | Purpose |
 | --- | --- |
+| `pnpm full-stack:dev` | Run the API, learner app, admin app and bot together |
 | `pnpm api` | Run the Hono API (applies migrations and seeds content) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |

@@ -5,6 +5,7 @@
 		isGroup,
 		isSide,
 		type AdminAccount,
+		type AdminAuthMethodsResponse,
 		type AdminCohortResponse,
 		type AdminDashboardResponse,
 		type AdminPeopleResponse,
@@ -50,6 +51,8 @@
 	};
 
 	let view = $state<View>({ status: 'loading' });
+	let authMethods = $state<AdminAuthMethodsResponse | null>(null);
+	let devSigningIn = $state(false);
 	let loginMessage = $state('');
 	let actionMessage = $state('');
 	let editor = $state<EditorState | null>(null);
@@ -57,8 +60,38 @@
 
 	onMount(() => {
 		loginMessage = loginErrorMessage(new URLSearchParams(window.location.search).get('error'));
+		void loadAuthMethods();
 		void load();
 	});
+
+	async function loadAuthMethods(): Promise<void> {
+		const response = await request('/api/admin/auth/methods');
+		if (!response?.ok) return;
+		authMethods = (await response.json()) as AdminAuthMethodsResponse;
+	}
+
+	async function signInWithDevAccount(): Promise<void> {
+		devSigningIn = true;
+		loginMessage = '';
+
+		const response = await postApi('/api/dev/session', {});
+		devSigningIn = false;
+
+		if (!response) {
+			loginMessage = 'The API could not be reached. Try again in a moment.';
+			return;
+		}
+
+		if (!response.ok) {
+			loginMessage =
+				response.status === 404
+					? 'The local demo account is not available. Restart the API with DEV_AUTH=true.'
+					: 'Local sign-in failed. Try again.';
+			return;
+		}
+
+		await load();
+	}
 
 	async function load(): Promise<void> {
 		const session = await request('/api/admin/session');
@@ -509,7 +542,7 @@
 			case 'login-failed':
 				return 'Telegram sign-in did not complete. Try again.';
 			case 'login-unavailable':
-				return 'Admin sign-in is not configured on this server.';
+				return 'Admin sign-in is not configured. Set the Telegram OIDC credentials, or enable DEV_AUTH for local work.';
 			default:
 				return '';
 		}
@@ -555,7 +588,31 @@
 				Admins sign in with their Telegram account. Editing happens here on a desktop browser;
 				learning stays in the Mini App.
 			</p>
-			<a class="button" href="/api/admin/auth/login">Sign in with Telegram</a>
+			{#if authMethods === null}
+				<p class="muted">Checking sign-in options…</p>
+			{:else}
+				<div class="sign-in-actions">
+					{#if authMethods.telegram}
+						<a class="button" href="/api/admin/auth/login">Sign in with Telegram</a>
+					{/if}
+					{#if authMethods.dev}
+						<button
+							class="button"
+							type="button"
+							disabled={devSigningIn}
+							onclick={() => void signInWithDevAccount()}
+						>
+							{devSigningIn ? 'Signing in…' : 'Use the local demo account'}
+						</button>
+					{/if}
+				</div>
+				{#if !authMethods.telegram && !authMethods.dev}
+					<p class="notice notice-error" role="alert">
+						Admin sign-in is not configured. Set TELEGRAM_OIDC_CLIENT_ID and
+						TELEGRAM_OIDC_CLIENT_SECRET, or set DEV_AUTH=true for local development.
+					</p>
+				{/if}
+			{/if}
 		</section>
 	{:else if view.status === 'forbidden'}
 		<section class="panel sign-in">
@@ -564,6 +621,12 @@
 				Signed in as {view.account.displayName}, but this account does not have admin rights.
 				Ask an existing admin or the owner to grant them.
 			</p>
+			{#if authMethods?.dev}
+				<p class="muted">
+					Local development: add Telegram id {view.account.telegramId} to ADMIN_IDS in .env,
+					then restart the API and sign in again.
+				</p>
+			{/if}
 			<a class="button button-quiet" href="/learn/">Open the learner app</a>
 		</section>
 	{:else if view.status === 'unavailable'}
@@ -1110,6 +1173,17 @@
 		font-weight: 650;
 		text-decoration: none;
 		cursor: pointer;
+	}
+
+	.button:disabled {
+		cursor: wait;
+		opacity: 0.65;
+	}
+
+	.sign-in-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
 	}
 
 	.button-quiet {

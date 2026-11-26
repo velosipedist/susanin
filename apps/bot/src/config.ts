@@ -1,7 +1,7 @@
 export type Config = {
 	/** BotFather token; also used by a local Bot API server. */
 	token: string;
-	/** Root of the Telegram Bot API, e.g. http://localhost:8081 or https://api.telegram.org. */
+	/** Root of the Telegram Bot API: https://api.telegram.org, or a local server. */
 	apiBase: string;
 	/** Root of the Susanin API that owns accounts, groups and content. */
 	serviceUrl: string;
@@ -31,7 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
 	return {
 		token,
-		apiBase: (env.TELEGRAM_API_BASE?.trim() || 'http://localhost:8081').replace(/\/+$/, ''),
+		apiBase: (env.TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org').replace(/\/+$/, ''),
 		serviceUrl: (env.API_URL?.trim() || 'http://localhost:3000').replace(/\/+$/, ''),
 		serviceSecret,
 		webAppUrl: parsed.toString()

@@ -297,9 +297,14 @@ function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isLocalApiBase(apiBase: string): boolean {
+	return /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(apiBase);
+}
+
 async function poll(): Promise<void> {
 	let offset = 0;
 	let stopping = false;
+	let warnedAboutLocalApi = false;
 
 	for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 		process.on(signal, () => {
@@ -338,6 +343,12 @@ async function poll(): Promise<void> {
 				);
 			} else {
 				console.error(`Telegram poll failed: ${describe(error)}. Retrying in 3s.`);
+				if (!warnedAboutLocalApi && isLocalApiBase(config.apiBase)) {
+					warnedAboutLocalApi = true;
+					console.error(
+						`No Bot API server answered at ${config.apiBase}. Start telegram-bot-api, or set TELEGRAM_API_BASE=https://api.telegram.org in .env.`
+					);
+				}
 			}
 
 			await delay(3_000);
