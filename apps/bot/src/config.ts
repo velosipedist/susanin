@@ -1,3 +1,5 @@
+import { resolveWebAppTarget, type WebAppTarget } from './web-app';
+
 export type Config = {
 	/** BotFather token; also used by a local Bot API server. */
 	token: string;
@@ -7,8 +9,8 @@ export type Config = {
 	serviceUrl: string;
 	/** Shared secret the bot presents to the Susanin API's internal routes. */
 	serviceSecret: string;
-	/** Mini App URL. */
-	webAppUrl: string;
+	/** Mini App URL and the kind of button Telegram will accept for it. */
+	webApp: WebAppTarget;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -16,16 +18,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	const serviceSecret = required(env, 'BOT_API_SECRET');
 	const webAppUrl = required(env, 'WEBAPP_URL');
 
-	let parsed: URL;
+	let webApp: WebAppTarget;
 	try {
-		parsed = new URL(webAppUrl);
+		webApp = resolveWebAppTarget(webAppUrl);
 	} catch {
 		throw new Error('WEBAPP_URL must be a valid absolute URL, for example http://localhost:5173/learn/');
 	}
 
-	if (parsed.protocol !== 'https:') {
+	if (webApp.kind === 'browser') {
 		console.warn(
-			'WEBAPP_URL is not HTTPS. Telegram requires HTTPS for Mini App buttons; use a tunnel when opening from a phone. A browser can still open this URL directly.'
+			'WEBAPP_URL cannot open a Telegram Mini App. Telegram accepts only a public HTTPS URL in buttons; the bot will send a plain browser button instead. Use an HTTPS tunnel URL when you need Telegram initData.'
 		);
 	}
 
@@ -34,7 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		apiBase: (env.TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org').replace(/\/+$/, ''),
 		serviceUrl: (env.API_URL?.trim() || 'http://localhost:3000').replace(/\/+$/, ''),
 		serviceSecret,
-		webAppUrl: parsed.toString()
+		webApp
 	};
 }
 

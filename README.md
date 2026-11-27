@@ -119,7 +119,9 @@ Fill in `.env`:
 - `TELEGRAM_API_BASE` — `https://api.telegram.org` for Telegram's cloud Bot API
   (the default). Set `http://localhost:8081` only if you run the optional local
   Bot API server.
-- `WEBAPP_URL` — the Mini App URL.
+- `WEBAPP_URL` — the Mini App URL. Telegram accepts a Web App button only for a
+  public HTTPS URL; with `http://localhost` the bot sends a plain browser button
+  instead. Use an HTTPS tunnel URL to get the in-Telegram Mini App.
 - `ADMIN_IDS` — comma-separated Telegram ids that may open the admin dashboard.
 - `TELEGRAM_OIDC_CLIENT_ID` / `TELEGRAM_OIDC_CLIENT_SECRET` — from
   BotFather → your bot → **Login Widget**; leave both blank to disable admin
@@ -143,7 +145,10 @@ nginx on a VPS with a DNS name and certificate, forward the Vite port over SSH
 site to `127.0.0.1:5173`. Self-hosted `frp` or `rathole` do the same job. The
 learner app proxies `/api` through Vite, so only port 5173 has to be reachable
 from the phone. For a desktop browser, skip the tunnel:
-`http://localhost:5173/learn/` is enough.
+`http://localhost:5173/learn/` is enough. The bot still cannot put that URL in a
+Web App button, because Telegram rejects HTTP and `localhost` even on Telegram
+Desktop; it sends a plain **Open Susanin** browser button instead. Set the
+`WEBAPP_URL` to the tunnel URL when you need the real in-Telegram Mini App.
 
 ## 2. Run the whole stack
 

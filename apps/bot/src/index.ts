@@ -9,6 +9,7 @@ import {
 	type TelegramUpdate,
 	type TelegramUser
 } from './telegram';
+import { openKeyboard } from './web-app';
 
 const config = loadConfigOrExit();
 
@@ -55,15 +56,6 @@ function groupKeyboard(current?: Group): InlineKeyboardMarkup {
 				text: current === group ? `${group} ✓` : group,
 				callback_data: `group:${group}`
 			}))
-		]
-	};
-}
-
-function openKeyboard(): InlineKeyboardMarkup {
-	return {
-		inline_keyboard: [
-			[{ text: 'Open Susanin', web_app: { url: config.webAppUrl } }],
-			[{ text: 'Change group', callback_data: 'change-group' }]
 		]
 	};
 }
@@ -121,7 +113,7 @@ async function showReady(chatId: number, state: ChatState, group: Group): Promis
 		chatId,
 		state,
 		`Group ${group} selected.\n\nTap Open Susanin to start studying.`,
-		openKeyboard()
+		openKeyboard(config.webApp)
 	);
 }
 
@@ -316,7 +308,7 @@ async function poll(): Promise<void> {
 
 	console.log(`Susanin bot polling ${config.apiBase}`);
 	console.log(`Susanin API: ${config.serviceUrl}`);
-	console.log(`Mini App URL: ${config.webAppUrl}`);
+	console.log(`Mini App URL: ${config.webApp.url}`);
 
 	while (!stopping) {
 		try {
