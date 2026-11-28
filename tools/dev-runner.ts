@@ -23,7 +23,7 @@ export type ChildProcessHandle = {
 export type SpawnFunction = (
 	command: string,
 	args: readonly string[],
-	options: { detached: boolean; stdio: ['ignore', 'pipe', 'pipe'] }
+	options: { detached: boolean; stdio: ['ignore', 'pipe', 'pipe']; env: NodeJS.ProcessEnv }
 ) => ChildProcessHandle;
 
 export type SignalSource = {
@@ -39,6 +39,8 @@ export type DevStackOptions = {
 	signals?: SignalSource;
 	kill?: (child: ChildProcessHandle, signal: NodeJS.Signals) => void;
 	killTimeoutMs?: number;
+	/** Run-specific variables layered over the runner's environment. */
+	env?: NodeJS.ProcessEnv;
 };
 
 export type DevStack = {
@@ -93,6 +95,7 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 	const signals = options.signals ?? process;
 	const kill = options.kill ?? killProcessTree;
 	const killTimeoutMs = options.killTimeoutMs ?? 5_000;
+	const env = { ...process.env, ...options.env };
 
 	type Running = { spec: DevProcess; child: ChildProcessHandle; exited: boolean };
 	const running: Running[] = [];
@@ -189,7 +192,8 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		try {
 			const child = spawnChild(spec.command, spec.args, {
 				detached: process.platform !== 'win32',
-				stdio: ['ignore', 'pipe', 'pipe']
+				stdio: ['ignore', 'pipe', 'pipe'],
+				env
 			});
 			const entry: Running = { spec, child, exited: false };
 			running.push(entry);
@@ -227,7 +231,7 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 	};
 }
 
-function killProcessTree(child: ChildProcessHandle, signal: NodeJS.Signals): void {
+export function killProcessTree(child: ChildProcessHandle, signal: NodeJS.Signals): void {
 	if (process.platform !== 'win32' && child.pid !== undefined) {
 		try {
 			process.kill(-child.pid, signal);

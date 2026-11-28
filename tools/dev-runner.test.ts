@@ -84,6 +84,29 @@ test('prefixes each child log line with its process name', async () => {
 	await stack.done;
 });
 
+test('passes run-specific environment to every child', async () => {
+	const envs: NodeJS.ProcessEnv[] = [];
+	const spawn: SpawnFunction = (_command, _args, options) => {
+		envs.push(options.env);
+		return new FakeChild();
+	};
+	const signals = fakeSignals();
+	const stack = startDevStack({
+		spawn,
+		signals,
+		output: new PassThrough(),
+		env: { WEBAPP_URL: 'https://localhost.konev.hk/learn/', DEV_AUTH: 'false' },
+		kill: (child, signal) => (child as FakeChild).emit('exit', 0, signal)
+	});
+
+	assert.equal(envs.length, 4);
+	assert.ok(envs.every((env) => env.WEBAPP_URL === 'https://localhost.konev.hk/learn/'));
+	assert.ok(envs.every((env) => env.DEV_AUTH === 'false'));
+
+	signals.emit('SIGINT');
+	await stack.done;
+});
+
 test('a nonzero child exit stops the stack and propagates the code', async () => {
 	const { spawn, spawned } = fakeSpawn();
 	const signals = fakeSignals();

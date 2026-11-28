@@ -1,4 +1,6 @@
 import { parseRunnerArgs, startDevStack, type RunnerArgs } from './dev-runner';
+import { loadTunnelConfig } from './ssh-tunnel';
+import { startTunneledStack } from './tunneled-stack';
 
 const USAGE = 'Usage: pnpm full-stack:dev [--with-ssh-tunnel]';
 
@@ -15,11 +17,14 @@ try {
 	fail(`${message}\n\n${USAGE}`);
 }
 
-if (options.withSshTunnel) {
-	fail(
-		'--with-ssh-tunnel is not available yet. Run pnpm full-stack:dev without it, or set up the tunnel by hand (see README.md).'
-	);
+let stack: ReturnType<typeof startDevStack>;
+try {
+	stack = options.withSshTunnel
+		? startTunneledStack({ tunnel: loadTunnelConfig() })
+		: startDevStack();
+} catch (error) {
+	const message = error instanceof Error ? error.message : String(error);
+	fail(message);
 }
 
-const stack = startDevStack();
 process.exit(await stack.done);
