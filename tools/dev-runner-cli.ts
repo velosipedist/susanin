@@ -1,21 +1,25 @@
-import { parseRunnerArgs, startDevStack } from './dev-runner';
+import { parseRunnerArgs, startDevStack, type RunnerArgs } from './dev-runner';
 
-let options: ReturnType<typeof parseRunnerArgs>;
+const USAGE = 'Usage: pnpm full-stack:dev [--with-ssh-tunnel]';
+
+function fail(message: string): never {
+	console.error(message);
+	process.exit(2);
+}
+
+let options: RunnerArgs;
 try {
 	options = parseRunnerArgs(process.argv.slice(2));
 } catch (error) {
 	const message = error instanceof Error ? error.message : String(error);
-	console.error(`${message}\n\nUsage: pnpm full-stack:dev [--with-ssh-tunnel]`);
-	process.exit(2);
+	fail(`${message}\n\n${USAGE}`);
 }
 
 if (options.withSshTunnel) {
-	console.error(
+	fail(
 		'--with-ssh-tunnel is not available yet. Run pnpm full-stack:dev without it, or set up the tunnel by hand (see README.md).'
 	);
-	process.exit(2);
 }
 
 const stack = startDevStack();
-const code = await stack.done;
-process.exit(code);
+process.exit(await stack.done);

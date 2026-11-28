@@ -90,7 +90,7 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 	const spawnChild = options.spawn ?? realSpawn;
 	const output = options.output ?? process.stdout;
 	const stderr = options.stderr ?? options.output ?? process.stderr;
-	const signals = options.signals ?? (process as unknown as SignalSource);
+	const signals = options.signals ?? process;
 	const kill = options.kill ?? killProcessTree;
 	const killTimeoutMs = options.killTimeoutMs ?? 5_000;
 
@@ -128,6 +128,20 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		return running.every((entry) => entry.exited);
 	}
 
+	function finishIfAllExited(): void {
+		if (allExited()) {
+			complete(exitCode);
+		}
+	}
+
+	function signalChild(entry: Running, signal: NodeJS.Signals): void {
+		try {
+			kill(entry.child, signal);
+		} catch {
+			entry.child.kill(signal);
+		}
+	}
+
 	function requestStop(code: number): void {
 		if (finished) {
 			return;
@@ -138,28 +152,17 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 			forceTimer = setTimeout(() => {
 				for (const entry of running) {
 					if (!entry.exited) {
-						try {
-							kill(entry.child, 'SIGKILL');
-						} catch {
-							entry.child.kill('SIGKILL');
-						}
+						signalChild(entry, 'SIGKILL');
 					}
 				}
 			}, killTimeoutMs);
 			for (const entry of running) {
-				if (entry.exited) {
-					continue;
-				}
-				try {
-					kill(entry.child, 'SIGTERM');
-				} catch {
-					entry.child.kill('SIGTERM');
+				if (!entry.exited) {
+					signalChild(entry, 'SIGTERM');
 				}
 			}
 		}
-		if (allExited()) {
-			complete(exitCode);
-		}
+		finishIfAllExited();
 	}
 
 	function handleExit(
@@ -171,16 +174,12 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		if (finished) {
 			return;
 		}
-		if (stopping) {
-			if (allExited()) {
-				complete(exitCode);
-			}
-			return;
+		if (!stopping) {
+			const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
+			stderr.write(`[${entry.spec.name}] exited with ${reason}; stopping the stack\n`);
 		}
-
-		const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
-		stderr.write(`[${entry.spec.name}] exited with ${reason}; stopping the stack\n`);
-		requestStop(code && code !== 0 ? code : 1);
+		// Propagate a nonzero code; a clean exit or a signal still fails the stack.
+		requestStop(code === null || code === 0 ? 1 : code);
 	}
 
 	for (const spec of specs) {
@@ -208,12 +207,6 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 				}
 				entry.exited = true;
 				stderr.write(`[${spec.name}] could not start: ${error.message}\n`);
-				if (stopping) {
-					if (allExited()) {
-						complete(exitCode);
-					}
-					return;
-				}
 				requestStop(1);
 			});
 		} catch (error) {
@@ -223,9 +216,7 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		}
 	}
 
-	if (running.length === 0 || (stopping && allExited())) {
-		complete(exitCode);
-	}
+	finishIfAllExited();
 
 	return {
 		done,

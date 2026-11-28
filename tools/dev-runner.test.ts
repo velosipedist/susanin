@@ -10,6 +10,8 @@ import {
 	type SpawnFunction
 } from './dev-runner';
 
+let nextPid = 0;
+
 class FakeChild extends EventEmitter implements ChildProcessHandle {
 	readonly stdout = new PassThrough();
 	readonly stderr = new PassThrough();
@@ -19,8 +21,6 @@ class FakeChild extends EventEmitter implements ChildProcessHandle {
 		return true;
 	}
 }
-
-let nextPid = 0;
 
 type Spawned = {
 	child: FakeChild;
@@ -57,10 +57,10 @@ function tick(): Promise<void> {
 
 test('starts the four app dev servers and nothing else', () => {
 	assert.deepEqual(
-		DEFAULT_PROCESSES.map((process) => process.name),
+		DEFAULT_PROCESSES.map((spec) => spec.name),
 		['api', 'learn', 'admin', 'bot']
 	);
-	assert.ok(DEFAULT_PROCESSES.every((process) => process.command !== 'ssh'));
+	assert.ok(DEFAULT_PROCESSES.every((spec) => spec.command !== 'ssh'));
 });
 
 test('prefixes each child log line with its process name', async () => {
@@ -122,7 +122,7 @@ test('Ctrl-C stops every child and exits with 130', async () => {
 
 	assert.equal(await stack.done, 130);
 	assert.equal(killed.length, spawned.length);
-	assert.equal(killed.every((signal) => signal === 'SIGTERM'), true);
+	assert.ok(killed.every((signal) => signal === 'SIGTERM'));
 });
 
 test('a child that cannot start stops the stack with code 1', async () => {
@@ -140,7 +140,36 @@ test('a child that cannot start stops the stack with code 1', async () => {
 	assert.equal(await stack.done, 1);
 });
 
+test('a child that ignores SIGTERM is killed after the timeout', async () => {
+	const { spawn, spawned } = fakeSpawn();
+	const signals = fakeSignals();
+	const killed: string[] = [];
+	const stack = startDevStack({
+		spawn,
+		signals,
+		output: new PassThrough(),
+		killTimeoutMs: 1,
+		kill: (child, signal) => {
+			killed.push(signal);
+			if (signal === 'SIGKILL') {
+				(child as FakeChild).emit('exit', null, 'SIGKILL');
+			}
+		}
+	});
+
+	signals.emit('SIGINT');
+
+	assert.equal(await stack.done, 130);
+	assert.equal(killed.length, spawned.length * 2);
+	assert.ok(killed.slice(0, spawned.length).every((signal) => signal === 'SIGTERM'));
+	assert.ok(killed.slice(spawned.length).every((signal) => signal === 'SIGKILL'));
+});
+
 test('the tunnel flag stays off unless asked for', () => {
 	assert.deepEqual(parseRunnerArgs([]), { withSshTunnel: false });
 	assert.deepEqual(parseRunnerArgs(['--with-ssh-tunnel']), { withSshTunnel: true });
+});
+
+test('an unknown option is rejected', () => {
+	assert.throws(() => parseRunnerArgs(['--nope']), /Unknown option: --nope/);
 });
