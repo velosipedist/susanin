@@ -157,9 +157,10 @@ pnpm full-stack:dev
 ```
 
 This starts the API (port 3000), the learner app (5173), the admin app (5174)
-and the bot together, with prefixed logs. Ctrl-C stops all four. It does not
-start the optional local Bot API server. The sections below start each component
-on its own when you want separate terminals.
+and the bot together, with prefixed logs. Ctrl-C stops all four. If one component
+exits, the runner stops the other three and the command exits nonzero. It does
+not start the optional local Bot API server. The sections below start each
+component on its own when you want separate terminals.
 
 ## 3. Optional: local Bot API server
 
@@ -359,4 +360,4 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
 | `pnpm typecheck` | Type-check every workspace package |
-| `pnpm test` | Run the API test suite |
+| `pnpm test` | Run the API, bot and dev-runner tests |
