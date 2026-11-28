@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { errorMessage } from './errors';
 
 /** One long-running process that makes up the development stack. */
 export type DevProcess = {
@@ -137,11 +138,11 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		}
 	}
 
-	function signalChild(entry: Running, signal: NodeJS.Signals): void {
-		try {
-			kill(entry.child, signal);
-		} catch {
-			entry.child.kill(signal);
+	function signalRunning(signal: NodeJS.Signals): void {
+		for (const entry of running) {
+			if (!entry.exited) {
+				sendSignal(entry.child, signal, kill);
+			}
 		}
 	}
 
@@ -152,18 +153,8 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 		if (!stopping) {
 			stopping = true;
 			exitCode = code;
-			forceTimer = setTimeout(() => {
-				for (const entry of running) {
-					if (!entry.exited) {
-						signalChild(entry, 'SIGKILL');
-					}
-				}
-			}, killTimeoutMs);
-			for (const entry of running) {
-				if (!entry.exited) {
-					signalChild(entry, 'SIGTERM');
-				}
-			}
+			forceTimer = setTimeout(() => signalRunning('SIGKILL'), killTimeoutMs);
+			signalRunning('SIGTERM');
 		}
 		finishIfAllExited();
 	}
@@ -214,8 +205,7 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 				requestStop(1);
 			});
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			stderr.write(`[${spec.name}] could not start: ${message}\n`);
+			stderr.write(`[${spec.name}] could not start: ${errorMessage(error)}\n`);
 			requestStop(1);
 		}
 	}
@@ -229,6 +219,20 @@ export function startDevStack(options: DevStackOptions = {}): DevStack {
 			return done;
 		}
 	};
+}
+
+/** Signal a child through the injected killer. */
+export function sendSignal(
+	child: ChildProcessHandle,
+	signal: NodeJS.Signals,
+	kill: (child: ChildProcessHandle, signal: NodeJS.Signals) => void
+): void {
+	try {
+		kill(child, signal);
+	} catch {
+		// The tree killer can fail once the process group is gone; try the child.
+		child.kill(signal);
+	}
 }
 
 export function killProcessTree(child: ChildProcessHandle, signal: NodeJS.Signals): void {

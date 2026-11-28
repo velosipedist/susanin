@@ -393,4 +393,4 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
 | `pnpm typecheck` | Type-check every workspace package |
-| `pnpm test` | Run the API, bot and dev-runner tests |
+| `pnpm test` | Run every package's tests and the dev-runner tests |

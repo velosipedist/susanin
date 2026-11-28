@@ -2,11 +2,13 @@ import { spawn } from 'node:child_process';
 import {
 	killProcessTree,
 	prefixLines,
+	sendSignal,
 	startDevStack,
 	type ChildProcessHandle,
 	type DevStack,
 	type SpawnFunction
 } from './dev-runner';
+import { errorMessage } from './errors';
 import {
 	sshForwardArgs,
 	tunnelEnv,
@@ -43,8 +45,8 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 	const stderr = options.stderr ?? options.output ?? process.stderr;
 	const kill = options.kill ?? killProcessTree;
 	const killTimeoutMs = options.killTimeoutMs ?? 5_000;
-	const waitForLearner = options.waitForLearner ?? ((port: number) => waitForPort(port));
-	const verify = options.verify ?? ((target: TunnelConfig) => verifyTunnel(target));
+	const waitForLearner = options.waitForLearner ?? waitForPort;
+	const verify = options.verify ?? verifyTunnel;
 
 	let settle!: (code: number) => void;
 	const done = new Promise<number>((resolve) => {
@@ -66,20 +68,20 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 			return;
 		}
 		finished = true;
-		if (killTimer) {
-			clearTimeout(killTimer);
-		}
 		settle(requestedCode ?? stackCode);
 	}
 
-	function signalTunnel(signal: NodeJS.Signals): void {
-		if (!tunnel) {
-			return;
+	function markTunnelExited(): void {
+		tunnelExited = true;
+		if (killTimer) {
+			clearTimeout(killTimer);
+			killTimer = undefined;
 		}
-		try {
-			kill(tunnel, signal);
-		} catch {
-			tunnel.kill(signal);
+	}
+
+	function signalTunnel(signal: NodeJS.Signals): void {
+		if (tunnel) {
+			sendSignal(tunnel, signal, kill);
 		}
 	}
 
@@ -108,10 +110,7 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 	}
 
 	function handleTunnelExit(code: number | null, signal: NodeJS.Signals | null): void {
-		tunnelExited = true;
-		if (killTimer) {
-			clearTimeout(killTimer);
-		}
+		markTunnelExited();
 		if (finished) {
 			return;
 		}
@@ -133,8 +132,7 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 				env: { ...process.env }
 			});
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			stderr.write(`[tunnel] could not start SSH: ${message}\n`);
+			stderr.write(`[tunnel] could not start SSH: ${errorMessage(error)}\n`);
 			requestExit(1);
 			return false;
 		}
@@ -151,10 +149,7 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 			if (tunnelExited || finished) {
 				return;
 			}
-			tunnelExited = true;
-			if (killTimer) {
-				clearTimeout(killTimer);
-			}
+			markTunnelExited();
 			stderr.write(`[tunnel] could not start SSH: ${error.message}\n`);
 			requestExit(1);
 		});
@@ -172,8 +167,7 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 			if (finished) {
 				return;
 			}
-			const message = error instanceof Error ? error.message : String(error);
-			stderr.write(`[tunnel] ${message}\n`);
+			stderr.write(`[tunnel] ${errorMessage(error)}\n`);
 			requestExit(1);
 			return;
 		}
@@ -196,8 +190,7 @@ export function startTunneledStack(options: TunneledStackOptions): DevStack {
 			if (finished) {
 				return;
 			}
-			const message = error instanceof Error ? error.message : String(error);
-			stderr.write(`[tunnel] startup check failed: ${message}\n`);
+			stderr.write(`[tunnel] startup check failed: ${errorMessage(error)}\n`);
 			requestExit(1);
 		}
 	}

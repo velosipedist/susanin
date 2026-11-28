@@ -6,53 +6,12 @@ import {
 	DEFAULT_PROCESSES,
 	parseRunnerArgs,
 	startDevStack,
-	type ChildProcessHandle,
 	type SpawnFunction
 } from './dev-runner';
-
-let nextPid = 0;
-
-class FakeChild extends EventEmitter implements ChildProcessHandle {
-	readonly stdout = new PassThrough();
-	readonly stderr = new PassThrough();
-	readonly pid = 1000 + nextPid++;
-
-	kill(): boolean {
-		return true;
-	}
-}
-
-type Spawned = {
-	child: FakeChild;
-	command: string;
-	args: readonly string[];
-};
-
-function fakeSpawn(): { spawn: SpawnFunction; spawned: Spawned[] } {
-	const spawned: Spawned[] = [];
-	const spawn: SpawnFunction = (command, args) => {
-		const child = new FakeChild();
-		spawned.push({ child, command, args });
-		return child;
-	};
-	return { spawn, spawned };
-}
+import { FakeChild, captureOutput, fakeSpawn, tick } from './test-fakes';
 
 function fakeSignals(): EventEmitter {
 	return new EventEmitter();
-}
-
-function captureOutput(): { output: PassThrough; text: () => string } {
-	const output = new PassThrough();
-	let text = '';
-	output.on('data', (chunk) => {
-		text += chunk.toString();
-	});
-	return { output, text: () => text };
-}
-
-function tick(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 test('starts the four app dev servers and nothing else', () => {

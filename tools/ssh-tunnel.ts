@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net';
+import { errorMessage } from './errors';
 
 export type TunnelConfig = {
 	/** Local learner dev server port, shared with apps/learn (LEARN_PORT). */
@@ -16,8 +17,8 @@ const REQUIRED_HINT = 'Copy .env.example to .env and fill it in.';
 
 export function loadTunnelConfig(env: NodeJS.ProcessEnv = process.env): TunnelConfig {
 	return {
-		learnPort: parsePort(env.LEARN_PORT, 'LEARN_PORT', DEFAULT_LEARN_PORT),
-		remotePort: parsePort(env.WEBAPP_TUNNEL_PORT, 'WEBAPP_TUNNEL_PORT', undefined, true),
+		learnPort: parseLearnPort(env.LEARN_PORT),
+		remotePort: parseRequiredPort(env.WEBAPP_TUNNEL_PORT, 'WEBAPP_TUNNEL_PORT'),
 		publicUrl: parsePublicUrl(env.WEBAPP_TUNNEL_URL),
 		sshHost: parseSshHost(env.TUNNEL_SSH_HOST)
 	};
@@ -55,13 +56,17 @@ export function sshForwardArgs(config: TunnelConfig): string[] {
 	];
 }
 
-export type TunnelCheckOptions = {
-	fetch?: typeof fetch;
-	/** How long to wait for nginx, the API and the forward to settle. */
+/** Polling knobs shared by the startup checks. */
+export type RetryOptions = {
+	/** How long to keep retrying before giving up. */
 	timeoutMs?: number;
 	intervalMs?: number;
 	delay?: (ms: number) => Promise<void>;
 	now?: () => number;
+};
+
+export type TunnelCheckOptions = RetryOptions & {
+	fetch?: typeof fetch;
 };
 
 /**
@@ -85,7 +90,7 @@ export async function verifyTunnel(
 			await checkOnce(config, fetchImpl);
 			return;
 		} catch (error) {
-			if (error instanceof DevAuthOnError) {
+			if (error instanceof NonRetryableTunnelError) {
 				throw error;
 			}
 			if (now() >= deadline) {
@@ -96,7 +101,8 @@ export async function verifyTunnel(
 	}
 }
 
-class DevAuthOnError extends Error {}
+/** A check failure that retrying cannot fix, so the run must stop. */
+class NonRetryableTunnelError extends Error {}
 
 async function checkOnce(config: TunnelConfig, fetchImpl: typeof fetch): Promise<void> {
 	const hint = nginxHint(config);
@@ -105,8 +111,9 @@ async function checkOnce(config: TunnelConfig, fetchImpl: typeof fetch): Promise
 	try {
 		publicResponse = await fetchImpl(config.publicUrl, { method: 'GET', redirect: 'manual' });
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`Could not reach ${config.publicUrl.href}: ${message}. ${hint}`);
+		throw new Error(
+			`Could not reach ${config.publicUrl.href}: ${errorMessage(error)}. ${hint}`
+		);
 	}
 
 	if (publicResponse.status < 200 || publicResponse.status >= 400) {
@@ -123,12 +130,13 @@ async function checkOnce(config: TunnelConfig, fetchImpl: typeof fetch): Promise
 			redirect: 'manual'
 		});
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`Could not reach ${devSessionUrl.href}: ${message}. ${hint}`);
+		throw new Error(
+			`Could not reach ${devSessionUrl.href}: ${errorMessage(error)}. ${hint}`
+		);
 	}
 
 	if (devSessionResponse.status === 200) {
-		throw new DevAuthOnError(
+		throw new NonRetryableTunnelError(
 			`POST ${devSessionUrl.href} returned 200, so DEV_AUTH is on through the tunnel. ` +
 				'The tunnel run forces DEV_AUTH=false; restart with pnpm full-stack:dev --with-ssh-tunnel ' +
 				'and check that .env does not override it. ' +
@@ -152,12 +160,8 @@ function nginxHint(config: TunnelConfig): string {
 	);
 }
 
-export type WaitForPortOptions = {
+export type WaitForPortOptions = RetryOptions & {
 	probe?: (port: number) => Promise<boolean>;
-	timeoutMs?: number;
-	intervalMs?: number;
-	delay?: (ms: number) => Promise<void>;
-	now?: () => number;
 };
 
 /** Wait until the learner dev server accepts connections on its loopback port. */
@@ -207,48 +211,36 @@ function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function parsePort(
-	value: string | undefined,
-	name: string,
-	fallback: number | undefined,
-	required = false
-): number {
-	if (value === undefined) {
-		if (fallback !== undefined) {
-			return fallback;
-		}
-		throw new Error(requiredHint(name, required));
-	}
+function parseLearnPort(value: string | undefined): number {
+	return value === undefined ? DEFAULT_LEARN_PORT : parsePort(value, 'LEARN_PORT');
+}
 
+function parseRequiredPort(value: string | undefined, name: string): number {
+	if (!value?.trim()) {
+		throw new Error(requiredHint(name));
+	}
+	return parsePort(value, name);
+}
+
+function parsePort(value: string, name: string): number {
 	const trimmed = value.trim();
-	if (!/^\d+$/.test(trimmed)) {
-		throw new Error(
-			required && !trimmed
-				? requiredHint(name, required)
-				: `${name} must be a whole number between 1 and 65535, got ${JSON.stringify(value)}.`
-		);
-	}
-
 	const port = Number(trimmed);
-	if (port < 1 || port > 65535) {
+	if (!/^\d+$/.test(trimmed) || port < 1 || port > 65535) {
 		throw new Error(
 			`${name} must be a whole number between 1 and 65535, got ${JSON.stringify(value)}.`
 		);
 	}
-
 	return port;
 }
 
-function requiredHint(name: string, tunnelOnly: boolean): string {
-	return tunnelOnly
-		? `${name} is required when using --with-ssh-tunnel. ${REQUIRED_HINT}`
-		: `${name} is required.`;
+function requiredHint(name: string): string {
+	return `${name} is required when using --with-ssh-tunnel. ${REQUIRED_HINT}`;
 }
 
 function parsePublicUrl(value: string | undefined): URL {
 	const trimmed = value?.trim();
 	if (!trimmed) {
-		throw new Error(requiredHint('WEBAPP_TUNNEL_URL', true));
+		throw new Error(requiredHint('WEBAPP_TUNNEL_URL'));
 	}
 
 	let url: URL;
@@ -268,7 +260,7 @@ function parsePublicUrl(value: string | undefined): URL {
 function parseSshHost(value: string | undefined): string {
 	const trimmed = value?.trim();
 	if (!trimmed) {
-		throw new Error(requiredHint('TUNNEL_SSH_HOST', true));
+		throw new Error(requiredHint('TUNNEL_SSH_HOST'));
 	}
 
 	if (trimmed.startsWith('-') || !/^[A-Za-z0-9_.@:-]+$/.test(trimmed)) {

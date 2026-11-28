@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
-import { learnDevServer } from './dev-port.ts';
+import { learnDevServerOptions } from './dev-port.ts';
 
 export default defineConfig(({ mode }) => {
 	// The repository-root .env holds LEARN_PORT, shared with the dev runner and tunnel.
@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
 		server: {
 			host: '0.0.0.0',
 			allowedHosts: true,
-			...learnDevServer(env.LEARN_PORT),
+			...learnDevServerOptions(env.LEARN_PORT),
 			proxy: { '/api': 'http://localhost:3000' }
 		},
 		preview: { host: '0.0.0.0', allowedHosts: true },

@@ -1,4 +1,5 @@
-import { parseRunnerArgs, startDevStack, type RunnerArgs } from './dev-runner';
+import { parseRunnerArgs, startDevStack, type DevStack, type RunnerArgs } from './dev-runner';
+import { errorMessage } from './errors';
 import { loadTunnelConfig } from './ssh-tunnel';
 import { startTunneledStack } from './tunneled-stack';
 
@@ -13,18 +14,16 @@ let options: RunnerArgs;
 try {
 	options = parseRunnerArgs(process.argv.slice(2));
 } catch (error) {
-	const message = error instanceof Error ? error.message : String(error);
-	fail(`${message}\n\n${USAGE}`);
+	fail(`${errorMessage(error)}\n\n${USAGE}`);
 }
 
-let stack: ReturnType<typeof startDevStack>;
+let stack: DevStack;
 try {
 	stack = options.withSshTunnel
 		? startTunneledStack({ tunnel: loadTunnelConfig() })
 		: startDevStack();
 } catch (error) {
-	const message = error instanceof Error ? error.message : String(error);
-	fail(message);
+	fail(errorMessage(error));
 }
 
 process.exit(await stack.done);

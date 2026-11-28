@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import type { ChildProcessHandle, DevStack, SpawnFunction } from './dev-runner';
+import type { DevStack } from './dev-runner';
+import { FakeChild, captureOutput, fakeSpawn, tick } from './test-fakes';
 import { startTunneledStack, type TunneledStackOptions } from './tunneled-stack';
 
 const tunnel = {
@@ -11,34 +10,6 @@ const tunnel = {
 	publicUrl: new URL('https://localhost.konev.hk/learn/'),
 	sshHost: 'prod-root'
 };
-
-let nextPid = 0;
-
-class FakeChild extends EventEmitter implements ChildProcessHandle {
-	readonly stdout = new PassThrough();
-	readonly stderr = new PassThrough();
-	readonly pid = 2000 + nextPid++;
-
-	kill(): boolean {
-		return true;
-	}
-}
-
-type Spawned = {
-	child: FakeChild;
-	command: string;
-	args: readonly string[];
-};
-
-function fakeSpawn(): { spawn: SpawnFunction; spawned: Spawned[] } {
-	const spawned: Spawned[] = [];
-	const spawn: SpawnFunction = (command, args) => {
-		const child = new FakeChild();
-		spawned.push({ child, command, args });
-		return child;
-	};
-	return { spawn, spawned };
-}
 
 function deferred<T>(): {
 	promise: Promise<T>;
@@ -49,19 +20,6 @@ function deferred<T>(): {
 		resolve = settle;
 	});
 	return { promise, resolve };
-}
-
-function flush(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function captureOutput(): { output: PassThrough; text: () => string } {
-	const output = new PassThrough();
-	let text = '';
-	output.on('data', (chunk) => {
-		text += chunk.toString();
-	});
-	return { output, text: () => text };
 }
 
 function fakeStack(): {
@@ -119,7 +77,7 @@ test('waits for the learner port before starting SSH', async () => {
 	assert.equal(spawned.length, 0);
 
 	ready.resolve();
-	await flush();
+	await tick();
 
 	assert.equal(spawned.length, 1);
 	assert.equal(spawned[0].command, 'ssh');
@@ -134,14 +92,14 @@ test('overrides the bot URL and turns DEV_AUTH off for the tunnel run', async ()
 	const options = baseOptions({ startStack: stack.startStack, spawn });
 
 	startTunneledStack(options);
-	await flush();
+	await tick();
 
 	assert.equal(stack.envs[0].WEBAPP_URL, 'https://localhost.konev.hk/learn/');
 	assert.equal(stack.envs[0].DEV_AUTH, 'false');
 	assert.equal(stack.envs[0].LEARN_PORT, '6001');
 
 	stack.exit(130);
-	await flush();
+	await tick();
 	assert.equal(spawned.length, 1);
 });
 
@@ -150,7 +108,7 @@ test('SSH forwards the learner port with failure-safe options', async () => {
 	const { spawn, spawned } = fakeSpawn();
 	const handle = startTunneledStack(baseOptions({ startStack: stack.startStack, spawn }));
 
-	await flush();
+	await tick();
 
 	const args = spawned[0].args;
 	assert.ok(args.includes('ExitOnForwardFailure=yes'));
@@ -176,7 +134,7 @@ test('SSH exit stops the stack and exits nonzero', async () => {
 		})
 	);
 
-	await flush();
+	await tick();
 	spawned[0].child.emit('exit', 7, null);
 
 	assert.equal(await handle.done, 7);
@@ -189,7 +147,7 @@ test('an unexpected clean SSH exit still fails the command', async () => {
 	const { spawn, spawned } = fakeSpawn();
 	const handle = startTunneledStack(baseOptions({ startStack: stack.startStack, spawn }));
 
-	await flush();
+	await tick();
 	spawned[0].child.emit('exit', 0, null);
 
 	assert.equal(await handle.done, 1);
@@ -213,16 +171,16 @@ test('SSH exit waits for the stack to stop before the command exits', async () =
 		})
 	);
 
-	await flush();
+	await tick();
 	spawned[0].child.emit('exit', 7, null);
-	await flush();
+	await tick();
 
 	assert.equal(stopped, true);
 	let settled = false;
 	void handle.done.then(() => {
 		settled = true;
 	});
-	await flush();
+	await tick();
 	assert.equal(settled, false);
 
 	stackDone.resolve(130);
@@ -244,7 +202,7 @@ test('stack exit stops SSH', async () => {
 		})
 	);
 
-	await flush();
+	await tick();
 	stack.exit(3);
 
 	assert.equal(await handle.done, 3);
@@ -267,7 +225,7 @@ test('Ctrl-C stops the stack and the SSH forward', async () => {
 		})
 	);
 
-	await flush();
+	await tick();
 	stack.exit(130);
 
 	assert.equal(await handle.done, 130);
@@ -310,7 +268,7 @@ test('SSH failing to start stops the stack with a clear error', async () => {
 		baseOptions({ startStack: stack.startStack, spawn, stderr: output })
 	);
 
-	await flush();
+	await tick();
 	spawned[0].child.emit('error', new Error('ssh: command not found'));
 
 	assert.equal(await handle.done, 1);
