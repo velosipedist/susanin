@@ -89,8 +89,9 @@ packages/shared Domain types shared by every package
 ```
 
 In production Caddy serves `/learn`, `/admin` and `/api` from one origin
-(ADR 0004). In development the learn dev server (port 5173) and the admin dev
-server (port 5174) each proxy `/api` to `http://localhost:3000`.
+(ADR 0004). In development the learn dev server (port `LEARN_PORT`, default
+5173) and the admin dev server (port 5174) each proxy `/api` to
+`http://localhost:3000`.
 
 ## Prerequisites
 
@@ -129,6 +130,9 @@ Fill in `.env`:
 - `ADMIN_OIDC_REDIRECT_URI` — must exactly match one of the Allowed URLs
   registered in BotFather.
 - `ADMIN_APP_URL` — where the API sends the browser after login.
+- `LEARN_PORT` — the learner Vite dev server port (default `5173`). The dev
+  server fails if that port is busy instead of moving to another one, because
+  the optional SSH tunnel forwards the same value.
 
 For a phone inside Telegram, Telegram requires HTTPS, so expose the dev server
 through a tunnel and use the tunnel URL:
@@ -156,11 +160,11 @@ Desktop; it sends a plain **Open Susanin** browser button instead. Set the
 pnpm full-stack:dev
 ```
 
-This starts the API (port 3000), the learner app (5173), the admin app (5174)
-and the bot together, with prefixed logs. Ctrl-C stops all four. If one component
-exits, the runner stops the other three and the command exits nonzero. It does
-not start the optional local Bot API server. The sections below start each
-component on its own when you want separate terminals.
+This starts the API (port 3000), the learner app (`LEARN_PORT`, default 5173),
+the admin app (5174) and the bot together, with prefixed logs. Ctrl-C stops all
+four. If one component exits, the runner stops the other three and the command
+exits nonzero. It does not start the optional local Bot API server. The sections
+below start each component on its own when you want separate terminals.
 
 ## 3. Optional: local Bot API server
 
