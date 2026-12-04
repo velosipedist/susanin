@@ -41,7 +41,7 @@ NGINX_DIR="$PIKU_ROOT/nginx"
 REMOTE=piku-isusanin
 REMOTE_URL="$VPS_PIKU:$APP"
 
-say() { printf '-----> %s\n' "$*"; }
+say() { printf '%s\n' "-----> $*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 # -n keeps non-interactive ssh calls from stealing stdin: the provision
