@@ -9,6 +9,9 @@ export const INSTANCE_ENV = 'SUSANIN_INSTANCE';
 
 export const INSTANCE_REQUIRED_MESSAGE = 'An instance is required: pass --dev or --prod.';
 
+/** The instance flags themselves; exactly one must be chosen. */
+export const INSTANCE_FLAGS: readonly string[] = ['--dev', '--prod'];
+
 const DEV_DATABASE_FILE = 'data/susanin-dev.db';
 const PROD_DATABASE_FILE = 'data/susanin-prod.db';
 const LEGACY_DATABASE_FILE = 'data/susanin.db';
@@ -18,7 +21,7 @@ const LEGACY_DATABASE_FILE = 'data/susanin.db';
  * flags are an error: exactly one of --dev or --prod must be chosen.
  */
 export function instanceFromArgv(argv: readonly string[]): Instance | null {
-	const flags = argv.filter((arg) => arg === '--dev' || arg === '--prod');
+	const flags = argv.filter((arg) => INSTANCE_FLAGS.includes(arg));
 	if (flags.length > 1) {
 		throw new Error(`Pass exactly one of --dev or --prod, got: ${flags.join(' ')}.`);
 	}

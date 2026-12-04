@@ -1,6 +1,6 @@
 import { parse, YAMLParseError } from 'yaml';
 import { z } from 'zod';
-import { FIELD_KEYS, GROUPS, SIDES, type FieldKey, type Group, type Side } from '@susanin/shared';
+import { GROUPS, SIDES, type FieldKey, type Group, type Side } from '@susanin/shared';
 
 /** One field answer: authored text, or marked not applicable, or still unwritten. */
 export type ContentField = {
@@ -113,24 +113,36 @@ export function parseContent(text: string): ContentFile {
 		throw new ContentFormatError(lines.join('\n'));
 	}
 
+	return { sections: result.data.sections.map(toContentSection) };
+}
+
+/** Normalises one validated section; an absent group or topics list defaults. */
+function toContentSection(section: z.infer<typeof sectionSchema>): ContentSection {
 	return {
-		sections: result.data.sections.map((section) => ({
-			number: section.number,
-			name: section.name,
-			group: section.group ?? null,
-			topics: (section.topics ?? []).map((topic) => ({
-				name: topic.name,
-				side: topic.side ?? null,
-				fields: Object.fromEntries(
-					FIELD_KEYS.map((key) => {
-						const entry = topic.fields?.[key];
-						return [
-							key,
-							{ text: entry?.text ?? '', notApplicable: entry?.notApplicable ?? false }
-						];
-					})
-				) as Record<FieldKey, ContentField>
-			}))
-		}))
+		number: section.number,
+		name: section.name,
+		group: section.group ?? null,
+		topics: (section.topics ?? []).map(toContentTopic)
 	};
+}
+
+/** Normalises one validated topic, materialising all six fields. */
+function toContentTopic(topic: z.infer<typeof topicSchema>): ContentTopic {
+	return {
+		name: topic.name,
+		side: topic.side ?? null,
+		fields: {
+			what: toContentField(topic.fields?.what),
+			when: toContentField(topic.fields?.when),
+			where: toContentField(topic.fields?.where),
+			why: toContentField(topic.fields?.why),
+			who: toContentField(topic.fields?.who),
+			how: toContentField(topic.fields?.how)
+		}
+	};
+}
+
+/** An omitted, null or empty entry means unwritten and applicable. */
+function toContentField(entry: z.infer<typeof fieldEntrySchema>): ContentField {
+	return { text: entry?.text ?? '', notApplicable: entry?.notApplicable ?? false };
 }

@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { FIELD_KEYS, GROUPS, type Group, type Side } from '@susanin/shared';
 import type { SusaninDatabase } from './index';
-import { accounts, groupSections, groups, sections, topicFields, topics } from './schema';
+import { insertMissingGroups } from './groups';
+import { accounts, groupSections, sections, topicFields, topics } from './schema';
 import { writeTopicFieldStates, type TopicFieldStates } from '../store/field-states';
 
 /**
@@ -50,9 +51,7 @@ const TOPICS_PER_SECTION = 3;
 
 export function seedContent(db: SusaninDatabase): void {
 	db.transaction((tx) => {
-		for (const group of GROUPS) {
-			tx.insert(groups).values({ name: group }).onConflictDoNothing().run();
-		}
+		insertMissingGroups(tx);
 
 		// The demo A–E mapping belongs to a brand-new database only. Once any
 		// section exists, the stored map wins and a restart must not recreate a

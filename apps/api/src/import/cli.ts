@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { confirmTypedProd } from '../confirm';
-import { openDatabase } from '../db';
+import { openDatabase, type SusaninDatabase } from '../db';
 import {
 	databaseFileFor,
 	instanceFromArgv,
@@ -82,18 +82,11 @@ async function main(argv: string[]): Promise<void> {
 	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
 		if (options.resetProgress && options.instance === 'prod') {
-			const counts = progressCounts(db);
-			if (counts.total > 0) {
-				const confirmed = await confirmTypedProd(
-					'--reset-progress will wipe learner progress on the prod database:\n' +
-						`  Field States: ${counts.total} (${counts.learned} learned, ${counts.unlearned} unlearned) across ${counts.accounts} account(s).\n` +
-						'Accounts and Group memberships are kept; content is replaced from the file.'
-				);
-				if (!confirmed) {
-					console.error('Aborted: nothing was changed.');
-					process.exitCode = 1;
-					return;
-				}
+			const confirmed = await confirmProdReset(db);
+			if (!confirmed) {
+				console.error('Aborted: nothing was changed.');
+				process.exitCode = 1;
+				return;
 			}
 		}
 
@@ -109,6 +102,20 @@ async function main(argv: string[]): Promise<void> {
 	} finally {
 		close();
 	}
+}
+
+/**
+ * Shows the exact progress a prod --reset-progress would destroy and asks for
+ * the typed confirmation. With no progress there is nothing to confirm.
+ */
+async function confirmProdReset(db: SusaninDatabase): Promise<boolean> {
+	const counts = progressCounts(db);
+	if (counts.total === 0) return true;
+	return confirmTypedProd(
+		'--reset-progress will wipe learner progress on the prod database:\n' +
+			`  Field States: ${counts.total} (${counts.learned} learned, ${counts.unlearned} unlearned) across ${counts.accounts} account(s).\n` +
+			'Accounts and Group memberships are kept; content is replaced from the file.'
+	);
 }
 
 function parseArgs(argv: string[]): CliOptions {

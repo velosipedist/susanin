@@ -111,7 +111,7 @@ export function importContent(input: {
 					.run();
 			}
 
-			section.topics.forEach((topic, index) => {
+			for (const [index, topic] of section.topics.entries()) {
 				const inserted = tx
 					.insert(topics)
 					.values({
@@ -134,7 +134,7 @@ export function importContent(input: {
 						.where(and(eq(topicFields.topicId, inserted.id), eq(topicFields.key, key)))
 						.run();
 				}
-			});
+			}
 		}
 	});
 
@@ -142,7 +142,9 @@ export function importContent(input: {
 }
 
 function requireGroups(db: SusaninDatabase): void {
-	const stored = new Set(db.select({ name: groups.name }).from(groups).all().map((row) => row.name));
+	const stored = new Set(
+		db.select({ name: groups.name }).from(groups).all().map((row) => row.name)
+	);
 	const missing = GROUPS.filter((group) => !stored.has(group));
 	if (missing.length > 0) {
 		throw new GroupsMissingError(missing);

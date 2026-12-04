@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
+	INSTANCE_FLAGS,
 	instanceFromArgv,
 	INSTANCE_REQUIRED_MESSAGE,
 	type Instance
@@ -72,7 +73,7 @@ const realSpawn: SpawnFunction = (command, args, options) => spawn(command, args
 
 export function parseRunnerArgs(argv: readonly string[]): RunnerArgs {
 	const unknown = argv.filter(
-		(arg) => arg !== '--dev' && arg !== '--prod' && arg !== '--with-ssh-tunnel'
+		(arg) => !INSTANCE_FLAGS.includes(arg) && arg !== '--with-ssh-tunnel'
 	);
 	if (unknown.length > 0) {
 		throw new Error(`Unknown option: ${unknown.join(', ')}`);
