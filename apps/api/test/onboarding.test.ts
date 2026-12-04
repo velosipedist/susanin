@@ -4,13 +4,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
-import { seedContent } from '../src/db/seed';
 import {
 	BASE_NOW,
 	botGroup,
 	botInvite,
 	botStart,
 	createTestApi,
+	getHome,
+	onboardLearner,
+	provisionFixtureContent,
+	signIn,
 	testConfig
 } from './helpers';
 
@@ -71,7 +74,7 @@ describe('bot onboarding over HTTP', () => {
 		const config = testConfig({ databaseFile: file, now: () => BASE_NOW });
 
 		const first = openDatabase(file);
-		seedContent(first.db);
+		provisionFixtureContent(first.db);
 		const firstApp = createApp({ db: first.db, config });
 		await firstApp.request('/api/bot/invite', {
 			method: 'POST',
@@ -140,6 +143,32 @@ describe('bot onboarding over HTTP', () => {
 		});
 
 		expect(response.status).toBe(401);
+		api.close();
+	});
+
+	it('completes Onboarding on a Groups-only database: empty Scope, no cards', async () => {
+		const api = createTestApi({}, { content: null });
+
+		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei', group: 'A' });
+		expect(joined.ok).toBe(true);
+
+		const { cookie } = await signIn(api, { telegramId: 5007, firstName: 'Mei' });
+
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(200);
+		expect(await home.json()).toEqual({
+			account: { firstName: 'Mei', group: 'A' },
+			sections: [],
+			totalSections: 0
+		});
+
+		const list = await api.app.request('/api/sections', { headers: { cookie } });
+		expect(list.status).toBe(200);
+		expect(((await list.json()) as { sections: unknown[] }).sections).toEqual([]);
+
+		const run = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
+		expect(run.status).toBe(200);
+		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
 		api.close();
 	});
 });

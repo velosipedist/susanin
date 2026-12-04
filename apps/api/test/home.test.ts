@@ -24,13 +24,13 @@ describe('home over HTTP', () => {
 		const home = await homeFor(api, 7001, 'B');
 
 		expect(home.account).toEqual({ firstName: 'Mei', group: 'B' });
-		expect(home.totalSections).toBe(25);
-		expect(home.sections.map((section) => section.number)).toEqual([6, 7, 8, 9, 10]);
+		expect(home.totalSections).toBe(5);
+		expect(home.sections.map((section) => section.number)).toEqual([2]);
 		expect(home.sections.every((section) => section.name.length > 0)).toBe(true);
 		api.close();
 	});
 
-	it('changes the five sections when the group changes', async () => {
+	it('changes the scope sections when the group changes', async () => {
 		const api = createTestApi();
 		await onboardLearner(api, { telegramId: 7002, firstName: 'Mei', group: 'D' });
 		const { cookie } = await signIn(api, { telegramId: 7002, firstName: 'Mei' });
@@ -39,7 +39,7 @@ describe('home over HTTP', () => {
 		const home = (await response.json()) as HomeResponse;
 
 		expect(home.account.group).toBe('D');
-		expect(home.sections.map((section) => section.number)).toEqual([16, 17, 18, 19, 20]);
+		expect(home.sections.map((section) => section.number)).toEqual([4]);
 		api.close();
 	});
 
@@ -51,7 +51,7 @@ describe('home over HTTP', () => {
 		const first = api.db
 			.select()
 			.from(topics)
-			.where(eq(topics.sectionNumber, 6))
+			.where(eq(topics.sectionNumber, 2))
 			.orderBy(topics.position)
 			.get();
 		expect(first).toBeDefined();
@@ -62,19 +62,19 @@ describe('home over HTTP', () => {
 			accountId: account?.id as number,
 			topicId: first!.id,
 			gradedAt: api.config.now(),
-			states: { what: 'learned', when: 'learned', where: 'learned', why: 'unlearned', who: 'unlearned' }
+			states: { what: 'learned', when: 'learned', where: 'learned', why: 'unlearned' }
 		});
 
 		const response = await getHome(api, cookie);
 		const home = (await response.json()) as HomeResponse;
-		const section6 = home.sections.find((section) => section.number === 6);
+		const section2 = home.sections.find((section) => section.number === 2);
 
-		expect(section6).toEqual({
-			number: 6,
-			name: 'Noonday Gun',
+		expect(section2).toEqual({
+			number: 2,
+			name: 'Sample Old Town',
 			learned: 3,
-			unlearned: 2,
-			untouched: 13
+			unlearned: 1,
+			untouched: 6
 		});
 		api.close();
 	});
@@ -87,7 +87,7 @@ describe('home over HTTP', () => {
 		const first = api.db
 			.select()
 			.from(topics)
-			.where(eq(topics.sectionNumber, 6))
+			.where(eq(topics.sectionNumber, 2))
 			.orderBy(topics.position)
 			.get();
 
@@ -104,9 +104,9 @@ describe('home over HTTP', () => {
 
 		const response = await getHome(api, cookie);
 		const home = (await response.json()) as HomeResponse;
-		const section6 = home.sections.find((section) => section.number === 6);
+		const section2 = home.sections.find((section) => section.number === 2);
 
-		expect(section6?.untouched).toBe(16);
+		expect(section2?.untouched).toBe(8);
 		api.close();
 	});
 });

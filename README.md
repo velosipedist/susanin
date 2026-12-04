@@ -41,10 +41,10 @@ step where a change that somebody graded asks Keep or Reset.
   Every row shows its number, name, progress bar and counts, marks whether it is
   in the learner's group, and starts the same single-section run when tapped. A
   section with no authored content says so and cannot be trained.
-- Content in a fresh database is seeded placeholder data with an A–E section
-  mapping; the YAML content importer can replace it, and admins correct it in
-  the editor. Every seeded field text is explicitly a placeholder; no source
-  material is copied.
+- Content is provisioned explicitly: `pnpm db:reset` wipes to the five Groups
+  and imports the YAML content file, and `pnpm import:content` replaces content
+  from the file. The API itself seeds nothing; admins correct content in the
+  editor between imports.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
@@ -203,14 +203,14 @@ The runner starts SSH only after the learner port is listening. It forwards the
 VPS's `127.0.0.1:WEBAPP_TUNNEL_PORT` to this machine's
 `127.0.0.1:LEARN_PORT`, so the VPS's HTTPS nginx site can serve the learner app
 without exposing the admin app or the API port. For that run it overrides
-`WEBAPP_URL` with `WEBAPP_TUNNEL_URL` and forces `DEV_AUTH=false`.
+`WEBAPP_URL` with `WEBAPP_TUNNEL_URL`.
 
 After starting SSH, the runner checks that the public URL returns 2xx/3xx and
-that `POST /api/dev/session` returns 404, retrying while nginx and the API come
-up. A failure names the likely VPS/nginx cause. If SSH exits, the whole stack
-stops and the command exits nonzero; if the stack exits, SSH stops too; Ctrl-C
-cleans up both. There is no separate tunnel command and no continuous watchdog:
-the public checks run only at startup.
+that `GET /api/health` through the tunnel answers with the API's health ok,
+retrying while nginx and the API come up. A failure names the likely VPS/nginx
+cause. If SSH exits, the whole stack stops and the command exits nonzero; if the
+stack exits, SSH stops too; Ctrl-C cleans up both. There is no separate tunnel
+command and no continuous watchdog: the public checks run only at startup.
 
 ## 3. Optional: local Bot API server
 
@@ -252,9 +252,11 @@ pnpm api --dev
 
 Like the full-stack runner, the standalone API requires `--dev` or `--prod`
 (or `SUSANIN_INSTANCE=dev|prod` in the environment, for a service manager).
-It applies the committed Drizzle migrations to the instance's database file,
-seeds the 25 placeholder sections and the A–E mapping, and listens on
-`API_PORT`. The startup log names the instance and the database file it opened.
+It only opens the instance's database file, applies the committed Drizzle
+migrations and listens on `API_PORT`; it seeds nothing. Provision the database
+with `pnpm db:reset --dev|--prod` (see
+[Provisioning with db:reset](#provisioning-with-dbreset)). The startup log names
+the instance and the database file it opened.
 
 ## 5. Serve the Mini App
 
@@ -263,13 +265,11 @@ pnpm dev
 ```
 
 Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
-must be opened inside Telegram because the home requires a signed-in account.
-
-For a plain-browser layout check, set `DEV_AUTH=true` in `.env` and restart the
-API. The API then seeds a demo account (Telegram id `DEV_TELEGRAM_ID`, group B)
-and <http://localhost:5173/learn/> signs in as that account through
-`POST /api/dev/session`. **Leave `DEV_AUTH=false` anywhere real**; it exists only
-for local design checks.
+must be opened inside Telegram because the home requires a signed-in account:
+the only sign-in is the real Telegram `initData` exchange. There is no browser
+demo sign-in; a plain browser stays signed out and points back to the bot. For
+a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
+real Mini App through the VPS.
 
 ## 5. Serve the admin app
 
@@ -287,11 +287,10 @@ in a short-lived signed cookie, exchanges the code server-side, verifies the
 the shared session cookie. Register the redirect URI in BotFather before trying
 it against Telegram.
 
-For local development without OIDC credentials, set `DEV_AUTH=true` and put the
-demo account's Telegram id in `ADMIN_IDS` (with the defaults, `ADMIN_IDS=1`).
-The sign-in panel then offers **Use the local demo account**, which uses the
-same `POST /api/dev/session` as the learner app. **Leave `DEV_AUTH=false`
-anywhere real.**
+Local admin sign-in needs real Telegram OIDC credentials: set
+`TELEGRAM_OIDC_CLIENT_ID` and `TELEGRAM_OIDC_CLIENT_SECRET` in `.env`, register
+the redirect URI in BotFather, and put your Telegram id in `ADMIN_IDS`. There
+is no demo fallback.
 
 ## 7. Start the bot
 
@@ -397,9 +396,11 @@ pnpm test
 ```
 
 The API tests boot the Hono app in-process against a fresh in-memory SQLite
-database per test. They cover onboarding over HTTP, the invite-code failure
+database per test, provisioned through ensure-Groups plus importing the committed
+YAML fixture — the same import path `db:reset` uses. They cover onboarding over
+HTTP (including a Groups-only database with empty Scope), the invite-code failure
 limit, persistent membership, `initData` validation, session rejection, the
-group-required rule, the home payload, the full 25-section list, single-section
+group-required rule, the home payload, the section list, single-section
 cards, atomic whole-topic writes, multi-section run construction for Learn new and
 Repeat gaps, the admin OIDC round trip, dashboard counts, non-admin rejection,
 the cohort map with its unique section assignment, the people list and
@@ -426,8 +427,8 @@ observable behaviour, not private helpers or SQL shapes.
 
 ## Deliberately fake in this build
 
-- Content comes from `apps/api/src/db/seed.ts`, shaped like the future importer
-  output. The 25 section names and every field text are placeholders.
+- The committed example fixture is invented content, not verified Tour facts;
+  real content arrives later via extraction into the YAML file.
 - The dashboard, cohort map, people list, section editor, topic add/delete/drag
   and the keep-or-reset choice after a refused save are live.
 - The YAML content importer is a CLI; it has not been run against real extracted
@@ -440,7 +441,7 @@ observable behaviour, not private helpers or SQL shapes.
 | --- | --- |
 | `pnpm full-stack --dev\|--prod` | Run the API, learner app, admin app and bot together against the chosen instance |
 | `pnpm full-stack --dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
-| `pnpm api --dev\|--prod` | Run the Hono API (applies migrations and seeds content) |
+| `pnpm api --dev\|--prod` | Run the Hono API (opens and migrates the instance database; seeds nothing) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |
 | `pnpm build` | Static build of both apps (bases `/learn` and `/admin`) |

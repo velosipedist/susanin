@@ -212,7 +212,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/admin/auth/methods', (c) => {
-		return c.json({ telegram: Boolean(oidc), dev: config.devAuth });
+		return c.json({ telegram: Boolean(oidc) });
 	});
 
 	app.get('/api/admin/auth/login', (c) => {
@@ -597,20 +597,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json({ status: 'ready', group: parsed.data.group });
-	});
-
-	app.post('/api/dev/session', (c) => {
-		if (!config.devAuth) {
-			return c.json({ error: 'not-found' }, 404);
-		}
-
-		const account = findAccountByTelegramId(db, config.devTelegramId);
-		if (!account?.groupName) {
-			return c.json({ error: 'dev-account-missing' }, 404);
-		}
-
-		setSessionCookie(c, config, account.id);
-		return c.json({ ok: true });
 	});
 
 	return app;

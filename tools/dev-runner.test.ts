@@ -56,13 +56,13 @@ test('passes run-specific environment to every child', async () => {
 		spawn,
 		signals,
 		output: new PassThrough(),
-		env: { WEBAPP_URL: 'https://localhost.konev.hk/learn/', DEV_AUTH: 'false' },
+		env: { WEBAPP_URL: 'https://localhost.konev.hk/learn/', LEARN_PORT: '6001' },
 		kill: (child, signal) => (child as FakeChild).emit('exit', 0, signal)
 	});
 
 	assert.equal(envs.length, 4);
 	assert.ok(envs.every((env) => env.WEBAPP_URL === 'https://localhost.konev.hk/learn/'));
-	assert.ok(envs.every((env) => env.DEV_AUTH === 'false'));
+	assert.ok(envs.every((env) => env.LEARN_PORT === '6001'));
 
 	signals.emit('SIGINT');
 	await stack.done;

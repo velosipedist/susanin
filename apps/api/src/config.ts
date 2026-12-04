@@ -19,9 +19,6 @@ export type ApiConfig = {
 	initDataMaxAgeSeconds: number;
 	sessionTtlSeconds: number;
 	cookieSecure: boolean;
-	devAuth: boolean;
-	devTelegramId: number;
-	devDisplayName: string;
 	instance: Instance;
 	databaseFile: string;
 	port: number;
@@ -54,9 +51,6 @@ export function loadConfig(
 		initDataMaxAgeSeconds: numberOrDefault(env.INIT_DATA_MAX_AGE_SECONDS, FIVE_MINUTES),
 		sessionTtlSeconds: numberOrDefault(env.SESSION_TTL_SECONDS, 60 * 60 * 24 * 30),
 		cookieSecure: env.NODE_ENV === 'production',
-		devAuth: env.DEV_AUTH === 'true',
-		devTelegramId: numberOrDefault(env.DEV_TELEGRAM_ID, 1),
-		devDisplayName: env.DEV_DISPLAY_NAME?.trim() || 'Alex',
 		instance,
 		databaseFile: databaseFileFor(instance, env, cwd),
 		port: numberOrDefault(env.API_PORT, 3000),

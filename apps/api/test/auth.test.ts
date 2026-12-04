@@ -106,4 +106,13 @@ describe('Telegram initData exchange and the session cookie', () => {
 		expect(response.status).toBe(401);
 		api.close();
 	});
+
+	it('has no dev session route', async () => {
+		const api = createTestApi();
+
+		const response = await api.app.request('/api/dev/session', { method: 'POST' });
+
+		expect(response.status).toBe(404);
+		api.close();
+	});
 });

@@ -4,8 +4,8 @@ import { groups } from './schema';
 
 /**
  * Inserts any of the five Groups A–E that are missing, leaving existing ones
- * untouched. Accepts anything that can insert so provisioning (its own
- * transaction) and seeding (inside the content transaction) share one path.
+ * untouched. Accepts anything that can insert so provisioning and reset share
+ * one path, each inside its own transaction.
  */
 export function insertMissingGroups(db: Pick<SusaninDatabase, 'insert'>): void {
 	for (const group of GROUPS) {

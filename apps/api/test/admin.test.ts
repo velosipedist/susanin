@@ -8,10 +8,8 @@ import type {
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
-import { seedDemoAccount } from '../src/db/seed';
 import { topicFields, topics } from '../src/db/schema';
 import {
-	BASE_NOW,
 	createTestApi,
 	extractCookie,
 	extractSessionCookie,
@@ -182,7 +180,7 @@ describe('admin sign-in over HTTP', () => {
 
 		expect(home.status).toBe(200);
 		expect(body.account.group).toBe('C');
-		expect(body.sections.map((section) => section.number)).toEqual([11, 12, 13, 14, 15]);
+		expect(body.sections.map((section) => section.number)).toEqual([3]);
 		api.close();
 	});
 
@@ -263,35 +261,19 @@ describe('admin sign-in over HTTP', () => {
 
 		const response = await api.app.request('/api/admin/auth/methods');
 		expect(response.status).toBe(200);
-		expect((await response.json()) as AdminAuthMethodsResponse).toEqual({
-			telegram: false,
-			dev: false
-		});
+		expect((await response.json()) as AdminAuthMethodsResponse).toEqual({ telegram: false });
 		api.close();
 	});
 
-	it('offers the local demo sign-in when DEV_AUTH is on', async () => {
-		const api = createTestApi({ devAuth: true, devTelegramId: 1, adminIds: [1] });
-		seedDemoAccount(api.db, {
-			telegramId: 1,
-			displayName: 'Dev',
-			group: 'B',
-			now: BASE_NOW
-		});
+	it('offers only Telegram sign-in when OIDC is configured', async () => {
+		const api = createTestApi(
+			{},
+			{ oidc: fakeOidc({ telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' }) }
+		);
 
-		const methods = await api.app.request('/api/admin/auth/methods');
-		expect((await methods.json()) as AdminAuthMethodsResponse).toEqual({
-			telegram: false,
-			dev: true
-		});
-
-		const login = await api.app.request('/api/dev/session', { method: 'POST' });
-		expect(login.status).toBe(200);
-
-		const session = await api.app.request('/api/admin/session', {
-			headers: { cookie: extractSessionCookie(login) }
-		});
-		expect(((await session.json()) as AdminSessionResponse).account.isAdmin).toBe(true);
+		const response = await api.app.request('/api/admin/auth/methods');
+		expect(response.status).toBe(200);
+		expect((await response.json()) as AdminAuthMethodsResponse).toEqual({ telegram: true });
 		api.close();
 	});
 });
@@ -310,7 +292,7 @@ describe('admin dashboard over HTTP', () => {
 		return (await response.json()) as AdminDashboardResponse;
 	}
 
-	it('lists all 25 sections in number order with counts and status', async () => {
+	it('lists every imported section in number order with counts and status', async () => {
 		const api = createTestApi(
 			{ adminIds: [ADMIN_TELEGRAM_ID] },
 			{ oidc: fakeOidc({ telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' }) }
@@ -323,19 +305,17 @@ describe('admin dashboard over HTTP', () => {
 
 		const dashboard = await dashboardFor(api);
 
-		expect(dashboard.totalSections).toBe(25);
-		expect(dashboard.sections).toHaveLength(25);
-		expect(dashboard.sections.map((section) => section.number)).toEqual(
-			Array.from({ length: 25 }, (_, index) => index + 1)
-		);
+		expect(dashboard.totalSections).toBe(5);
+		expect(dashboard.sections).toHaveLength(5);
+		expect(dashboard.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		expect(dashboard.sections[0]).toEqual({
 			number: 1,
-			name: 'Victoria Harbour',
+			name: 'Example Waterfront',
 			topicCount: 3,
-			authoredFields: 18,
-			notApplicableFields: 0,
-			emptyFields: 0,
-			status: 'complete'
+			authoredFields: 9,
+			notApplicableFields: 3,
+			emptyFields: 6,
+			status: 'partial'
 		});
 		api.close();
 	});
@@ -393,20 +373,20 @@ describe('admin dashboard over HTTP', () => {
 
 		expect(second).toEqual({
 			number: 2,
-			name: 'Star Ferry',
-			topicCount: 3,
-			authoredFields: 16,
-			notApplicableFields: 1,
-			emptyFields: 1,
+			name: 'Sample Old Town',
+			topicCount: 2,
+			authoredFields: 8,
+			notApplicableFields: 2,
+			emptyFields: 2,
 			status: 'partial'
 		});
 		expect(third).toEqual({
 			number: 3,
-			name: "Queen's Pier",
-			topicCount: 3,
+			name: 'Made-up Hillside',
+			topicCount: 1,
 			authoredFields: 0,
 			notApplicableFields: 0,
-			emptyFields: 18,
+			emptyFields: 6,
 			status: 'empty'
 		});
 		api.close();
