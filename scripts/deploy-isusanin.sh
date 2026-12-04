@@ -8,7 +8,7 @@
 #   setup          one-time: install secrets on the VPS, first push, nginx +
 #                  certbot, provision the database, health checks
 #   deploy         push HEAD; Piku installs, builds and restarts on the VPS;
-#                  sync the nginx site if changed; health checks
+#                  reload nginx; health checks
 #   provision      copy _local/content.yaml up and run db:reset --prod
 #                  (interactive: type "prod" at the confirmation prompt)
 #   logs [proc]    tail VPS logs, optionally one process (web or bot)
@@ -85,12 +85,10 @@ push() {
 }
 
 sync_nginx() {
-	root_ssh "if ! cmp -s '$NGINX_DIR/$APP.conf' '/etc/nginx/sites-enabled/$APP.conf'; then
-		cp '$NGINX_DIR/$APP.conf' '/etc/nginx/sites-enabled/$APP.conf' &&
-		nginx -t && systemctl reload nginx && echo 'nginx site updated'
-	else
-		echo 'nginx site unchanged'
-	fi"
+	# /etc/nginx/sites-enabled is a symlink to Piku's nginx conf directory,
+	# so the vhost Piku generates on every deploy is already in place; a
+	# graceful reload is all that is needed to apply it.
+	root_ssh "nginx -t && systemctl reload nginx"
 }
 
 health_check() {
@@ -161,9 +159,8 @@ $(cat .env.isusanin)"
 
 	push
 
-	say "enabling the nginx site (self-signed until certbot runs)"
-	root_ssh "cp '$NGINX_DIR/$APP.conf' '/etc/nginx/sites-enabled/$APP.conf' &&
-		nginx -t && systemctl reload nginx"
+	say "reloading nginx (sites-enabled is Piku's conf directory; self-signed until certbot runs)"
+	root_ssh "nginx -t && systemctl reload nginx"
 
 	say "issuing the certificate (certbot webroot through Piku's ACME location)"
 	root_ssh "certbot certonly --webroot -w '$PIKU_ROOT/acme' -d '$DOMAIN' --agree-tos -n"
@@ -249,7 +246,7 @@ usage() {
 Usage: scripts/deploy-isusanin.sh <command>
 
   setup          one-time: secrets, first push, nginx + certbot, provision, checks
-  deploy         push HEAD; Piku rebuilds and restarts; sync nginx; checks
+  deploy         push HEAD; Piku rebuilds and restarts; reload nginx; checks
   provision      copy _local/content.yaml up and run db:reset --prod (type "prod")
   logs [proc]    tail VPS logs (optionally one process: web or bot)
   status         Piku process counts and the public health check

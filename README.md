@@ -453,7 +453,7 @@ One-time prerequisites:
 | Command | Purpose |
 | --- | --- |
 | `pnpm deploy:tmp:setup` | One-time: install secrets on the VPS, first push, nginx site + certbot, provision, health checks |
-| `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, sync the nginx site if changed, health checks |
+| `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, reload nginx, health checks |
 | `bash scripts/deploy-isusanin.sh provision` | Copy `_local/content.yaml` up and re-run `db:reset --prod` (typed `prod` confirmation) |
 | `bash scripts/deploy-isusanin.sh logs [web\|bot]` | Tail the VPS logs |
 | `bash scripts/deploy-isusanin.sh status` | Piku process counts and the public health check |
@@ -469,7 +469,9 @@ token at `https://isusanin.konev.hk/learn/`.
 
 TLS: first issuance is certbot webroot through Piku's ACME location; the
 VPS's existing `piku-sync-certs` renewal hook then keeps the certificate in
-sync automatically. Secrets are never committed: they live in
+sync automatically. `/etc/nginx/sites-enabled` is a symlink to Piku's nginx
+conf directory, so each deploy's generated vhost is enabled automatically
+and the script only reloads nginx. Secrets are never committed: they live in
 `~piku/.piku/envs/isusanin/ENV` (piku-owned, mode 600), installed by setup.
 
 ## Importing content from YAML
