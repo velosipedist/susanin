@@ -5,7 +5,7 @@ import { accounts, groupSections, groups, sections, topicFields, topics } from '
 import { writeTopicFieldStates, type TopicFieldStates } from '../store/field-states';
 
 /**
- * Placeholder content until the Brief/Syllabus importer (issue #8) fills the
+ * Placeholder content until the YAML content importer fills the
  * database. Names mirror the local demo; every field text is explicitly a
  * placeholder, never source material.
  */

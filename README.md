@@ -42,7 +42,7 @@ step where a change that somebody graded asks Keep or Reset.
   in the learner's group, and starts the same single-section run when tapped. A
   section with no authored content says so and cannot be trained.
 - Content in a fresh database is seeded placeholder data with an A–E section
-  mapping; the Brief/Syllabus importer can replace it, and admins correct it in
+  mapping; the YAML content importer can replace it, and admins correct it in
   the editor. Every seeded field text is explicitly a placeholder; no source
   material is copied.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
@@ -327,41 +327,41 @@ with committed migrations in `apps/api/drizzle/`:
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived.
 
-## Importing the Brief and Syllabus
+## Importing content from YAML
 
-The one-time importer turns extracted text into sections, topics and sides. The
-copyrighted PDFs stay out of the repository: extract them locally to
-`_local/brief.txt` and `_local/syllabus.txt`, then run:
+The content importer provisions the Tour from a single YAML file: sections with
+their group assignment, topics in route order with their side, and all six field
+answers per topic, with per-field Marked not applicable distinct from unwritten
+text. The shape is specified in [docs/content-format.md](docs/content-format.md),
+with a committed example fixture at
+[`apps/api/test/fixtures/content.yaml`](apps/api/test/fixtures/content.yaml)
+(invented content, not verified Tour facts).
+
+The copyrighted PDFs stay out of the repository: extract them locally into the
+gitignored `_local/` directory, then run:
 
 ```sh
 pnpm import:content --dev
-# or with explicit paths, against the prod instance:
-pnpm import:content --prod --brief _local/brief.txt --syllabus _local/syllabus.txt
+# or with an explicit file, against the prod instance:
+pnpm import:content --prod --file /path/to/content.yaml
 ```
 
 The instance flag is required and selects the database exactly as for the API:
 dev is the fixed local file, prod honours `DATABASE_FILE`. There is no separate
-database-path flag.
+database-path flag. `--file` defaults to `_local/content.yaml` at the repo root.
 
-The extracted text must keep one heading per line:
-
-- A Brief section starts with `Section NN – Title`. Every isolated heading line
-  below it is a topic in document order; prose lines stay ignored.
-- `Introduction`, `Background`, `Appendix` and the other back-matter headings
-  end the content, so nothing after them becomes a topic.
-- A Syllabus section uses the same heading. Each following row keeps the three
-  columns, separated by tabs or pipes, in left / supplementary / right order.
-  An `item | side` row is also accepted.
-- Names are compared after case, punctuation, diacritics and simple plural forms
-  are normalised. Only an exact-after-normalisation match receives a side; near
-  matches are reported as ambiguous and never applied.
-- Syllabus-only items are appended to the end of their section with all six
-  fields marked not applicable. Brief topics start with six empty fields.
-- The importer refuses to run when any field state exists. `--reset` deletes the
-  content and every learner verdict first; group assignments survive.
-
-The printed review report lists matched, unmatched, appended and ambiguous
-items, so every gap can be fixed by hand in the admin editor.
+- The file is the source of truth: import transactionally replaces sections,
+  topics, sides, field texts and not-applicable flags, and the file's group
+  assignment per section wins over the stored cohort map. Re-import overwrites
+  admin UI edits.
+- Import never creates Groups; they are structure, owned by provisioning. When
+  they are absent it refuses and points at `db:reset`.
+- A missing content file is a console warning with a successful exit code;
+  nothing is touched.
+- The importer refuses to run while any Field State exists. `--reset-progress`
+  wipes every learner verdict first while keeping Accounts and Group
+  memberships. On prod it shows the exact progress counts and requires typing
+  `prod`; a wrong answer or EOF aborts with nothing changed.
 
 ## Tests
 
@@ -384,8 +384,10 @@ count without writing anything, the Keep/Reset round trip with Reset clearing
 states across several learners and Keep preserving them, the no-prompt path for a
 reorder, side change or rename, appended empty topics producing no card, dragged
 order reaching cards at once, deletion with and without states and its Keep/Reset
-gate, and the importer against short committed text fixtures (section and topic order, side matching, appended Syllabus-only topics,
-and the refusal to overwrite existing progress).
+gate, and the YAML content importer at the process boundary against the committed
+example fixture (section and topic order, sides, all six field answers, file-wins
+re-import, the missing-file warning, progress blocking with `--reset-progress`,
+and the prod typed confirmation's accept/reject/abort flows).
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -396,8 +398,8 @@ observable behaviour, not private helpers or SQL shapes.
   output. The 25 section names and every field text are placeholders.
 - The dashboard, cohort map, people list, section editor, topic add/delete/drag
   and the keep-or-reset choice after a refused save are live.
-- The Brief/Syllabus importer is a CLI; it has not been run against the real
-  documents in this build.
+- The YAML content importer is a CLI; it has not been run against real extracted
+  content in this build.
 - There is no deployment in this build.
 
 ## Scripts
@@ -414,6 +416,6 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
-| `pnpm import:content --dev\|--prod` | Build content from extracted Brief/Syllabus text |
+| `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

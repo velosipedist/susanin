@@ -25,7 +25,7 @@ describe('choosing the instance', () => {
 		expect(instanceFromArgv(['--prod'])).toBe('prod');
 		expect(instanceFromArgv(['--dev', '--with-ssh-tunnel'])).toBe('dev');
 		expect(instanceFromArgv([])).toBeNull();
-		expect(instanceFromArgv(['--brief', 'x'])).toBeNull();
+		expect(instanceFromArgv(['--file', 'x'])).toBeNull();
 	});
 
 	it('rejects doubled and conflicting instance flags', () => {

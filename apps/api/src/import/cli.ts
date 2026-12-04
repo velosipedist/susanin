@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { confirmTypedProd } from '../confirm';
 import { openDatabase } from '../db';
 import {
 	databaseFileFor,
@@ -7,17 +8,23 @@ import {
 	INSTANCE_REQUIRED_MESSAGE,
 	type Instance
 } from '../instance';
-import { ImportBlockedError, importContent } from './import-content';
-import { formatReport } from './report';
+import { ContentFormatError, parseContent, type ContentFile } from './content';
+import {
+	formatImportReport,
+	GroupsMissingError,
+	ImportBlockedError,
+	importContent,
+	progressCounts
+} from './import-content';
 
-const DEFAULT_BRIEF = fileURLToPath(new URL('../../../../_local/brief.txt', import.meta.url));
-const DEFAULT_SYLLABUS = fileURLToPath(new URL('../../../../_local/syllabus.txt', import.meta.url));
+const DEFAULT_CONTENT_FILE = fileURLToPath(
+	new URL('../../../../_local/content.yaml', import.meta.url)
+);
 
 type CliOptions = {
 	instance: Instance;
-	briefPath: string;
-	syllabusPath: string;
-	reset: boolean;
+	filePath: string;
+	resetProgress: boolean;
 };
 
 const USAGE = `Usage: pnpm import:content --dev|--prod [options]
@@ -27,14 +34,16 @@ Instances (exactly one is required):
   --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db
 
 Options:
-  --brief <path>     Extracted Brief text (default: _local/brief.txt)
-  --syllabus <path>  Extracted Syllabus text (default: _local/syllabus.txt)
-  --reset            Delete content and every field state before importing
+  --file <path>      YAML content file (default: _local/content.yaml at the repo root)
+  --reset-progress   Wipe every Field State first; Accounts and Group memberships are kept
   --help             Show this message
 
-The input text is never committed: extract the PDFs into _local/ locally.`;
+The file is the source of truth: re-import overwrites admin edits. Groups must
+already exist; import never creates them. On prod, --reset-progress asks you to
+type "prod" before wiping verdicts. Real content stays in gitignored _local/.
+The YAML shape is specified in docs/content-format.md.`;
 
-function main(argv: string[]): void {
+async function main(argv: string[]): Promise<void> {
 	let options: CliOptions;
 	try {
 		options = parseArgs(argv);
@@ -46,19 +55,52 @@ function main(argv: string[]): void {
 		return;
 	}
 
-	const briefText = readInput(options.briefPath, 'Brief');
-	const syllabusText = readInput(options.syllabusPath, 'Syllabus');
-	if (briefText === null || syllabusText === null) {
-		process.exitCode = 1;
-		return;
+	let text: string;
+	try {
+		text = readFileSync(options.filePath, 'utf8');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			console.warn(`Warning: content file not found at ${options.filePath}; nothing was imported.`);
+			return;
+		}
+		throw error;
+	}
+
+	let content: ContentFile;
+	try {
+		content = parseContent(text);
+	} catch (error) {
+		if (error instanceof ContentFormatError) {
+			console.error(`Invalid content file ${options.filePath}:`);
+			console.error(error.message);
+			process.exitCode = 1;
+			return;
+		}
+		throw error;
 	}
 
 	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
-		const report = importContent({ db, briefText, syllabusText, reset: options.reset });
-		console.log(formatReport(report));
+		if (options.resetProgress && options.instance === 'prod') {
+			const counts = progressCounts(db);
+			if (counts.total > 0) {
+				const confirmed = await confirmTypedProd(
+					'--reset-progress will wipe learner progress on the prod database:\n' +
+						`  Field States: ${counts.total} (${counts.learned} learned, ${counts.unlearned} unlearned) across ${counts.accounts} account(s).\n` +
+						'Accounts and Group memberships are kept; content is replaced from the file.'
+				);
+				if (!confirmed) {
+					console.error('Aborted: nothing was changed.');
+					process.exitCode = 1;
+					return;
+				}
+			}
+		}
+
+		const report = importContent({ db, content, resetProgress: options.resetProgress });
+		console.log(formatImportReport(report));
 	} catch (error) {
-		if (error instanceof ImportBlockedError) {
+		if (error instanceof ImportBlockedError || error instanceof GroupsMissingError) {
 			console.error(error.message);
 			process.exitCode = 1;
 			return;
@@ -82,9 +124,8 @@ function parseArgs(argv: string[]): CliOptions {
 
 	const options: CliOptions = {
 		instance,
-		briefPath: DEFAULT_BRIEF,
-		syllabusPath: DEFAULT_SYLLABUS,
-		reset: false
+		filePath: DEFAULT_CONTENT_FILE,
+		resetProgress: false
 	};
 
 	for (let index = 0; index < argv.length; index += 1) {
@@ -95,14 +136,11 @@ function parseArgs(argv: string[]): CliOptions {
 			case '--prod':
 				// Already consumed by instanceFromArgv above.
 				break;
-			case '--brief':
-				options.briefPath = nextValue(argv, ++index, '--brief');
+			case '--file':
+				options.filePath = nextValue(argv, ++index, '--file');
 				break;
-			case '--syllabus':
-				options.syllabusPath = nextValue(argv, ++index, '--syllabus');
-				break;
-			case '--reset':
-				options.reset = true;
+			case '--reset-progress':
+				options.resetProgress = true;
 				break;
 			default:
 				throw new Error(`Unknown argument: ${argument}`);
@@ -118,15 +156,6 @@ function nextValue(argv: string[], index: number, flag: string): string {
 		throw new Error(`${flag} needs a path.`);
 	}
 	return value;
-}
-
-function readInput(path: string, label: string): string | null {
-	try {
-		return readFileSync(path, 'utf8');
-	} catch {
-		console.error(`Could not read the ${label} text at ${path}.`);
-		return null;
-	}
 }
 
 main(process.argv.slice(2));
