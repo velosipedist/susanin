@@ -24,7 +24,7 @@ import {
 	prodFile,
 	provisionFixture,
 	runCli,
-	snapshot,
+	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
 import { getHome, onboardLearner, signIn, testConfig } from './helpers';
@@ -61,13 +61,6 @@ function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
 		.run();
 	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
 	close();
-}
-
-function snapshotOf(file: string) {
-	const { db, close } = openDatabase(file);
-	const rows = snapshot(db);
-	close();
-	return rows;
 }
 
 function expectGroupsOnly(db: SusaninDatabase): void {

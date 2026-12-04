@@ -31,44 +31,54 @@ export type ContentCliOptions = {
 /**
  * Parses the arguments every content CLI shares: exactly one instance flag,
  * --file, --help, and the caller's own boolean flags. Anything else is an
- * unknown argument.
+ * unknown argument. A parse error prints the message and the usage text, sets
+ * a failing exit code and returns null; the caller then returns without
+ * touching anything.
  */
 export function parseContentCliArgs(
 	argv: string[],
 	usage: string,
 	booleanFlags: readonly string[] = []
-): ContentCliOptions {
+): ContentCliOptions | null {
 	if (argv.includes('--help')) {
 		console.log(usage);
 		process.exit(0);
 	}
 
-	const instance = instanceFromArgv(argv);
-	if (!instance) {
-		throw new Error(INSTANCE_REQUIRED_MESSAGE);
+	try {
+		const instance = instanceFromArgv(argv);
+		if (!instance) {
+			throw new Error(INSTANCE_REQUIRED_MESSAGE);
+		}
+
+		let filePath = DEFAULT_CONTENT_FILE;
+		const flags = new Set<string>();
+
+		for (let index = 0; index < argv.length; index += 1) {
+			const argument = argv[index];
+			if (INSTANCE_FLAGS.includes(argument)) {
+				// Already consumed by instanceFromArgv above.
+				continue;
+			}
+			if (argument === '--file') {
+				filePath = nextValue(argv, ++index, '--file');
+				continue;
+			}
+			if (booleanFlags.includes(argument)) {
+				flags.add(argument);
+				continue;
+			}
+			throw new Error(`Unknown argument: ${argument}`);
+		}
+
+		return { instance, filePath, flags };
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		console.error('');
+		console.error(usage);
+		process.exitCode = 1;
+		return null;
 	}
-
-	let filePath = DEFAULT_CONTENT_FILE;
-	const flags = new Set<string>();
-
-	for (let index = 0; index < argv.length; index += 1) {
-		const argument = argv[index];
-		if (INSTANCE_FLAGS.includes(argument)) {
-			// Already consumed by instanceFromArgv above.
-			continue;
-		}
-		if (argument === '--file') {
-			filePath = nextValue(argv, ++index, '--file');
-			continue;
-		}
-		if (booleanFlags.includes(argument)) {
-			flags.add(argument);
-			continue;
-		}
-		throw new Error(`Unknown argument: ${argument}`);
-	}
-
-	return { instance, filePath, flags };
 }
 
 export type ContentLoadResult =
@@ -78,9 +88,9 @@ export type ContentLoadResult =
 
 /**
  * Reads and validates the content file with the reporting both content CLIs
- * share: a missing file is a warning (the caller exits zero), an invalid file
- * names the path and the offending lines (the caller exits nonzero). Any other
- * error propagates.
+ * share: a missing file is a warning and keeps a successful exit, an invalid
+ * file names the path and the offending lines and sets a failing exit code.
+ * The caller proceeds only on 'loaded'. Any other error propagates.
  */
 export function loadContentFile(filePath: string): ContentLoadResult {
 	let text: string;
@@ -100,6 +110,7 @@ export function loadContentFile(filePath: string): ContentLoadResult {
 		if (error instanceof ContentFormatError) {
 			console.error(`Invalid content file ${filePath}:`);
 			console.error(error.message);
+			process.exitCode = 1;
 			return { status: 'invalid' };
 		}
 		throw error;

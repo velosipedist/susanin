@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,7 +5,7 @@ import { loadConfig } from '../src/config';
 import { openDatabase } from '../src/db';
 import { accounts } from '../src/db/schema';
 import { databaseFileFor, instanceFromArgv, resolveInstance } from '../src/instance';
-import { tempDir as makeTempDir } from './cli-helpers';
+import { runCli, tempDir as makeTempDir } from './cli-helpers';
 
 function tempDir(): string {
 	return makeTempDir('susanin-instance-');
@@ -185,22 +184,8 @@ describe('loadConfig instance wiring', () => {
 });
 
 /** Runs an api entry point as a real subprocess; only error paths are safe here. */
-function runApiScript(
-	script: string,
-	args: string[],
-	env: NodeJS.ProcessEnv = {}
-): { status: number | null; stdout: string; stderr: string } {
-	const base = { ...process.env };
-	delete base.SUSANIN_INSTANCE;
-	delete base.DATABASE_FILE;
-	const merged = { ...base, ...env };
-	const result = spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
-		cwd: process.cwd(),
-		encoding: 'utf8',
-		timeout: 20_000,
-		env: merged
-	});
-	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+function runApiScript(script: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+	return runCli(script, process.cwd(), args, { env });
 }
 
 describe('the API process boundary', () => {

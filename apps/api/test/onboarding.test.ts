@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
+import { provisionFixtureContent } from './cli-helpers';
 import {
 	BASE_NOW,
 	botGroup,
@@ -12,7 +13,6 @@ import {
 	createTestApi,
 	getHome,
 	onboardLearner,
-	provisionFixtureContent,
 	signIn,
 	testConfig
 } from './helpers';

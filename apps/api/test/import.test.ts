@@ -23,6 +23,7 @@ import {
 	provisionGroups,
 	runCli,
 	snapshot,
+	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
 
@@ -341,12 +342,7 @@ describe('invalid content files leave the database untouched', () => {
 		it(`refuses ${testCase.name}`, () => {
 			const cwd = tempDir();
 			provisionFixture(cwd);
-			const before = (() => {
-				const { db, close } = openDatabase(devFile(cwd));
-				const rows = snapshot(db);
-				close();
-				return rows;
-			})();
+			const before = snapshotOf(devFile(cwd));
 			const file = join(cwd, 'invalid.yaml');
 			writeFileSync(file, testCase.yaml);
 
@@ -391,9 +387,7 @@ describe('prod --reset-progress confirmation', () => {
 	it('a wrong answer aborts nonzero with nothing touched', () => {
 		const cwd = tempDir();
 		provisionProdWithProgress(cwd);
-		const setup = openDatabase(prodFile(cwd));
-		const before = snapshot(setup.db);
-		setup.close();
+		const before = snapshotOf(prodFile(cwd));
 
 		const { status, stderr } = runImport(cwd, ['--prod', '--reset-progress', '--file', FIXTURE], {
 			stdin: 'yes\n',
@@ -410,9 +404,7 @@ describe('prod --reset-progress confirmation', () => {
 	it('EOF on stdin aborts nonzero with nothing touched', () => {
 		const cwd = tempDir();
 		provisionProdWithProgress(cwd);
-		const setup = openDatabase(prodFile(cwd));
-		const before = snapshot(setup.db);
-		setup.close();
+		const before = snapshotOf(prodFile(cwd));
 
 		const { status, stderr } = runImport(cwd, ['--prod', '--reset-progress', '--file', FIXTURE], {
 			stdin: '',

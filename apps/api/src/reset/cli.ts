@@ -4,8 +4,7 @@ import {
 	FILE_OPTION_USAGE,
 	INSTANCE_USAGE,
 	loadContentFile,
-	parseContentCliArgs,
-	type ContentCliOptions
+	parseContentCliArgs
 } from '../content-cli';
 import { openDatabase } from '../db';
 import { formatImportReport, importContent } from '../import/import-content';
@@ -32,16 +31,8 @@ runnable. Dev never prompts; on prod, type "prod" to confirm the exact
 destruction counts. The YAML shape is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	let options: ContentCliOptions;
-	try {
-		options = parseContentCliArgs(argv, USAGE);
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
-		return;
-	}
+	const options = parseContentCliArgs(argv, USAGE);
+	if (!options) return;
 
 	const file = databaseFileFor(options.instance, process.env);
 
@@ -64,11 +55,7 @@ async function main(argv: string[]): Promise<void> {
 		// Content import runs unconditionally after the wipe; a missing file is
 		// a warning, and the Groups-only database stays runnable.
 		const loaded = loadContentFile(options.filePath);
-		if (loaded.status === 'missing') return;
-		if (loaded.status === 'invalid') {
-			process.exitCode = 1;
-			return;
-		}
+		if (loaded.status !== 'loaded') return;
 
 		const report = importContent({ db, content: loaded.content, resetProgress: false });
 		console.log(formatImportReport(report));

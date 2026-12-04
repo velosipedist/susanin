@@ -11,7 +11,7 @@ import {
 	topics
 } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { provisionFixtureContent } from './helpers';
+import { provisionFixtureContent } from './cli-helpers';
 
 function freshDatabase() {
 	const handle = openDatabase(':memory:');

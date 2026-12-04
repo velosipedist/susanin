@@ -73,11 +73,19 @@ export function provisionGroups(cwd: string, file: string = devFile(cwd)): void 
 	close();
 }
 
+/**
+ * Provisions a fresh database the way db:reset does: ensure the five Groups,
+ * then import the committed YAML fixture through the real import path.
+ */
+export function provisionFixtureContent(db: SusaninDatabase): void {
+	ensureGroups(db);
+	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
+}
+
 /** Provisions Groups plus the committed fixture through the real import path. */
 export function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
 	const { db, close } = openDatabase(file);
-	ensureGroups(db);
-	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
+	provisionFixtureContent(db);
 	close();
 }
 
@@ -98,14 +106,12 @@ export function addLearnerWithStates(
 		.get();
 	const topic = db.select().from(topics).where(eq(topics.sectionNumber, 1)).get();
 	if (!account || !topic) throw new Error('Fixture content is missing.');
+	const verdict = input.learned ? 'learned' : 'unlearned';
 	writeTopicFieldStates(db, {
 		accountId: account.id,
 		topicId: topic.id,
 		gradedAt: 2,
-		states: {
-			what: input.learned ? 'learned' : 'unlearned',
-			when: input.learned ? 'learned' : 'unlearned'
-		}
+		states: { what: verdict, when: verdict }
 	});
 }
 
@@ -121,4 +127,12 @@ export function snapshot(db: SusaninDatabase) {
 		accounts: db.select().from(accounts).all(),
 		attempts: db.select().from(inviteAttempts).all()
 	};
+}
+
+/** Snapshots a database file, opening and closing it just for the read. */
+export function snapshotOf(file: string) {
+	const { db, close } = openDatabase(file);
+	const rows = snapshot(db);
+	close();
+	return rows;
 }

@@ -41,15 +41,6 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 	};
 }
 
-/**
- * Provisions a fresh database the way db:reset does: ensure the five Groups,
- * then import the committed YAML fixture through the real import path.
- */
-export function provisionFixtureContent(db: SusaninDatabase): void {
-	ensureGroups(db);
-	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
-}
-
 export function createTestApi(
 	overrides: Partial<ApiConfig> = {},
 	deps: { oidc?: OidcClient | null; content?: ContentFile | null } = {}

@@ -3,8 +3,7 @@ import {
 	FILE_OPTION_USAGE,
 	INSTANCE_USAGE,
 	loadContentFile,
-	parseContentCliArgs,
-	type ContentCliOptions
+	parseContentCliArgs
 } from '../content-cli';
 import { openDatabase, type SusaninDatabase } from '../db';
 import { databaseFileFor } from '../instance';
@@ -31,24 +30,12 @@ type "prod" before wiping verdicts. Real content stays in gitignored _local/.
 The YAML shape is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	let options: ContentCliOptions;
-	try {
-		options = parseContentCliArgs(argv, USAGE, ['--reset-progress']);
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
-		return;
-	}
+	const options = parseContentCliArgs(argv, USAGE, ['--reset-progress']);
+	if (!options) return;
 	const resetProgress = options.flags.has('--reset-progress');
 
 	const loaded = loadContentFile(options.filePath);
-	if (loaded.status === 'missing') return;
-	if (loaded.status === 'invalid') {
-		process.exitCode = 1;
-		return;
-	}
+	if (loaded.status !== 'loaded') return;
 
 	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
