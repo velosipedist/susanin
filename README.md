@@ -327,6 +327,33 @@ with committed migrations in `apps/api/drizzle/`:
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived.
 
+## Provisioning with db:reset
+
+`db:reset` is the one-command provisioning path. It creates the database and
+applies migrations if missing, wipes every Account (cascading Field States and
+Group memberships), invite attempt, Section, Topic, Field and group→section
+assignment, keeps and ensures the five Groups A–E, then runs the YAML content
+import:
+
+```sh
+pnpm db:reset --dev
+# prod shows the exact destruction counts and requires typing "prod":
+pnpm db:reset --prod
+```
+
+- The instance flag is required, exactly as for the API and the importer; dev
+  is the fixed local file, prod honours `DATABASE_FILE`.
+- Dev never prompts, and reset proceeds whether or not the stack is running.
+- A missing content file is a console warning with a successful exit code: the
+  Groups-only database is still runnable — Onboarding completes, Scope is
+  empty, no cards.
+- On prod, the prompt shows Accounts (learners/admins), Group memberships,
+  Field States (learned/unlearned), Sections and Topics. A wrong answer or EOF
+  aborts with a nonzero exit and nothing changed.
+- This is distinct from `import:content --reset-progress` (wipes Field States
+  only, keeps Accounts and memberships) and the admin edit-time Keep/Reset
+  prompt (per-Topic verdicts, ADR 0003).
+
 ## Importing content from YAML
 
 The content importer provisions the Tour from a single YAML file: sections with
@@ -388,6 +415,11 @@ gate, and the YAML content importer at the process boundary against the committe
 example fixture (section and topic order, sides, all six field answers, file-wins
 re-import, the missing-file warning, progress blocking with `--reset-progress`,
 and the prod typed confirmation's accept/reject/abort flows).
+The `db:reset` CLI is tested at the same process boundary in a temporary working
+directory: fresh-checkout provisioning, the wipe down to Groups-only, the
+missing-file warning, the runnable Groups-only state walked through the real
+Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
+flows including an aborted first boot that never creates the file.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -416,6 +448,7 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
+| `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
 | `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |
