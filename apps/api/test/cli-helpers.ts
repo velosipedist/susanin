@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -53,6 +53,45 @@ export function runCli(
 		env: { ...env, ...options.env }
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/**
+ * Runs a CLI entry point as a real subprocess without blocking the test's event
+ * loop, so an in-process fake server (e.g. DeepSeek on loopback) can answer the
+ * child's requests while it runs. spawnSync would freeze the loop and starve the
+ * server. Same isolated working directory and controlled env as runCli.
+ */
+export function runCliAsync(
+	cliPath: string,
+	cwd: string,
+	args: string[],
+	options: { stdin?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}
+): Promise<RunResult> {
+	const env = { ...process.env };
+	delete env[INSTANCE_ENV];
+	delete env.DATABASE_FILE;
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, ['--import', TSX_LOADER, cliPath, ...args], {
+			cwd,
+			env: { ...env, ...options.env },
+			stdio: ['pipe', 'pipe', 'pipe']
+		});
+		let stdout = '';
+		let stderr = '';
+		const timer = setTimeout(() => child.kill('SIGTERM'), options.timeoutMs ?? 20_000);
+		child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+		child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+		child.on('error', (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
+		child.on('close', (code) => {
+			clearTimeout(timer);
+			resolve({ status: code, stdout, stderr });
+		});
+		if (options.stdin) child.stdin.write(options.stdin);
+		child.stdin.end();
+	});
 }
 
 export function devFile(cwd: string): string {

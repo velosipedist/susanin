@@ -1,0 +1,294 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { getDocument, OPS, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+const require = createRequire(import.meta.url);
+const PDFJS_ROOT = dirname(require.resolve('pdfjs-dist/package.json'));
+
+/** One detected Topic: its heading name and the Brief prose beneath it. */
+export type ExtractedTopic = { name: string; text: string };
+
+/** One detected Section, in route order, with its Topics in document order. */
+export type ExtractedSection = { number: number; name: string; topics: ExtractedTopic[] };
+
+/** A text line reduced to its joined string and bounding box. */
+type Line = {
+	text: string;
+	baseline: number;
+	minX: number;
+	maxX: number;
+	height: number;
+	page: number;
+	underlined: boolean;
+};
+
+/** A thin filled rectangle in absolute page coordinates. */
+type Rect = { x: number; y: number; w: number; h: number };
+
+const SECTION_HEADING = /^section\s+(\d{1,2})\s*[–—−-]\s*(.+)$/i;
+const BACK_MATTER =
+	/^(introduction|background|appendix|appendices|bibliography|glossary|index|references|further reading|sources)\b/i;
+const TOC_LEADER = /\.{3,}|…/;
+const PAGE_ARTIFACT = /^(?:page\s+)?(?:\d+|[ivxlcdm]+)$/i;
+
+/** Underlines are filled rectangles at most this tall (points). */
+const MAX_UNDERLINE_HEIGHT = 3;
+const MIN_UNDERLINE_WIDTH = 8;
+/** Items within this vertical distance share a text line. */
+const LINE_TOLERANCE = 2;
+/** A gap larger than this multiple of the line height starts a new paragraph. */
+const PARAGRAPH_GAP_FACTOR = 1.8;
+
+/**
+ * Reads the Brief PDF's text and geometry and detects Sections and Topics.
+ * Sections are standalone `Section N – name` lines; Topics are standalone
+ * underlined lines of 3–90 characters, their content the paragraphs up to the
+ * next heading. Front matter, back matter and table-of-contents leaders are
+ * ignored. The heading heuristics reuse the earlier text importer's rules.
+ */
+export async function parseBriefPdf(data: Uint8Array): Promise<ExtractedSection[]> {
+	const task = getDocument({
+		data,
+		standardFontDataUrl: join(PDFJS_ROOT, 'standard_fonts') + '/',
+		useSystemFonts: true,
+		verbosity: 0
+	});
+	const doc = await task.promise;
+	try {
+		const lines: Line[] = [];
+		for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+			const page = await doc.getPage(pageNumber);
+			lines.push(...(await pageLines(page, pageNumber)));
+		}
+		return detectSections(lines);
+	} finally {
+		await task.destroy();
+	}
+}
+
+/** Builds the page's text lines and marks the ones a thin filled rectangle underlines. */
+async function pageLines(page: PDFPageProxy, pageNumber: number): Promise<Line[]> {
+	const content = await page.getTextContent();
+	const items: Item[] = [];
+	for (const item of content.items) {
+		if (!('str' in item) || item.str.trim() === '') continue;
+		items.push({
+			str: item.str,
+			x: item.transform[4] as number,
+			y: item.transform[5] as number,
+			w: item.width,
+			h: item.height
+		});
+	}
+
+	const rects = filledRects(await page.getOperatorList());
+	const lines: Line[] = [];
+	for (const cluster of clusterByBaseline(items)) {
+		cluster.sort((left, right) => left.x - right.x);
+		const text = joinItems(cluster);
+		if (!text) continue;
+		const baseline = cluster.reduce((sum, item) => sum + item.y, 0) / cluster.length;
+		const minX = Math.min(...cluster.map((item) => item.x));
+		const maxX = Math.max(...cluster.map((item) => item.x + item.w));
+		const height = Math.max(...cluster.map((item) => item.h));
+		const line: Line = { text, baseline, minX, maxX, height, page: pageNumber, underlined: false };
+		line.underlined = rects.some((rect) => underlines(rect, line));
+		lines.push(line);
+	}
+	return lines;
+}
+
+type Item = { str: string; x: number; y: number; w: number; h: number };
+
+/** Groups text items into visual lines by baseline, top to bottom. */
+function clusterByBaseline(items: Item[]): Item[][] {
+	const sorted = [...items].sort((left, right) => right.y - left.y || left.x - right.x);
+	const clusters: Item[][] = [];
+	let current: Item[] = [];
+	let currentY = Number.POSITIVE_INFINITY;
+	for (const item of sorted) {
+		if (current.length === 0 || Math.abs(item.y - currentY) <= LINE_TOLERANCE) {
+			current.push(item);
+			currentY = current.length === 1 ? item.y : currentY;
+		} else {
+			clusters.push(current);
+			current = [item];
+			currentY = item.y;
+		}
+	}
+	if (current.length) clusters.push(current);
+	return clusters;
+}
+
+/** Joins a line's items, inserting a space across visible gaps, then normalises whitespace. */
+function joinItems(cluster: Item[]): string {
+	let text = '';
+	let previousEnd: number | null = null;
+	for (const item of cluster) {
+		const gap = previousEnd === null ? 0 : item.x - previousEnd;
+		if (gap > 1 && !text.endsWith(' ') && !item.str.startsWith(' ')) text += ' ';
+		text += item.str;
+		previousEnd = item.x + item.w;
+	}
+	return text.replace(/\s+/g, ' ').trim();
+}
+
+/** True when a thin filled rectangle sits just below the line and spans most of it. */
+function underlines(rect: Rect, line: Line): boolean {
+	const top = rect.y + rect.h;
+	const vertical = top <= line.baseline + 1 && top >= line.baseline - 5;
+	const overlap = Math.min(line.maxX, rect.x + rect.w) - Math.max(line.minX, rect.x);
+	const horizontal =
+		overlap >= 0.6 * (line.maxX - line.minX) && overlap >= 0.6 * rect.w;
+	return vertical && horizontal;
+}
+
+/**
+ * Collects thin filled rectangles from the content stream. pdf-lib and most
+ * producers emit a constructPath carrying [paintOp, path, minMax]; the local
+ * bounding box is transformed by the accumulated CTM into page coordinates.
+ */
+function filledRects(ops: { fnArray: number[]; argsArray: unknown[] }): Rect[] {
+	const rects: Rect[] = [];
+	let ctm: number[] = [1, 0, 0, 1, 0, 0];
+	const stack: number[][] = [];
+	const fillOps = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke]);
+
+	for (let index = 0; index < ops.fnArray.length; index += 1) {
+		const fn = ops.fnArray[index];
+		const args = ops.argsArray[index] as number[] | number[][] | undefined;
+		if (fn === OPS.save) {
+			stack.push([...ctm]);
+		} else if (fn === OPS.restore) {
+			ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+		} else if (fn === OPS.transform) {
+			ctm = multiply(ctm, args as number[]);
+		} else if (fn === OPS.constructPath && Array.isArray(args)) {
+			const paint = args[0] as number;
+			const minMax = args[2] as number[] | undefined;
+			if (!fillOps.has(paint) || !minMax || minMax.length < 4) continue;
+			const box = transformBox(minMax, ctm);
+			const w = box.maxX - box.minX;
+			const h = box.maxY - box.minY;
+			if (h <= MAX_UNDERLINE_HEIGHT && h >= 0 && w >= MIN_UNDERLINE_WIDTH) {
+				rects.push({ x: box.minX, y: box.minY, w, h });
+			}
+		}
+	}
+	return rects;
+}
+
+/** Concatenates two affine matrices: the argument is applied to the point first. */
+function multiply(left: number[], right: number[]): number[] {
+	const [a1, b1, c1, d1, e1, f1] = left;
+	const [a2, b2, c2, d2, e2, f2] = right;
+	return [
+		a1 * a2 + c1 * b2,
+		b1 * a2 + d1 * b2,
+		a1 * c2 + c1 * d2,
+		b1 * c2 + d1 * d2,
+		a1 * e2 + c1 * f2 + e1,
+		b1 * e2 + d1 * f2 + f1
+	];
+}
+
+/** Transforms a local [minX, minY, maxX, maxY] box by the CTM into page coordinates. */
+function transformBox(minMax: number[], ctm: number[]): { minX: number; minY: number; maxX: number; maxY: number } {
+	const [a, b, c, d, e, f] = ctm;
+	const corners = [
+		[minMax[0], minMax[1]],
+		[minMax[2], minMax[1]],
+		[minMax[0], minMax[3]],
+		[minMax[2], minMax[3]]
+	];
+	const xs = corners.map(([x, y]) => a * x + c * y + e);
+	const ys = corners.map(([x, y]) => b * x + d * y + f);
+	return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+
+/** Walks the ordered lines, opening Sections at headings and Topics at underlined lines. */
+function detectSections(lines: Line[]): ExtractedSection[] {
+	const sections = new Map<number, ExtractedSection>();
+	let current: ExtractedSection | null = null;
+	let pending: { topic: ExtractedTopic; lines: Line[]; last: Line; open: boolean } | null = null;
+
+	for (const line of lines) {
+		const text = line.text;
+		const heading = readSectionHeading(text);
+		if (heading) {
+			let section = sections.get(heading.number);
+			if (!section) {
+				section = { number: heading.number, name: heading.name, topics: [] };
+				sections.set(heading.number, section);
+			} else if (heading.name) {
+				section.name = heading.name;
+			}
+			current = section;
+			pending = null;
+			continue;
+		}
+
+		if (text.length <= 90 && BACK_MATTER.test(text)) {
+			current = null;
+			pending = null;
+			continue;
+		}
+
+		if (current && line.underlined && isTopicName(text)) {
+			if (pending && pending.open && adjacent(pending.last, line)) {
+				pending.topic.name = `${pending.topic.name} ${text}`.replace(/\s+/g, ' ').trim();
+				pending.last = line;
+			} else {
+				const topic: ExtractedTopic = { name: text, text: '' };
+				current.topics.push(topic);
+				pending = { topic, lines: [], last: line, open: true };
+			}
+			continue;
+		}
+
+		if (pending) pending.open = false;
+		if (current && pending && !PAGE_ARTIFACT.test(text)) {
+			pending.lines.push(line);
+			pending.topic.text = joinParagraphs(pending.lines);
+		}
+	}
+
+	return [...sections.values()].sort((left, right) => left.number - right.number);
+}
+
+/** Recognises a standalone `Section N – name` line within the Tour's 1–25 range. */
+function readSectionHeading(text: string): { number: number; name: string } | null {
+	if (text.length > 120 || TOC_LEADER.test(text)) return null;
+	const match = SECTION_HEADING.exec(text);
+	if (!match) return null;
+	const number = Number(match[1]);
+	if (!Number.isInteger(number) || number < 1 || number > 25) return null;
+	const name = match[2].replace(/\s+/g, ' ').trim();
+	return name ? { number, name } : null;
+}
+
+/** A Topic name is an underlined standalone line of 3–90 characters, not a page artifact. */
+function isTopicName(text: string): boolean {
+	return text.length >= 3 && text.length <= 90 && !PAGE_ARTIFACT.test(text);
+}
+
+/** Two heading lines join into one name when no paragraph gap separates them. */
+function adjacent(previous: Line, next: Line): boolean {
+	return previous.page === next.page && previous.baseline - next.baseline <= PARAGRAPH_GAP_FACTOR * next.height;
+}
+
+/** Joins a Topic's content lines into paragraphs, breaking on large gaps and page changes. */
+function joinParagraphs(lines: Line[]): string {
+	let text = '';
+	let previous: Line | null = null;
+	for (const line of lines) {
+		if (previous) {
+			const gap = previous.baseline - line.baseline;
+			const newParagraph = previous.page !== line.page || gap > PARAGRAPH_GAP_FACTOR * line.height;
+			text += newParagraph ? '\n\n' : ' ';
+		}
+		text += line.text;
+		previous = line;
+	}
+	return text.trim();
+}

@@ -422,6 +422,32 @@ Deploys never touch the database; later content refreshes use
 `pnpm import:content --prod` with the same `DATABASE_FILE` (and
 `--reset-progress` once learners have graded anything).
 
+## Extracting content from the Brief PDF
+
+`pnpm extract:content` performs Extraction: it turns a Brief PDF into the content
+YAML that `import:content` consumes, so an admin does not transcribe the Tour by
+hand. It detects Sections from standalone `Section N – name` lines and Topics from
+underlined headings, authors the six Fields per Topic with one sequential DeepSeek
+call each (the Brief is authoritative; the web fills askable gaps only), and
+validates the result against the import schema before writing.
+
+```sh
+pnpm extract:content path/to/brief.pdf
+# or with an explicit output file:
+pnpm extract:content path/to/brief.pdf --out _local/content.yaml
+```
+
+Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`); `DEEPSEEK_API_BASE`
+defaults to the provider's public endpoint. `--out` defaults to
+`_local/content.yaml` at the repo root. Extraction never opens the database, so it
+needs no instance flag. Per-Topic progress goes to stderr and the final report to
+stdout.
+
+This first slice authors Fields and leaves Sides unset and new Sections
+unassigned. Reading the Syllabus for Sides, skipping and merging re-runs, and the
+crash-safe failure budget arrive in later tickets. The copyrighted Brief/Syllabus
+PDFs stay gitignored; only forged test fixtures are committed.
+
 ## Importing content from YAML
 
 The content importer provisions the Tour from a single YAML file: sections with
@@ -501,6 +527,11 @@ directory: fresh-checkout provisioning, the wipe down to Groups-only, the
 missing-file warning, the runnable Groups-only state walked through the real
 Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
 flows including an aborted first boot that never creates the file.
+The `extract:content` CLI is tested at the same process boundary against a forged
+Brief PDF fixture and a local fake DeepSeek server (injected through
+`DEEPSEEK_API_BASE`, no live API): the stdout report, per-Topic stderr progress,
+the one-call-per-Topic wire contract, citation stripping, unwritten versus
+not-applicable Fields, the `--out` default, and the usage and failure exits.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -510,8 +541,9 @@ observable behaviour, not private helpers or SQL shapes.
 - Verified Tour content: the committed example fixture is invented, and real
   facts arrive later via extraction into the YAML file. The importer has not
   been run against real extracted content in this build.
-- PDF extraction into the YAML file: a separate, later step; this repository
-  only defines the target file shape and the importer.
+- Extraction's later slices: Syllabus Sides, re-run skip/merge and the crash-safe
+  failure budget. The first slice authors the six Fields from the Brief and
+  leaves Sides unset and new Sections unassigned.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: deployment is manual per ADR 0004 (build off the VPS,
   rsync, Caddy + systemd); no deploy code lives in the repository.
@@ -531,6 +563,7 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm preview` | Preview the static build |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
+| `pnpm extract:content <brief.pdf>` | Extraction: author content YAML from a Brief PDF with DeepSeek |
 | `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |
