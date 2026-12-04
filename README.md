@@ -89,8 +89,9 @@ packages/shared Domain types shared by every package
 ```
 
 In production Caddy serves `/learn`, `/admin` and `/api` from one origin
-(ADR 0004). In development the learn dev server (port 5173) and the admin dev
-server (port 5174) each proxy `/api` to `http://localhost:3000`.
+(ADR 0004). In development the learn dev server (port `LEARN_PORT`, default
+5173) and the admin dev server (port 5174) each proxy `/api` to
+`http://localhost:3000`.
 
 ## Prerequisites
 
@@ -129,26 +130,35 @@ Fill in `.env`:
 - `ADMIN_OIDC_REDIRECT_URI` — must exactly match one of the Allowed URLs
   registered in BotFather.
 - `ADMIN_APP_URL` — where the API sends the browser after login.
+- `LEARN_PORT` — the learner Vite dev server port (default `5173`). The dev
+  server fails if that port is busy instead of moving to another one, because
+  the optional SSH tunnel forwards the same value.
+- `WEBAPP_TUNNEL_URL` — the public HTTPS URL for the learner app, for example
+  `https://localhost.konev.hk/learn/`. Used only with `--with-ssh-tunnel`.
+- `WEBAPP_TUNNEL_PORT` — the loopback port on the VPS that nginx proxies to.
+  Used only with `--with-ssh-tunnel`.
+- `TUNNEL_SSH_HOST` — the SSH alias or `user@host` of that VPS. Used only with
+  `--with-ssh-tunnel`.
 
 For a phone inside Telegram, Telegram requires HTTPS, so expose the dev server
 through a tunnel and use the tunnel URL:
 
 ```sh
-cloudflared tunnel --url http://localhost:5173
+cloudflared tunnel --url "http://localhost:${LEARN_PORT:-5173}"
 # then, for example:
 # WEBAPP_URL=https://random-words.trycloudflare.com/learn/
 ```
 
-`cloudflared` is just one hosted option. Without a tunnel vendor, run Caddy or
-nginx on a VPS with a DNS name and certificate, forward the Vite port over SSH
-(`ssh -N -R 5173:127.0.0.1:5173 user@vps`), and reverse-proxy the VPS's HTTPS
-site to `127.0.0.1:5173`. Self-hosted `frp` or `rathole` do the same job. The
-learner app proxies `/api` through Vite, so only port 5173 has to be reachable
-from the phone. For a desktop browser, skip the tunnel:
-`http://localhost:5173/learn/` is enough. The bot still cannot put that URL in a
-Web App button, because Telegram rejects HTTP and `localhost` even on Telegram
-Desktop; it sends a plain **Open Susanin** browser button instead. Set the
-`WEBAPP_URL` to the tunnel URL when you need the real in-Telegram Mini App.
+`cloudflared` is just one hosted option. The repository also has an SSH tunnel
+path for a VPS with nginx: set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and
+`TUNNEL_SSH_HOST`, then run `pnpm full-stack:dev --with-ssh-tunnel` (see
+[Run the whole stack](#2-run-the-whole-stack)). Self-hosted `frp` or `rathole`
+do the same job. The learner app proxies `/api` through Vite, so only the
+learner port has to be reachable from the phone. For a desktop browser, skip the
+tunnel: `http://localhost:5173/learn/` is enough. The bot still cannot put that
+URL in a Web App button, because Telegram rejects HTTP and `localhost` even on
+Telegram Desktop; it sends a plain **Open Susanin** browser button instead. Set
+`WEBAPP_URL` to a tunnel URL when you need the real in-Telegram Mini App.
 
 ## 2. Run the whole stack
 
@@ -156,10 +166,33 @@ Desktop; it sends a plain **Open Susanin** browser button instead. Set the
 pnpm full-stack:dev
 ```
 
-This starts the API (port 3000), the learner app (5173), the admin app (5174)
-and the bot together, with prefixed logs. Ctrl-C stops all four. It does not
-start the optional local Bot API server. The sections below start each component
-on its own when you want separate terminals.
+This starts the API (port 3000), the learner app (`LEARN_PORT`, default 5173),
+the admin app (5174) and the bot together, with prefixed logs. Ctrl-C stops all
+four. If one component exits, the runner stops the other three and the command
+exits nonzero. It does not start the optional local Bot API server. The sections
+below start each component on its own when you want separate terminals.
+
+### Expose the learner app through the VPS
+
+Set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` in `.env`,
+then run:
+
+```sh
+pnpm full-stack:dev --with-ssh-tunnel
+```
+
+The runner starts SSH only after the learner port is listening. It forwards the
+VPS's `127.0.0.1:WEBAPP_TUNNEL_PORT` to this machine's
+`127.0.0.1:LEARN_PORT`, so the VPS's HTTPS nginx site can serve the learner app
+without exposing the admin app or the API port. For that run it overrides
+`WEBAPP_URL` with `WEBAPP_TUNNEL_URL` and forces `DEV_AUTH=false`.
+
+After starting SSH, the runner checks that the public URL returns 2xx/3xx and
+that `POST /api/dev/session` returns 404, retrying while nginx and the API come
+up. A failure names the likely VPS/nginx cause. If SSH exits, the whole stack
+stops and the command exits nonzero; if the stack exits, SSH stops too; Ctrl-C
+cleans up both. There is no separate tunnel command and no continuous watchdog:
+the public checks run only at startup.
 
 ## 3. Optional: local Bot API server
 
@@ -349,6 +382,7 @@ observable behaviour, not private helpers or SQL shapes.
 | Command | Purpose |
 | --- | --- |
 | `pnpm full-stack:dev` | Run the API, learner app, admin app and bot together |
+| `pnpm full-stack:dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
 | `pnpm api` | Run the Hono API (applies migrations and seeds content) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |
@@ -359,4 +393,4 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
 | `pnpm typecheck` | Type-check every workspace package |
-| `pnpm test` | Run the API test suite |
+| `pnpm test` | Run every package's tests and the dev-runner tests |
