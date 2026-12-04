@@ -81,7 +81,7 @@ describe('Extraction at the CLI process boundary', () => {
 			'Sample Ferry Pier',
 			'Fictional Clock Tower'
 		]);
-		// No Syllabus in this ticket: every Side stays unset and new Sections unassigned.
+		// No Syllabus passed: every Side stays unset and new Sections unassigned.
 		expect(content.sections.every((section) => section.group === null)).toBe(true);
 		expect(content.sections.flatMap((section) => section.topics).every((topic) => topic.side === null)).toBe(true);
 

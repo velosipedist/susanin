@@ -19,6 +19,8 @@ import {
 	type DeepSeekConfig
 } from './deepseek';
 import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
+import { matchSide, readSyllabusCache, syllabusCachePath, writeSyllabusCache } from './syllabus';
+import { parseSyllabusPdf, type SyllabusCache } from './syllabus-pdf';
 
 export type ExtractionReport = {
 	sectionCount: number;
@@ -32,6 +34,7 @@ export type ExtractInput = {
 	briefPath: string;
 	outPath: string;
 	config: DeepSeekConfig;
+	syllabusPath?: string;
 	overwriteExistingTopics?: boolean;
 	interactive?: boolean;
 	onProgress?: (message: string) => void;
@@ -63,14 +66,28 @@ type SectionEntry = { number: number; name: string; group?: Group; topics: Topic
  * A long run survives transient blips (per-Topic transport retry) and surfaces
  * broken Topics (one content re-attempt, then crash). On any crash the YAML of
  * all completed Topics is written, a stderr summary lists what is missing, and
- * the error propagates for a non-zero exit. New Sections are left unassigned and
- * new Sides unset — the Syllabus cache arrives in a later ticket. Never opens
- * the database.
+ * the error propagates for a non-zero exit. New Sections are left unassigned.
+ * Sides come only from the Syllabus: `--syllabus` parses the table into a local
+ * cache (always rebuilt), a run without the flag reuses an existing cache, and
+ * neither leaves every Side unset. A new Topic's Side is its normalized-exact
+ * cache match; unmatched names stay null and are listed in a stderr warning.
+ * Never opens the database.
  */
 export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
 	const sections = await parseBriefPdf(readBrief(input.briefPath));
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
+	}
+
+	// Sides come only from the Syllabus cache: the flag rebuilds it, no flag reuses
+	// an existing one, and neither leaves it null so every Side stays unset.
+	const cachePath = syllabusCachePath(input.outPath);
+	let cache: SyllabusCache | null;
+	if (input.syllabusPath) {
+		cache = await parseSyllabusPdf(readSyllabus(input.syllabusPath));
+		writeSyllabusCache(cachePath, cache);
+	} else {
+		cache = readSyllabusCache(cachePath);
 	}
 
 	const existing = readExisting(input.outPath);
@@ -93,6 +110,8 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	// Completed work, keyed by Section number then Topic name, so a crash can
 	// write exactly the Topics finished so far and name the rest as missing.
 	const completed = new Map<number, Map<string, TopicEntry>>();
+	// New Topics the Syllabus does not name, for the unmatched-names warning.
+	const unmatched: string[] = [];
 	let done = 0;
 	// Wrapped so even a falsy thrown value is recognised as a crash.
 	let crash: { error: unknown } | null = null;
@@ -114,11 +133,23 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 				done += 1;
 				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
 				const fields = await authorFields(input.config, section, topic);
-				completedTopics.set(topic.name, { name: topic.name, fields: fieldEntries(fields) });
+				const match = cache ? matchSide(cache, section.number, topic.name) : { side: null, matched: false };
+				if (cache && !match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
+				completedTopics.set(topic.name, {
+					name: topic.name,
+					...(match.side ? { side: match.side } : {}),
+					fields: fieldEntries(fields)
+				});
 			}
 		}
 	} catch (error) {
 		crash = { error };
+	}
+
+	if (cache && unmatched.length > 0) {
+		input.onWarning?.(
+			`No Syllabus match for ${unmatched.length} Topics; their Sides stay unset: ${unmatched.join('; ')}.`
+		);
 	}
 
 	const out = buildOutput(sections, storedSections, completed, input.onWarning);
@@ -258,6 +289,18 @@ function readBrief(briefPath: string): Uint8Array {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
 			throw new ExtractionError(`Brief PDF not found at ${briefPath}.`);
+		}
+		throw error;
+	}
+}
+
+/** Reads the Syllabus PDF, naming a missing file as a typed Extraction error. */
+function readSyllabus(syllabusPath: string): Uint8Array {
+	try {
+		return new Uint8Array(readFileSync(syllabusPath));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			throw new ExtractionError(`Syllabus PDF not found at ${syllabusPath}.`);
 		}
 		throw error;
 	}

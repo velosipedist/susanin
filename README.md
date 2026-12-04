@@ -487,6 +487,8 @@ validates the result against the import schema before writing.
 pnpm extract:content path/to/brief.pdf
 # or with an explicit output file:
 pnpm extract:content path/to/brief.pdf --out _local/content.yaml
+# assign Sides from the Syllabus table:
+pnpm extract:content path/to/brief.pdf --syllabus path/to/syllabus.pdf
 # reprocess Topics already in the output file:
 pnpm extract:content path/to/brief.pdf --overwrite-existing-topics
 ```
@@ -521,10 +523,22 @@ left off.
 Detection handles the Brief's layout: table-of-contents leaders never become
 Sections, wrapped Section names join, front and back matter are ignored,
 multi-line underlined headings join into one Topic name, and PDF artifacts such
-as split superscripts are cleaned so the Brief text reads clean English. Sides
-stay unset until the Syllabus ticket lands. The copyrighted Brief/Syllabus PDFs
-stay gitignored; the user-cleared test samples and the forged unhappy-path
-fixtures are committed under `apps/api/test/fixtures/pdf/`.
+as split superscripts are cleaned so the Brief text reads clean English. The
+copyrighted Brief/Syllabus PDFs stay gitignored; the user-cleared test samples and
+the forged unhappy-path fixtures are committed under `apps/api/test/fixtures/pdf/`.
+
+Sides come only from the Syllabus, their one legitimate source. `--syllabus` parses
+the table PDF — the row number is the Section number, the vertical rulings give the
+column boundaries, and each numbered commentary item is assigned left,
+supplementary or right by its x-position (sub-bullets and continuation lines are
+excluded) — into a local `syllabus-cache.json` beside the output YAML. Passing the
+flag always rebuilds the cache so corrections propagate; a run without the flag
+reuses an existing cache; no cache and no flag leaves every Side unset. Each new
+Topic's Side is its normalized-exact match in the cache (case, punctuation,
+diacritics and simple plurals ignored). A name the Syllabus does not match stays
+null — distinct from supplementary — and is listed in a stderr warning so the admin
+can fix the mismatch by hand; a null Side is omitted from the YAML, never invented.
+Skipped Topics keep their stored Side regardless of the cache.
 
 ## Importing content from YAML
 
@@ -606,13 +620,19 @@ missing-file warning, the runnable Groups-only state walked through the real
 Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
 flows including an aborted first boot that never creates the file.
 The `extract:content` CLI is tested at the same process boundary against the
-user-cleared Section sample and forged Brief PDF fixtures, with a local fake
-DeepSeek server (injected through `DEEPSEEK_API_BASE`, no live API): the stdout
-report, per-Topic stderr progress, the one-call-per-Topic wire contract, citation
-stripping, unwritten versus not-applicable Fields, the `--out` default, the usage
-and failure exits, and every detection edge case — TOC decoys, wrapped Section
-names, front and back matter, multi-line underlined headings, the 3–90 character
-bounds, duplicate Section numbers, zero-topic warnings and cleaned PDF artifacts.
+user-cleared Section and Syllabus samples and forged Brief/Syllabus PDF fixtures,
+with a local fake DeepSeek server (injected through `DEEPSEEK_API_BASE`, no live
+API): the stdout report, per-Topic stderr progress, the one-call-per-Topic wire
+contract, citation stripping, unwritten versus not-applicable Fields, the `--out`
+default, the usage and failure exits, and every detection edge case — TOC decoys,
+wrapped Section names, front and back matter, multi-line underlined headings, the
+3–90 character bounds, duplicate Section numbers, zero-topic warnings and cleaned
+PDF artifacts. The Syllabus slice is proven end-to-end with both cleared samples
+together (deliberately unmatched names yield null Sides and the unmatched-names
+warning) and on forged fixtures: left/supplementary/right assignment by x-position,
+normalized-exact matching, sub-bullet exclusion, the cache lifecycle (rebuild on
+`--syllabus`, reuse without it, unset with neither), a cache null omitted from the
+YAML, and skipped Topics keeping their stored Side.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -622,8 +642,6 @@ observable behaviour, not private helpers or SQL shapes.
 - Verified Tour content: the committed example fixture is invented, and real
   facts arrive later via extraction into the YAML file. The importer has not
   been run against real extracted content in this build.
-- Extraction's Syllabus slice: Sides from the Syllabus PDF through a local cache.
-  Until then, Extraction leaves new Sides unset and new Sections unassigned.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: production deployment is manual per ADR 0004 (build off
   the VPS, rsync, Caddy + systemd). The temporary Piku instance at

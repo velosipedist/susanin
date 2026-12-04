@@ -200,6 +200,64 @@ function briefNoSections(): Line[] {
 	];
 }
 
+/** A positioned text fragment on a forged Syllabus table page. */
+type SyllabusCell = { text: string; x: number; y: number };
+
+const SYLLABUS_PAGE_WIDTH = 842;
+const SYLLABUS_PAGE_HEIGHT = 595;
+const SYLLABUS_SIZE = 10;
+/** Vertical column rulings: No. | Route | Duration | left | supplementary | right. */
+const SYLLABUS_RULINGS = [30, 70, 140, 220, 450, 610, 815];
+
+/**
+ * Draws a one-page Syllabus table: thin filled vertical rulings give the column
+ * boundaries, and each cell is a positioned text fragment. Numbered items draw
+ * their arabic marker and name as separate fragments, exactly as the real table
+ * does, so the parser pairs them by baseline.
+ */
+async function drawSyllabusPage(cells: SyllabusCell[]): Promise<Uint8Array> {
+	const doc = await PDFDocument.create();
+	const font = await doc.embedFont(StandardFonts.Helvetica);
+	const page = doc.addPage([SYLLABUS_PAGE_WIDTH, SYLLABUS_PAGE_HEIGHT]);
+	for (const x of SYLLABUS_RULINGS) {
+		page.drawRectangle({ x, y: 40, width: 0.4, height: 520, color: rgb(0, 0, 0) });
+	}
+	for (const cell of cells) {
+		page.drawText(cell.text, { x: cell.x, y: cell.y, size: SYLLABUS_SIZE, font, color: rgb(0, 0, 0) });
+	}
+	return doc.save();
+}
+
+/**
+ * A forged Syllabus whose numbered items match the forged Brief's three Topics
+ * after normalisation (lowercase, a plural, a hyphen), one per commentary column
+ * so left/supplementary/right assignment is all proven. Roman sub-bullets, a
+ * digit-leading continuation line and a dash item are present but must be excluded.
+ */
+function syllabusForgedCells(): SyllabusCell[] {
+	return [
+		{ text: 'No.', x: 40, y: 555 },
+		{ text: 'Passengers’ left', x: 280, y: 555 },
+		{ text: 'Supplementary information', x: 460, y: 555 },
+		{ text: 'Passengers’ right', x: 660, y: 555 },
+		// Section 1: a left item (lowercase) and a supplementary item (plural).
+		{ text: '1', x: 40, y: 500 },
+		{ text: '1.', x: 226, y: 500 },
+		{ text: 'sample ferry pier', x: 244, y: 500 },
+		{ text: '1.', x: 456, y: 500 },
+		{ text: 'Fictional Clock Towers', x: 474, y: 500 },
+		// Excluded: a roman sub-bullet, a digit-leading continuation, a dash item.
+		{ text: 'I.', x: 234, y: 480 },
+		{ text: 'A sub-bullet excluded', x: 252, y: 480 },
+		{ text: '10 continuation starting with a digit', x: 474, y: 480 },
+		{ text: '- Self-introduction', x: 226, y: 460 },
+		// Section 2: a right item (hyphenated).
+		{ text: '2', x: 40, y: 400 },
+		{ text: '1.', x: 616, y: 400 },
+		{ text: 'Made-up Market', x: 634, y: 400 },
+	];
+}
+
 async function main(): Promise<void> {
 	mkdirSync(OUT_DIR, { recursive: true });
 	const fixtures: Array<[string, Line[]]> = [
@@ -218,6 +276,9 @@ async function main(): Promise<void> {
 		writeFileSync(join(OUT_DIR, name), bytes);
 		console.log(`Wrote ${join(OUT_DIR, name)}`);
 	}
+	const syllabus = await drawSyllabusPage(syllabusForgedCells());
+	writeFileSync(join(OUT_DIR, 'syllabus-forged.pdf'), syllabus);
+	console.log(`Wrote ${join(OUT_DIR, 'syllabus-forged.pdf')}`);
 }
 
 void main();

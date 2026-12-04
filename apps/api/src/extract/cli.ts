@@ -8,6 +8,7 @@ import { ExtractionError } from './fields';
 const USAGE = `Usage: pnpm extract:content <brief.pdf> [options]
 
 Options:
+  --syllabus <pdf>             Syllabus table PDF; assigns Sides through a local cache
   --out <path>                 Output YAML (default: _local/content.yaml at the repo root)
   --overwrite-existing-topics  Reprocess Topics already present in the output file
   --help                       Show this message
@@ -17,13 +18,21 @@ Sections and Topics, authors the six Fields per Topic with DeepSeek, and
 validates the result against the import schema before writing. Re-runs skip
 Topics already in the output file and merge, preserving Groups and authored
 content; an interactive run asks before overwriting, a piped run never does.
-It never opens the database, so no instance flag is needed. Set
-DEEPSEEK_API_KEY (and optionally DEEPSEEK_API_BASE) in the root .env. The YAML
-shape is specified in docs/content-format.md.`;
+Sides come only from the Syllabus: --syllabus parses the table into a local
+syllabus-cache.json beside the output (always rebuilt), a run without the flag
+reuses an existing cache, and neither leaves every Side unset. It never opens
+the database, so no instance flag is needed. Set DEEPSEEK_API_KEY (and
+optionally DEEPSEEK_API_BASE) in the root .env. The YAML shape is specified in
+docs/content-format.md.`;
 
-type Options = { briefPath: string; outPath: string; overwriteExistingTopics: boolean };
+type Options = {
+	briefPath: string;
+	outPath: string;
+	syllabusPath?: string;
+	overwriteExistingTopics: boolean;
+};
 
-/** Hand-rolled flags: one Brief PDF positional, --out, --overwrite-existing-topics, --help; anything else is unknown. */
+/** Hand-rolled flags: one Brief PDF positional, --syllabus, --out, --overwrite-existing-topics, --help; anything else is unknown. */
 function parseArgs(argv: string[]): Options | null {
 	if (argv.includes('--help')) {
 		console.log(USAGE);
@@ -33,9 +42,14 @@ function parseArgs(argv: string[]): Options | null {
 	try {
 		let briefPath: string | null = null;
 		let outPath = DEFAULT_CONTENT_FILE;
+		let syllabusPath: string | undefined;
 		let overwriteExistingTopics = false;
 		for (let index = 0; index < argv.length; index += 1) {
 			const argument = argv[index];
+			if (argument === '--syllabus') {
+				syllabusPath = resolve(nextValue(argv, ++index, '--syllabus'));
+				continue;
+			}
 			if (argument === '--out') {
 				outPath = nextValue(argv, ++index, '--out');
 				continue;
@@ -49,7 +63,7 @@ function parseArgs(argv: string[]): Options | null {
 			briefPath = argument;
 		}
 		if (!briefPath) throw new Error('A Brief PDF path is required.');
-		return { briefPath: resolve(briefPath), outPath: resolve(outPath), overwriteExistingTopics };
+		return { briefPath: resolve(briefPath), outPath: resolve(outPath), syllabusPath, overwriteExistingTopics };
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		console.error('');
@@ -68,6 +82,7 @@ async function main(argv: string[]): Promise<void> {
 		const report = await extractContent({
 			briefPath: options.briefPath,
 			outPath: options.outPath,
+			syllabusPath: options.syllabusPath,
 			config,
 			overwriteExistingTopics: options.overwriteExistingTopics,
 			interactive: process.stdin.isTTY === true,
