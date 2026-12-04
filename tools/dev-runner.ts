@@ -1,5 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import {
+	instanceFromArgv,
+	INSTANCE_REQUIRED_MESSAGE,
+	type Instance
+} from '../apps/api/src/instance';
 import { errorMessage } from './errors';
 
 /** One long-running process that makes up the development stack. */
@@ -50,7 +55,7 @@ export type DevStack = {
 };
 
 export type RunnerArgs = {
-	instance: 'dev' | 'prod';
+	instance: Instance;
 	withSshTunnel: boolean;
 };
 
@@ -73,18 +78,12 @@ export function parseRunnerArgs(argv: readonly string[]): RunnerArgs {
 		throw new Error(`Unknown option: ${unknown.join(', ')}`);
 	}
 
-	const instanceFlags = argv.filter((arg) => arg === '--dev' || arg === '--prod');
-	if (instanceFlags.length === 0) {
-		throw new Error('An instance is required: pass --dev or --prod.');
-	}
-	if (instanceFlags.length > 1) {
-		throw new Error(`Pass exactly one of --dev or --prod, got: ${instanceFlags.join(' ')}.`);
+	const instance = instanceFromArgv(argv);
+	if (!instance) {
+		throw new Error(INSTANCE_REQUIRED_MESSAGE);
 	}
 
-	return {
-		instance: instanceFlags[0] === '--dev' ? 'dev' : 'prod',
-		withSshTunnel: argv.includes('--with-ssh-tunnel')
-	};
+	return { instance, withSshTunnel: argv.includes('--with-ssh-tunnel') };
 }
 
 /** Copy a child stream to the terminal, one prefixed line at a time. */

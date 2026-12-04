@@ -93,6 +93,7 @@ function parseArgs(argv: string[]): CliOptions {
 		switch (argument) {
 			case '--dev':
 			case '--prod':
+				// Already consumed by instanceFromArgv above.
 				break;
 			case '--brief':
 				options.briefPath = nextValue(argv, ++index, '--brief');
