@@ -282,8 +282,6 @@ export type AdminSessionResponse = {
 export type AdminAuthMethodsResponse = {
 	/** Telegram OIDC is configured. */
 	telegram: boolean;
-	/** The local DEV_AUTH demo session is available. */
-	dev: boolean;
 };
 
 /**

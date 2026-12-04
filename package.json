@@ -10,10 +10,12 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "full-stack:dev": "node --env-file-if-exists=.env --import tsx tools/dev-runner-cli.ts",
+    "full-stack": "node --env-file-if-exists=.env --import tsx tools/dev-runner-cli.ts",
     "dev": "pnpm --filter @susanin/learn dev",
     "admin": "pnpm --filter @susanin/admin dev",
     "api": "pnpm --filter @susanin/api dev",
+    "import:content": "pnpm --filter @susanin/api import:content",
+    "db:reset": "pnpm --filter @susanin/api db:reset",
     "build": "pnpm --filter @susanin/learn build && pnpm --filter @susanin/admin build",
     "build:learn": "pnpm --filter @susanin/learn build",
     "build:admin": "pnpm --filter @susanin/admin build",

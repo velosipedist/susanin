@@ -1,56 +1,57 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { openDatabase } from '../db';
-import { ImportBlockedError, importContent } from './import-content';
-import { formatReport } from './report';
+import { confirmTypedProd } from '../confirm';
+import {
+	FILE_OPTION_USAGE,
+	INSTANCE_USAGE,
+	loadContentFile,
+	parseContentCliArgs
+} from '../content-cli';
+import { openDatabase, type SusaninDatabase } from '../db';
+import { databaseFileFor } from '../instance';
+import {
+	formatImportReport,
+	GroupsMissingError,
+	ImportBlockedError,
+	importContent,
+	progressCounts
+} from './import-content';
 
-const DEFAULT_BRIEF = fileURLToPath(new URL('../../../../_local/brief.txt', import.meta.url));
-const DEFAULT_SYLLABUS = fileURLToPath(new URL('../../../../_local/syllabus.txt', import.meta.url));
-const DEFAULT_DATABASE = process.env.DATABASE_FILE?.trim() || './data/susanin.db';
+const USAGE = `Usage: pnpm import:content --dev|--prod [options]
 
-type CliOptions = {
-	briefPath: string;
-	syllabusPath: string;
-	databaseFile: string;
-	reset: boolean;
-};
-
-const USAGE = `Usage: pnpm --filter @susanin/api import:content [options]
+${INSTANCE_USAGE}
 
 Options:
-  --brief <path>     Extracted Brief text (default: _local/brief.txt)
-  --syllabus <path>  Extracted Syllabus text (default: _local/syllabus.txt)
-  --db <path>        SQLite file (default: DATABASE_FILE or ./data/susanin.db)
-  --reset            Delete content and every field state before importing
+${FILE_OPTION_USAGE}
+  --reset-progress   Wipe every Field State first; Accounts and Group memberships are kept
   --help             Show this message
 
-The input text is never committed: extract the PDFs into _local/ locally.`;
+The file is the source of truth: re-import overwrites admin edits. Groups must
+already exist; import never creates them. On prod, --reset-progress asks you to
+type "prod" before wiping verdicts. Real content stays in gitignored _local/.
+The YAML shape is specified in docs/content-format.md.`;
 
-function main(argv: string[]): void {
-	let options: CliOptions;
+async function main(argv: string[]): Promise<void> {
+	const options = parseContentCliArgs(argv, USAGE, ['--reset-progress']);
+	if (!options) return;
+	const resetProgress = options.flags.has('--reset-progress');
+
+	const loaded = loadContentFile(options.filePath);
+	if (loaded.status !== 'loaded') return;
+
+	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
-		options = parseArgs(argv);
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
-		return;
-	}
+		if (resetProgress && options.instance === 'prod') {
+			const confirmed = await confirmProdReset(db);
+			if (!confirmed) {
+				console.error('Aborted: nothing was changed.');
+				process.exitCode = 1;
+				return;
+			}
+		}
 
-	const briefText = readInput(options.briefPath, 'Brief');
-	const syllabusText = readInput(options.syllabusPath, 'Syllabus');
-	if (briefText === null || syllabusText === null) {
-		process.exitCode = 1;
-		return;
-	}
-
-	const { db, close } = openDatabase(options.databaseFile);
-	try {
-		const report = importContent({ db, briefText, syllabusText, reset: options.reset });
-		console.log(formatReport(report));
+		const report = importContent({ db, content: loaded.content, resetProgress });
+		console.log(formatImportReport(report));
 	} catch (error) {
-		if (error instanceof ImportBlockedError) {
+		if (error instanceof ImportBlockedError || error instanceof GroupsMissingError) {
 			console.error(error.message);
 			process.exitCode = 1;
 			return;
@@ -61,57 +62,18 @@ function main(argv: string[]): void {
 	}
 }
 
-function parseArgs(argv: string[]): CliOptions {
-	const options: CliOptions = {
-		briefPath: DEFAULT_BRIEF,
-		syllabusPath: DEFAULT_SYLLABUS,
-		databaseFile: DEFAULT_DATABASE,
-		reset: false
-	};
-
-	for (let index = 0; index < argv.length; index += 1) {
-		const argument = argv[index];
-
-		switch (argument) {
-			case '--brief':
-				options.briefPath = nextValue(argv, ++index, '--brief');
-				break;
-			case '--syllabus':
-				options.syllabusPath = nextValue(argv, ++index, '--syllabus');
-				break;
-			case '--db':
-				options.databaseFile = nextValue(argv, ++index, '--db');
-				break;
-			case '--reset':
-				options.reset = true;
-				break;
-			case '--help':
-				console.log(USAGE);
-				process.exit(0);
-				break;
-			default:
-				throw new Error(`Unknown argument: ${argument}`);
-		}
-	}
-
-	return options;
-}
-
-function nextValue(argv: string[], index: number, flag: string): string {
-	const value = argv[index];
-	if (!value || value.startsWith('--')) {
-		throw new Error(`${flag} needs a path.`);
-	}
-	return value;
-}
-
-function readInput(path: string, label: string): string | null {
-	try {
-		return readFileSync(path, 'utf8');
-	} catch {
-		console.error(`Could not read the ${label} text at ${path}.`);
-		return null;
-	}
+/**
+ * Shows the exact progress a prod --reset-progress would destroy and asks for
+ * the typed confirmation. With no progress there is nothing to confirm.
+ */
+async function confirmProdReset(db: SusaninDatabase): Promise<boolean> {
+	const counts = progressCounts(db);
+	if (counts.total === 0) return true;
+	return confirmTypedProd(
+		'--reset-progress will wipe learner progress on the prod database:\n' +
+			`  Field States: ${counts.total} (${counts.learned} learned, ${counts.unlearned} unlearned) across ${counts.accounts} account(s).\n` +
+			'Accounts and Group memberships are kept; content is replaced from the file.'
+	);
 }
 
 main(process.argv.slice(2));

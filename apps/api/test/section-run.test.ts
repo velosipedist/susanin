@@ -14,7 +14,7 @@ import {
 import { accounts, fieldStates, topicFields, topics } from '../src/db/schema';
 import { cookieForLearner, createTestApi, getHome, type TestApi } from './helpers';
 
-async function cardsFor(api: TestApi, cookie: string, section = 6) {
+async function cardsFor(api: TestApi, cookie: string, section = 2) {
 	const response = await api.app.request(`/api/sections/${section}/cards`, {
 		headers: { cookie }
 	});
@@ -42,16 +42,17 @@ function allVerdicts(keys: readonly FieldKey[], value: FieldStateValue = 'learne
 }
 
 describe('section cards over HTTP', () => {
-	it('returns the section topics in route order with six fields each', async () => {
+	it('returns the section topics in route order with their gradeable fields', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8001);
 
 		const run = await cardsFor(api, cookie);
 
-		expect(run.section).toEqual({ number: 6, name: 'Noonday Gun' });
-		expect(run.topicCount).toBe(3);
-		expect(run.cards.map((card) => card.position)).toEqual([1, 2, 3]);
-		expect(run.cards[0].fields.map((field) => field.key)).toEqual([...FIELD_KEYS]);
+		expect(run.section).toEqual({ number: 2, name: 'Sample Old Town' });
+		expect(run.topicCount).toBe(2);
+		expect(run.cards.map((card) => card.position)).toEqual([1, 2]);
+		// Example Market has all six fields authored and applicable.
+		expect(run.cards[1].fields.map((field) => field.key)).toEqual([...FIELD_KEYS]);
 		api.close();
 	});
 
@@ -62,7 +63,7 @@ describe('section cards over HTTP', () => {
 		const first = api.db
 			.select()
 			.from(topics)
-			.where(eq(topics.sectionNumber, 6))
+			.where(eq(topics.sectionNumber, 2))
 			.orderBy(topics.position)
 			.get();
 
@@ -79,16 +80,16 @@ describe('section cards over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 6, position: 4, name: 'No facts yet', side: null })
+			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
 			.returning({ id: topics.id })
 			.get();
 		expect(empty).toBeDefined();
 
 		const run = await cardsFor(api, cookie);
 
-		expect(run.topicCount).toBe(4);
-		expect(run.cards).toHaveLength(3);
-		expect(run.cards[0].fields.map((field) => field.key)).toEqual(['where', 'why', 'who', 'how']);
+		expect(run.topicCount).toBe(3);
+		expect(run.cards).toHaveLength(2);
+		expect(run.cards[0].fields.map((field) => field.key)).toEqual(['where', 'why']);
 		expect(run.cards.some((card) => card.id === empty!.id)).toBe(false);
 		api.close();
 	});
@@ -96,7 +97,7 @@ describe('section cards over HTTP', () => {
 	it('rejects readers without a session', async () => {
 		const api = createTestApi();
 
-		const read = await api.app.request('/api/sections/6/cards');
+		const read = await api.app.request('/api/sections/2/cards');
 		const write = await api.app.request('/api/topics/1/progress', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -115,7 +116,7 @@ describe('writing a whole topic over HTTP', () => {
 		const cookie = await cookieForLearner(api, 8003);
 
 		const run = await cardsFor(api, cookie);
-		const card = run.cards[0];
+		const card = run.cards[1];
 		const verdicts: Verdicts = { ...allVerdicts(FIELD_KEYS), why: 'unlearned' };
 
 		const response = await grade(api, cookie, card.id, verdicts);
@@ -142,10 +143,10 @@ describe('writing a whole topic over HTTP', () => {
 		const home = (await (await getHome(api, cookie)).json()) as {
 			sections: { number: number; learned: number; unlearned: number; untouched: number }[];
 		};
-		expect(home.sections.find((section) => section.number === 6)).toMatchObject({
+		expect(home.sections.find((section) => section.number === 2)).toMatchObject({
 			learned: 5,
 			unlearned: 1,
-			untouched: 12
+			untouched: 4
 		});
 		api.close();
 	});
@@ -170,7 +171,7 @@ describe('writing a whole topic over HTTP', () => {
 		const cookie = await cookieForLearner(api, 8005);
 
 		const run = await cardsFor(api, cookie);
-		const card = run.cards[0];
+		const card = run.cards[1];
 
 		const saved = await grade(api, cookie, card.id, allVerdicts(FIELD_KEYS));
 		expect(saved.status).toBe(200);
@@ -204,7 +205,7 @@ describe('writing a whole topic over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 6, position: 4, name: 'No facts yet', side: null })
+			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
 			.returning({ id: topics.id })
 			.get();
 

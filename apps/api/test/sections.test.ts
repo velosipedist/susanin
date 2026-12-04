@@ -12,19 +12,17 @@ async function listFor(api: TestApi, cookie: string): Promise<SectionListRespons
 }
 
 describe('all sections list over HTTP', () => {
-	it('lists all 25 sections in number order and marks only the group in scope', async () => {
+	it('lists every imported section in number order and marks only the group in scope', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8201);
 
 		const list = await listFor(api, cookie);
 
 		expect(list.account).toEqual({ firstName: 'Mei', group: 'B' });
-		expect(list.sections).toHaveLength(25);
-		expect(list.sections.map((section) => section.number)).toEqual(
-			Array.from({ length: 25 }, (_, index) => index + 1)
-		);
+		expect(list.sections).toHaveLength(5);
+		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		expect(list.sections.filter((section) => section.inScope).map((section) => section.number)).toEqual(
-			[6, 7, 8, 9, 10]
+			[2]
 		);
 		expect(list.sections.every((section) => section.name.length > 0)).toBe(true);
 		api.close();
@@ -47,10 +45,10 @@ describe('all sections list over HTTP', () => {
 
 		expect(first).toEqual({
 			number: 1,
-			name: 'Victoria Harbour',
+			name: 'Example Waterfront',
 			learned: 1,
 			unlearned: 1,
-			untouched: 16,
+			untouched: 7,
 			inScope: false
 		});
 		api.close();
@@ -63,7 +61,7 @@ describe('all sections list over HTTP', () => {
 		const topicIds = api.db
 			.select({ id: topics.id })
 			.from(topics)
-			.where(eq(topics.sectionNumber, 25))
+			.where(eq(topics.sectionNumber, 5))
 			.all()
 			.map((topic) => topic.id);
 
@@ -74,18 +72,18 @@ describe('all sections list over HTTP', () => {
 			.run();
 
 		const list = await listFor(api, cookie);
-		const last = list.sections.find((section) => section.number === 25);
+		const last = list.sections.find((section) => section.number === 5);
 
 		expect(last).toEqual({
-			number: 25,
-			name: 'Happy Valley Racecourse',
+			number: 5,
+			name: 'Pretend Village',
 			learned: 0,
 			unlearned: 0,
 			untouched: 0,
 			inScope: false
 		});
 
-		const cards = await api.app.request('/api/sections/25/cards', { headers: { cookie } });
+		const cards = await api.app.request('/api/sections/5/cards', { headers: { cookie } });
 		expect(cards.status).toBe(200);
 		expect(((await cards.json()) as { cards: unknown[] }).cards).toEqual([]);
 		api.close();

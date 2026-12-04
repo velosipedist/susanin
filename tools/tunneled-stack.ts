@@ -19,6 +19,8 @@ import {
 
 export type TunneledStackOptions = {
 	tunnel: TunnelConfig;
+	/** Run-specific variables layered over the tunnel environment. */
+	env?: NodeJS.ProcessEnv;
 	/** Tests inject a fake stack; the CLI uses the real dev runner. */
 	startStack?: (env: NodeJS.ProcessEnv) => DevStack;
 	spawn?: SpawnFunction;
@@ -39,7 +41,7 @@ const realSpawn: SpawnFunction = (command, args, options) => spawn(command, args
 export function startTunneledStack(options: TunneledStackOptions): DevStack {
 	const config = options.tunnel;
 	const startStack = options.startStack ?? ((env: NodeJS.ProcessEnv) => startDevStack({ env }));
-	const stack = startStack(tunnelEnv(config));
+	const stack = startStack({ ...tunnelEnv(config), ...options.env });
 	const spawnChild = options.spawn ?? realSpawn;
 	const output = options.output ?? process.stdout;
 	const stderr = options.stderr ?? options.output ?? process.stderr;

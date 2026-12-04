@@ -78,9 +78,17 @@ async function save(
 	});
 }
 
-/** Grades every field of one topic as a complete card, through the learner route. */
+/** Grades every gradeable field of one section-1 topic as a complete card, through the learner route. */
 async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number): Promise<void> {
-	const verdicts = Object.fromEntries(FIELD_KEYS.map((key) => [key, 'learned']));
+	const cards = await api.app.request('/api/sections/1/cards', {
+		headers: { cookie: learnerCookie }
+	});
+	expect(cards.status).toBe(200);
+	const run = (await cards.json()) as SectionRun;
+	const card = run.cards.find((candidate) => candidate.id === topicId);
+	expect(card).toBeDefined();
+
+	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
 	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
 		method: 'POST',
 		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
@@ -96,12 +104,12 @@ describe('loading a section into the editor', () => {
 
 		const draft = await draftFor(api, cookie);
 
-		expect(draft.section).toEqual({ number: 1, name: 'Victoria Harbour' });
+		expect(draft.section).toEqual({ number: 1, name: 'Example Waterfront' });
 		expect(draft.topics).toHaveLength(3);
 		expect(draft.topics.map((topic) => topic.name)).toEqual([
-			'Victoria Harbour · Placeholder 1',
-			'Victoria Harbour · Placeholder 2',
-			'Victoria Harbour · Placeholder 3'
+			'Sample Ferry Pier',
+			'Fictional Clock Tower',
+			'Unnamed Statue'
 		]);
 
 		for (const topic of draft.topics) {
@@ -150,7 +158,7 @@ describe('the content diff before a save', () => {
 
 		expect(result.section).toEqual({
 			number: 1,
-			previousName: 'Victoria Harbour',
+			previousName: 'Example Waterfront',
 			name: 'Renamed section'
 		});
 		expect(result.reordered).toBe(true);
@@ -276,18 +284,12 @@ describe('saving a section draft', () => {
 		const cards = await api.app.request('/api/sections/1/cards', { headers: { cookie } });
 		const run = (await cards.json()) as SectionRun;
 		const firstCard = run.cards.find((card) => card.id === first.id);
-		expect(firstCard?.fields.map((field) => field.key)).toEqual([
-			'when',
-			'where',
-			'why',
-			'who',
-			'how'
-		]);
+		expect(firstCard?.fields.map((field) => field.key)).toEqual(['when', 'where', 'how']);
 
 		const home = await getHome(api, cookie);
 		const body = (await home.json()) as HomeResponse;
 		const sectionOne = body.sections.find((section) => section.number === 1);
-		expect(sectionOne?.untouched).toBe(17);
+		expect(sectionOne?.untouched).toBe(8);
 
 		api.close();
 	});
@@ -361,7 +363,7 @@ describe('refusing a save that would invalidate progress', () => {
 		const stored = await draftFor(api, cookie);
 		expect(stored.topics[0].fields[0].text).toBe(originalText);
 		expect(stored.topics[1].fields[0].text).toBe(originalSecondText);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(12);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(8);
 
 		api.close();
 	});
@@ -412,7 +414,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 
 		const stored = await draftFor(api, cookie);
 		expect(stored.topics[0].fields[0].text).toBe(conflicted.topics[0].fields[0].text);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(12);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(8);
 		api.close();
 	});
 
@@ -428,7 +430,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 		await gradeTopic(api, learnerOne, unaffected.id);
 		await gradeTopic(api, learnerTwo, affected.id);
 		await gradeTopic(api, learnerTwo, unaffected.id);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(24);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(14);
 
 		const conflicted = await conflictedDraft(api, cookie);
 		const response = await save(api, cookie, 1, conflicted, true);
@@ -438,13 +440,13 @@ describe('choosing Keep or Reset after a refused save', () => {
 		expect(stored.topics[0].fields[0].text).toBe(conflicted.topics[0].fields[0].text);
 
 		const remaining = api.db.select().from(fieldStates).all();
-		expect(remaining).toHaveLength(12);
+		expect(remaining).toHaveLength(6);
 		expect(remaining.every((state) => state.topicId === unaffected.id)).toBe(true);
 
 		const home = await getHome(api, learnerOne);
 		const body = (await home.json()) as HomeResponse;
 		const sectionOne = body.sections.find((section) => section.number === 1);
-		expect(sectionOne).toMatchObject({ learned: 6, unlearned: 0, untouched: 12 });
+		expect(sectionOne).toMatchObject({ learned: 3, unlearned: 0, untouched: 6 });
 		api.close();
 	});
 
@@ -465,7 +467,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 		const stored = await draftFor(api, cookie);
 		expect(stored.section.name).toBe('Renamed while graded');
 		expect(stored.topics.map((topic) => topic.id)).toEqual(draft.topics.map((topic) => topic.id));
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(6);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
 		api.close();
 	});
 

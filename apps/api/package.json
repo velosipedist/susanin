@@ -9,6 +9,7 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"import:content": "node --env-file-if-exists=../../.env --import tsx src/import/cli.ts",
+		"db:reset": "node --env-file-if-exists=../../.env --import tsx src/reset/cli.ts",
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
@@ -18,6 +19,7 @@
 		"drizzle-orm": "^0.44.6",
 		"hono": "^4.9.12",
 		"jose": "^6.2.17",
+		"yaml": "^2.9.1",
 		"zod": "^4.1.11"
 	},
 	"devDependencies": {

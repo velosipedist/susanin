@@ -1,16 +1,23 @@
 # Susanin
 
-Susanin drills the facts of a fixed Hong Kong Island coach tour. The repository
-now holds the **foundation** (issue #3), the **single-section run** (issue #4), the
-**multi-section runs** (issue #5), the **full section list** (issue #6), the
-**admin app** (issue #7), the **importer** (issue #8), the **cohort map and people
-list** (issue #9), the **section and topic editor** (issue #10), the **save-time
-Keep/Reset choice** (issue #11) and **adding, deleting and dragging topics**
-(issue #12): a real API over SQLite, Telegram onboarding that remembers accounts,
-a signed session cookie for the Mini App, the B-layout learner home reading from
-the database, topic cards that write a complete card atomically, a no-pagination
-admin dashboard behind Telegram OIDC sign-in, and section editing with a review
-step where a change that somebody graded asks Keep or Reset.
+Susanin drills the facts of a fixed Hong Kong Island coach tour: learners train
+the six Fields of every Topic in their Group's Sections through a Telegram Mini
+App, while admins correct the shared content in a desktop app.
+
+The repository holds the full V1 study loop (issues #3–#12), the dev runner
+and SSH tunnel (issues #14–#17), and the explicit-state rework (PRD #20,
+issues #21–#24): a real API over SQLite, Telegram Onboarding that remembers
+accounts, a signed session cookie for the Mini App, the B-layout learner home
+reading from the database, topic cards that write a complete card atomically,
+Learn new / Repeat gaps runs, the no-pagination 25-Section list, and an admin
+dashboard behind Telegram OIDC sign-in with a section and topic editor whose
+save-time Keep/Reset choice protects graded progress — plus two named database
+instances (`--dev` / `--prod`), one-command provisioning (`pnpm db:reset`),
+single-file YAML content import, and no browser demo mode.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) records those
+decisions. A new maintainer can provision and walk the whole product from this
+README alone: start with [Provisioning with db:reset](#provisioning-with-dbreset)
+and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
 
 ## What works
 
@@ -21,10 +28,10 @@ step where a change that somebody graded asks Keep or Reset.
 - A–E group buttons follow the code. A group must be chosen before the single
   **Open Susanin** button appears.
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
-  reads the account, its group and the group's five sections from `GET /api/home`.
+  reads the account, its group and the group's sections from `GET /api/home`.
 - The home layout is the B layout from the prototype: the Telegram first name
   (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the five in-scope stops with bars and percentages, and the
+  **Repeat gaps**, the in-scope stops with bars and percentages, and the
   pinned **All 25 sections** footer.
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
@@ -41,10 +48,10 @@ step where a change that somebody graded asks Keep or Reset.
   Every row shows its number, name, progress bar and counts, marks whether it is
   in the learner's group, and starts the same single-section run when tapped. A
   section with no authored content says so and cannot be trained.
-- Content in a fresh database is seeded placeholder data with an A–E section
-  mapping; the Brief/Syllabus importer can replace it, and admins correct it in
-  the editor. Every seeded field text is explicitly a placeholder; no source
-  material is copied.
+- Content is provisioned explicitly: `pnpm db:reset` wipes to the five Groups
+  and imports the YAML content file, and `pnpm import:content` replaces content
+  from the file. The API itself seeds nothing; admins correct content in the
+  editor between imports.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
@@ -133,6 +140,10 @@ Fill in `.env`:
 - `LEARN_PORT` — the learner Vite dev server port (default `5173`). The dev
   server fails if that port is busy instead of moving to another one, because
   the optional SSH tunnel forwards the same value.
+- `DATABASE_FILE` — the SQLite file for the **prod** instance only, relative to
+  `apps/api`; the VPS sets an absolute path outside the deployed checkout
+  (ADR 0004). Ignored for dev. Without it, prod uses
+  `apps/api/data/susanin-prod.db`.
 - `WEBAPP_TUNNEL_URL` — the public HTTPS URL for the learner app, for example
   `https://localhost.konev.hk/learn/`. Used only with `--with-ssh-tunnel`.
 - `WEBAPP_TUNNEL_PORT` — the loopback port on the VPS that nginx proxies to.
@@ -151,7 +162,7 @@ cloudflared tunnel --url "http://localhost:${LEARN_PORT:-5173}"
 
 `cloudflared` is just one hosted option. The repository also has an SSH tunnel
 path for a VPS with nginx: set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and
-`TUNNEL_SSH_HOST`, then run `pnpm full-stack:dev --with-ssh-tunnel` (see
+`TUNNEL_SSH_HOST`, then run `pnpm full-stack --dev --with-ssh-tunnel` (see
 [Run the whole stack](#2-run-the-whole-stack)). Self-hosted `frp` or `rathole`
 do the same job. The learner app proxies `/api` through Vite, so only the
 learner port has to be reachable from the phone. For a desktop browser, skip the
@@ -163,14 +174,32 @@ Telegram Desktop; it sends a plain **Open Susanin** browser button instead. Set
 ## 2. Run the whole stack
 
 ```sh
-pnpm full-stack:dev
+pnpm full-stack --dev
 ```
 
-This starts the API (port 3000), the learner app (`LEARN_PORT`, default 5173),
-the admin app (5174) and the bot together, with prefixed logs. Ctrl-C stops all
-four. If one component exits, the runner stops the other three and the command
-exits nonzero. It does not start the optional local Bot API server. The sections
-below start each component on its own when you want separate terminals.
+Every command that opens a database requires exactly one instance flag,
+`--dev` or `--prod`, so you always know which database you are touching:
+
+- **dev** is the purgeable local instance at the fixed path
+  `apps/api/data/susanin-dev.db`. `DATABASE_FILE` is ignored for dev. An
+  existing pre-instance `apps/api/data/susanin.db` is adopted as the dev
+  instance by a one-time rename on first use.
+- **prod** is the deployable instance. It uses `DATABASE_FILE` when set (the
+  VPS override, ADR 0004), otherwise `apps/api/data/susanin-prod.db`. Running
+  `pnpm full-stack --prod` locally exercises the prod-named instance as a
+  sandbox.
+
+A missing, doubled or invalid flag exits nonzero with a usage message. The bot
+and the frontends never open a database and take no flag; the runner passes the
+instance to the API through its environment (`SUSANIN_INSTANCE`), which a
+systemd unit can also supply directly.
+
+The command starts the API (port 3000), the learner app (`LEARN_PORT`, default
+5173), the admin app (5174) and the bot together, with prefixed logs. Ctrl-C
+stops all four. If one component exits, the runner stops the other three and
+the command exits nonzero. It does not start the optional local Bot API server.
+The sections below start each component on its own when you want separate
+terminals.
 
 ### Expose the learner app through the VPS
 
@@ -178,21 +207,21 @@ Set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` in `.env`,
 then run:
 
 ```sh
-pnpm full-stack:dev --with-ssh-tunnel
+pnpm full-stack --dev --with-ssh-tunnel
 ```
 
 The runner starts SSH only after the learner port is listening. It forwards the
 VPS's `127.0.0.1:WEBAPP_TUNNEL_PORT` to this machine's
 `127.0.0.1:LEARN_PORT`, so the VPS's HTTPS nginx site can serve the learner app
 without exposing the admin app or the API port. For that run it overrides
-`WEBAPP_URL` with `WEBAPP_TUNNEL_URL` and forces `DEV_AUTH=false`.
+`WEBAPP_URL` with `WEBAPP_TUNNEL_URL`.
 
 After starting SSH, the runner checks that the public URL returns 2xx/3xx and
-that `POST /api/dev/session` returns 404, retrying while nginx and the API come
-up. A failure names the likely VPS/nginx cause. If SSH exits, the whole stack
-stops and the command exits nonzero; if the stack exits, SSH stops too; Ctrl-C
-cleans up both. There is no separate tunnel command and no continuous watchdog:
-the public checks run only at startup.
+that `GET /api/health` through the tunnel answers with the API's health ok,
+retrying while nginx and the API come up. A failure names the likely VPS/nginx
+cause. If SSH exits, the whole stack stops and the command exits nonzero; if the
+stack exits, SSH stops too; Ctrl-C cleans up both. There is no separate tunnel
+command and no continuous watchdog: the public checks run only at startup.
 
 ## 3. Optional: local Bot API server
 
@@ -229,12 +258,16 @@ is not responding, the local server is not running. Either start it, or switch
 ## 4. Start the API
 
 ```sh
-pnpm api
+pnpm api --dev
 ```
 
-This applies the committed Drizzle migrations to `DATABASE_FILE` (by default
-`apps/api/data/susanin.db`), seeds the 25 placeholder sections and the A–E
-mapping, and listens on `API_PORT`.
+Like the full-stack runner, the standalone API requires `--dev` or `--prod`
+(or `SUSANIN_INSTANCE=dev|prod` in the environment, for a service manager).
+It only opens the instance's database file, applies the committed Drizzle
+migrations and listens on `API_PORT`; it seeds nothing. Provision the database
+with `pnpm db:reset --dev|--prod` (see
+[Provisioning with db:reset](#provisioning-with-dbreset)). The startup log names
+the instance and the database file it opened.
 
 ## 5. Serve the Mini App
 
@@ -243,15 +276,13 @@ pnpm dev
 ```
 
 Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
-must be opened inside Telegram because the home requires a signed-in account.
+must be opened inside Telegram because the home requires a signed-in account:
+the only sign-in is the real Telegram `initData` exchange. There is no browser
+demo sign-in; a plain browser stays signed out and points back to the bot. For
+a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
+real Mini App through the VPS.
 
-For a plain-browser layout check, set `DEV_AUTH=true` in `.env` and restart the
-API. The API then seeds a demo account (Telegram id `DEV_TELEGRAM_ID`, group B)
-and <http://localhost:5173/learn/> signs in as that account through
-`POST /api/dev/session`. **Leave `DEV_AUTH=false` anywhere real**; it exists only
-for local design checks.
-
-## 5. Serve the admin app
+## 6. Serve the admin app
 
 ```sh
 pnpm admin
@@ -267,11 +298,10 @@ in a short-lived signed cookie, exchanges the code server-side, verifies the
 the shared session cookie. Register the redirect URI in BotFather before trying
 it against Telegram.
 
-For local development without OIDC credentials, set `DEV_AUTH=true` and put the
-demo account's Telegram id in `ADMIN_IDS` (with the defaults, `ADMIN_IDS=1`).
-The sign-in panel then offers **Use the local demo account**, which uses the
-same `POST /api/dev/session` as the learner app. **Leave `DEV_AUTH=false`
-anywhere real.**
+Local admin sign-in needs real Telegram OIDC credentials: set
+`TELEGRAM_OIDC_CLIENT_ID` and `TELEGRAM_OIDC_CLIENT_SECRET` in `.env`, register
+the redirect URI in BotFather, and put your Telegram id in `ADMIN_IDS`. There
+is no demo fallback.
 
 ## 7. Start the bot
 
@@ -292,6 +322,40 @@ An account that has already onboarded skips the code on `/start`. It can still
 change group from the same message. Account membership and group survive bot
 restarts because they live in SQLite.
 
+## Manual E2E walkthrough
+
+The whole lifecycle is walked by hand with real Telegram — the browser demo
+mode is gone, so there is no fake-account shortcut
+([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
+
+1. **Provision.** `pnpm db:reset --dev` wipes the dev instance down to the five
+   Groups and imports the YAML content file
+   ([shape](docs/content-format.md)). With `_local/content.yaml` (or
+   `--file <path>`) present, one command yields a walkthrough-ready database;
+   without it the Groups-only database is still runnable — Onboarding
+   completes, Scope is empty, no cards.
+2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
+   `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` set (see
+   [Expose the learner app through the VPS](#expose-the-learner-app-through-the-vps)).
+   Any HTTPS tunnel works (see [Configure](#1-configure)); the SSH path is the
+   one the runner automates.
+3. **Onboard through the real bot.** In Telegram: `/start`, the Invite Code
+   from `.env`, then a Group A–E, then the single **Open Susanin** button. The
+   Mini App opens inside Telegram with the Group's Scope.
+4. **Train.** Walk **Learn new** or a single Section, grade Fields with
+   Remember / Forgot, and watch the Field States change: the home percentages
+   and Section bars move, and **Repeat gaps** picks up the Unlearned Fields.
+5. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
+   real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
+   and verify the dashboard counts and the people list's touched-Section
+   counts.
+
+To rehearse first open again, re-run `pnpm db:reset --dev`: every Account,
+Field State and Group membership is wiped, so the bot asks for the Invite Code
+again. To refresh content for learners who stay onboarded, use
+`pnpm import:content --dev --reset-progress` instead — Accounts and memberships
+survive, verdicts do not.
+
 ## Data model
 
 The schema is created once for the whole domain (`apps/api/src/db/schema.ts`),
@@ -307,38 +371,103 @@ with committed migrations in `apps/api/drizzle/`:
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived.
 
-## Importing the Brief and Syllabus
+## Provisioning with db:reset
 
-The one-time importer turns extracted text into sections, topics and sides. The
-copyrighted PDFs stay out of the repository: extract them locally to
-`_local/brief.txt` and `_local/syllabus.txt`, then run:
+`db:reset` is the one-command provisioning path. It creates the database and
+applies migrations if missing, wipes every Account (cascading Field States and
+Group memberships), invite attempt, Section, Topic, Field and group→section
+assignment, keeps and ensures the five Groups A–E, then runs the YAML content
+import:
 
 ```sh
-pnpm --filter @susanin/api import:content
-# or with explicit paths and database:
-pnpm --filter @susanin/api import:content \
-  --brief _local/brief.txt --syllabus _local/syllabus.txt --db ./data/susanin.db
+pnpm db:reset --dev
+# prod shows the exact destruction counts and requires typing "prod":
+pnpm db:reset --prod
 ```
 
-The extracted text must keep one heading per line:
+- The instance flag is required, exactly as for the API and the importer; dev
+  is the fixed local file, prod honours `DATABASE_FILE`.
+- Dev never prompts, and reset proceeds whether or not the stack is running.
+- A missing content file is a console warning with a successful exit code: the
+  Groups-only database is still runnable — Onboarding completes, Scope is
+  empty, no cards.
+- On prod, the prompt shows Accounts (learners/admins), Group memberships,
+  Field States (learned/unlearned), Sections and Topics. A wrong answer or EOF
+  aborts with a nonzero exit and nothing changed.
+- This is one of three distinct "resets" — see
+  [The three resets, kept distinct](#the-three-resets-kept-distinct).
 
-- A Brief section starts with `Section NN – Title`. Every isolated heading line
-  below it is a topic in document order; prose lines stay ignored.
-- `Introduction`, `Background`, `Appendix` and the other back-matter headings
-  end the content, so nothing after them becomes a topic.
-- A Syllabus section uses the same heading. Each following row keeps the three
-  columns, separated by tabs or pipes, in left / supplementary / right order.
-  An `item | side` row is also accepted.
-- Names are compared after case, punctuation, diacritics and simple plural forms
-  are normalised. Only an exact-after-normalisation match receives a side; near
-  matches are reported as ambiguous and never applied.
-- Syllabus-only items are appended to the end of their section with all six
-  fields marked not applicable. Brief topics start with six empty fields.
-- The importer refuses to run when any field state exists. `--reset` deletes the
-  content and every learner verdict first; group assignments survive.
+### First boot on the VPS
 
-The printed review report lists matched, unmatched, appended and ambiguous
-items, so every gap can be fixed by hand in the admin editor.
+[ADR 0004](docs/adr/0004-caddy-systemd-single-origin.md)'s manual deployment
+stands: both apps are built off the VPS and rsynced as static artifacts, Caddy
+serves one origin, and the API runs under systemd with SQLite outside the
+deployed checkout (`/var/lib/susanin/…`). Nothing seeds at startup — the API
+only opens and migrates, and migrations do not create Groups — so first boot is
+an intentional provisioning step. Once, on the VPS, in the deployed checkout
+with `DATABASE_FILE` pointing at the production file:
+
+```sh
+DATABASE_FILE=/var/lib/susanin/susanin.db pnpm db:reset --prod
+```
+
+The prompt shows the exact destruction counts (all zero on a fresh file) and
+requires typing `prod`; an aborted confirmation changes nothing and never even
+creates the file. Bring the extracted YAML to the VPS and pass
+`--file /path/to/content.yaml` to provision content in the same command;
+without a content file the database is Groups-only and Onboarding still
+completes. The systemd unit supplies `SUSANIN_INSTANCE=prod` and the same
+`DATABASE_FILE`, so the running API opens exactly the provisioned file.
+Deploys never touch the database; later content refreshes use
+`pnpm import:content --prod` with the same `DATABASE_FILE` (and
+`--reset-progress` once learners have graded anything).
+
+## Importing content from YAML
+
+The content importer provisions the Tour from a single YAML file: sections with
+their group assignment, topics in route order with their side, and all six field
+answers per topic, with per-field Marked not applicable distinct from unwritten
+text. The shape is specified in [docs/content-format.md](docs/content-format.md),
+with a committed example fixture at
+[`apps/api/test/fixtures/content.yaml`](apps/api/test/fixtures/content.yaml)
+(invented content, not verified Tour facts).
+
+The copyrighted PDFs stay out of the repository: extract them locally into the
+gitignored `_local/` directory, then run:
+
+```sh
+pnpm import:content --dev
+# or with an explicit file, against the prod instance:
+pnpm import:content --prod --file /path/to/content.yaml
+```
+
+The instance flag is required and selects the database exactly as for the API:
+dev is the fixed local file, prod honours `DATABASE_FILE`. There is no separate
+database-path flag. `--file` defaults to `_local/content.yaml` at the repo root.
+
+- The file is the source of truth: import transactionally replaces sections,
+  topics, sides, field texts and not-applicable flags, and the file's group
+  assignment per section wins over the stored cohort map. Re-import overwrites
+  admin UI edits.
+- Import never creates Groups; they are structure, owned by provisioning. When
+  they are absent it refuses and points at `db:reset`.
+- A missing content file is a console warning with a successful exit code;
+  nothing is touched.
+- The importer refuses to run while any Field State exists. `--reset-progress`
+  wipes every learner verdict first while keeping Accounts and Group
+  memberships. On prod it shows the exact progress counts and requires typing
+  `prod`; a wrong answer or EOF aborts with nothing changed.
+
+## The three resets, kept distinct
+
+Three different operations are called "reset"; they are not interchangeable
+([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
+
+| Operation | What it wipes | What it keeps |
+| --- | --- | --- |
+| `pnpm db:reset --dev\|--prod` | All data: Accounts, Field States, Group memberships, invite attempts, Sections, Topics, Fields and group→section assignments | The structure — the five Groups A–E — then imports content from the YAML file |
+| `pnpm import:content --dev\|--prod --reset-progress` | Every Field State | Accounts and Group memberships; content is replaced from the file |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
 ## Tests
 
@@ -347,9 +476,11 @@ pnpm test
 ```
 
 The API tests boot the Hono app in-process against a fresh in-memory SQLite
-database per test. They cover onboarding over HTTP, the invite-code failure
+database per test, provisioned through ensure-Groups plus importing the committed
+YAML fixture — the same import path `db:reset` uses. They cover onboarding over
+HTTP (including a Groups-only database with empty Scope), the invite-code failure
 limit, persistent membership, `initData` validation, session rejection, the
-group-required rule, the home payload, the full 25-section list, single-section
+group-required rule, the home payload, the section list, single-section
 cards, atomic whole-topic writes, multi-section run construction for Learn new and
 Repeat gaps, the admin OIDC round trip, dashboard counts, non-admin rejection,
 the cohort map with its unique section assignment, the people list and
@@ -361,29 +492,37 @@ count without writing anything, the Keep/Reset round trip with Reset clearing
 states across several learners and Keep preserving them, the no-prompt path for a
 reorder, side change or rename, appended empty topics producing no card, dragged
 order reaching cards at once, deletion with and without states and its Keep/Reset
-gate, and the importer against short committed text fixtures (section and topic order, side matching, appended Syllabus-only topics,
-and the refusal to overwrite existing progress).
+gate, and the YAML content importer at the process boundary against the committed
+example fixture (section and topic order, sides, all six field answers, file-wins
+re-import, the missing-file warning, progress blocking with `--reset-progress`,
+and the prod typed confirmation's accept/reject/abort flows).
+The `db:reset` CLI is tested at the same process boundary in a temporary working
+directory: fresh-checkout provisioning, the wipe down to Groups-only, the
+missing-file warning, the runnable Groups-only state walked through the real
+Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
+flows including an aborted first boot that never creates the file.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
 
-## Deliberately fake in this build
+## Deliberately not in this build
 
-- Content comes from `apps/api/src/db/seed.ts`, shaped like the future importer
-  output. The 25 section names and every field text are placeholders.
-- The dashboard, cohort map, people list, section editor, topic add/delete/drag
-  and the keep-or-reset choice after a refused save are live.
-- The Brief/Syllabus importer is a CLI; it has not been run against the real
-  documents in this build.
-- There is no deployment in this build.
+- Verified Tour content: the committed example fixture is invented, and real
+  facts arrive later via extraction into the YAML file. The importer has not
+  been run against real extracted content in this build.
+- PDF extraction into the YAML file: a separate, later step; this repository
+  only defines the target file shape and the importer.
+- An automated E2E suite: the walkthrough above is manual.
+- Deploy automation: deployment is manual per ADR 0004 (build off the VPS,
+  rsync, Caddy + systemd); no deploy code lives in the repository.
 
 ## Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm full-stack:dev` | Run the API, learner app, admin app and bot together |
-| `pnpm full-stack:dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
-| `pnpm api` | Run the Hono API (applies migrations and seeds content) |
+| `pnpm full-stack --dev\|--prod` | Run the API, learner app, admin app and bot together against the chosen instance |
+| `pnpm full-stack --dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
+| `pnpm api --dev\|--prod` | Run the Hono API (opens and migrates the instance database; seeds nothing) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |
 | `pnpm build` | Static build of both apps (bases `/learn` and `/admin`) |
@@ -391,6 +530,7 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
-| `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
+| `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
+| `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

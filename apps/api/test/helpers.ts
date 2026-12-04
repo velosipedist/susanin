@@ -6,8 +6,11 @@ import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { seedContent } from '../src/db/seed';
+import { ensureGroups } from '../src/db/groups';
 import { topics } from '../src/db/schema';
+import { parseContent, type ContentFile } from '../src/import/content';
+import { importContent } from '../src/import/import-content';
+import { fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -28,9 +31,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 		initDataMaxAgeSeconds: 300,
 		sessionTtlSeconds: 3600,
 		cookieSecure: false,
-		devAuth: false,
-		devTelegramId: 1,
-		devDisplayName: 'Dev',
+		instance: 'dev',
 		databaseFile: ':memory:',
 		port: 0,
 		adminAppUrl: 'http://admin.test/admin/',
@@ -42,10 +43,14 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 
 export function createTestApi(
 	overrides: Partial<ApiConfig> = {},
-	deps: { oidc?: OidcClient | null } = {}
+	deps: { oidc?: OidcClient | null; content?: ContentFile | null } = {}
 ): TestApi {
 	const { db, close } = openDatabase(':memory:');
-	seedContent(db);
+	ensureGroups(db);
+	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
+	if (content) {
+		importContent({ db, content, resetProgress: false });
+	}
 	const config = testConfig(overrides);
 	const app = createApp({ db, config, oidc: deps.oidc });
 	return { app, db, config, close };
@@ -178,7 +183,7 @@ export async function cookieForLearner(
 	return cookie;
 }
 
-/** Finds the seeded topic at one route position in a section. */
+/** Finds the imported topic at one route position in a section. */
 export function topicIn(api: TestApi, sectionNumber: number, position: number) {
 	const topic = api.db
 		.select()

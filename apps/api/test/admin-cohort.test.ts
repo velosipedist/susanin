@@ -6,8 +6,8 @@ import type {
 	Group,
 	HomeResponse
 } from '@susanin/shared';
+import { createApp } from '../src/app';
 import { accounts, fieldStates, groupSections, topics } from '../src/db/schema';
-import { seedContent } from '../src/db/seed';
 import { writeTopicFieldStates } from '../src/store/field-states';
 import { createTestApi, getHome, onboardLearner, signIn, type TestApi } from './helpers';
 
@@ -88,18 +88,16 @@ describe('admin cohort map over HTTP', () => {
 
 		const cohort = await readCohort(api, cookie);
 
-		expect(cohort.sections.map((section) => section.number)).toEqual(
-			Array.from({ length: 25 }, (_, index) => index + 1)
-		);
+		expect(cohort.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		expect(cohort.sections.find((section) => section.number === 1)?.group).toBe('A');
-		expect(cohort.sections.find((section) => section.number === 6)?.group).toBe('B');
-		expect(cohort.sections.find((section) => section.number === 25)?.group).toBe('E');
+		expect(cohort.sections.find((section) => section.number === 2)?.group).toBe('B');
+		expect(cohort.sections.find((section) => section.number === 5)?.group).toBe('E');
 		expect(cohort.groups).toEqual([
-			{ group: 'A', sectionCount: 5 },
-			{ group: 'B', sectionCount: 5 },
-			{ group: 'C', sectionCount: 5 },
-			{ group: 'D', sectionCount: 5 },
-			{ group: 'E', sectionCount: 5 }
+			{ group: 'A', sectionCount: 1 },
+			{ group: 'B', sectionCount: 1 },
+			{ group: 'C', sectionCount: 1 },
+			{ group: 'D', sectionCount: 1 },
+			{ group: 'E', sectionCount: 1 }
 		]);
 		api.close();
 	});
@@ -114,8 +112,8 @@ describe('admin cohort map over HTTP', () => {
 		const cohort = (await moved.json()) as AdminCohortResponse;
 
 		expect(cohort.sections.find((section) => section.number === 1)?.group).toBe('C');
-		expect(cohort.groups.find((group) => group.group === 'A')?.sectionCount).toBe(4);
-		expect(cohort.groups.find((group) => group.group === 'C')?.sectionCount).toBe(6);
+		expect(cohort.groups.find((group) => group.group === 'A')?.sectionCount).toBe(0);
+		expect(cohort.groups.find((group) => group.group === 'C')?.sectionCount).toBe(2);
 
 		const stored = api.db
 			.select()
@@ -130,22 +128,21 @@ describe('admin cohort map over HTTP', () => {
 
 		// The learner's scope follows the map immediately.
 		const home = await readHome(api, learner);
-		expect(home.sections.map((section) => section.number)).toEqual([1, 11, 12, 13, 14, 15]);
+		expect(home.sections.map((section) => section.number)).toEqual([1, 3]);
 
-		// A restart reseeds content but must not restore the demo mapping.
-		seedContent(api.db);
-		expect((await readCohort(api, cookie)).sections[0].group).toBe('C');
+		// A restart only opens and migrates; it must not restore the file's mapping.
+		const restarted = createApp({ db: api.db, config: api.config });
+		const afterRestart = await restarted.request('/api/admin/cohort', { headers: { cookie } });
+		expect(((await afterRestart.json()) as AdminCohortResponse).sections[0].group).toBe('C');
 
 		const cleared = await put(api, cookie, '/api/admin/sections/1/group', { group: null });
 		expect(cleared.status).toBe(200);
 		const clearedCohort = (await cleared.json()) as AdminCohortResponse;
 
 		expect(clearedCohort.sections.find((section) => section.number === 1)?.group).toBeNull();
-		expect(clearedCohort.groups.find((group) => group.group === 'A')?.sectionCount).toBe(4);
-		expect(clearedCohort.groups.find((group) => group.group === 'C')?.sectionCount).toBe(5);
-		expect((await readHome(api, learner)).sections.map((section) => section.number)).toEqual([
-			11, 12, 13, 14, 15
-		]);
+		expect(clearedCohort.groups.find((group) => group.group === 'A')?.sectionCount).toBe(0);
+		expect(clearedCohort.groups.find((group) => group.group === 'C')?.sectionCount).toBe(1);
+		expect((await readHome(api, learner)).sections.map((section) => section.number)).toEqual([3]);
 		api.close();
 	});
 
@@ -176,13 +173,13 @@ describe('admin people list over HTTP', () => {
 
 		writeTopicFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 6).id,
+			topicId: topicInSection(api, 2).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
 		writeTopicFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 7).id,
+			topicId: topicInSection(api, 3).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -206,9 +203,9 @@ describe('admin people list over HTTP', () => {
 		// One more verdict inside an already touched section does not add a section.
 		writeTopicFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 6).id,
+			topicId: topicInSection(api, 2).id,
 			gradedAt: api.config.now(),
-			states: { what: 'learned', when: 'learned', where: 'learned', why: 'learned', who: 'learned', how: 'learned' }
+			states: { what: 'learned', when: 'learned', where: 'learned', why: 'learned' }
 		});
 
 		people = await readPeople(api, cookie);
@@ -229,7 +226,7 @@ describe('admin people list over HTTP', () => {
 
 		writeTopicFieldStates(api.db, {
 			accountId: account!.id,
-			topicId: topicInSection(api, 6).id,
+			topicId: topicInSection(api, 2).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -256,7 +253,7 @@ describe('admin people list over HTTP', () => {
 
 		const home = await readHome(api, learner);
 		expect(home.account.group).toBe('D');
-		expect(home.sections.map((section) => section.number)).toEqual([16, 17, 18, 19, 20]);
+		expect(home.sections.map((section) => section.number)).toEqual([4]);
 
 		const missing = await put(api, cookie, '/api/admin/accounts/123456/group', { group: 'A' });
 		const invalid = await put(api, cookie, '/api/admin/accounts/9005/group', { group: 'F' });
