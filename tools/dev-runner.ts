@@ -50,6 +50,7 @@ export type DevStack = {
 };
 
 export type RunnerArgs = {
+	instance: 'dev' | 'prod';
 	withSshTunnel: boolean;
 };
 
@@ -65,11 +66,25 @@ export const DEFAULT_PROCESSES: readonly DevProcess[] = [
 const realSpawn: SpawnFunction = (command, args, options) => spawn(command, args, options);
 
 export function parseRunnerArgs(argv: readonly string[]): RunnerArgs {
-	const unknown = argv.filter((arg) => arg !== '--with-ssh-tunnel');
+	const unknown = argv.filter(
+		(arg) => arg !== '--dev' && arg !== '--prod' && arg !== '--with-ssh-tunnel'
+	);
 	if (unknown.length > 0) {
 		throw new Error(`Unknown option: ${unknown.join(', ')}`);
 	}
-	return { withSshTunnel: argv.includes('--with-ssh-tunnel') };
+
+	const instanceFlags = argv.filter((arg) => arg === '--dev' || arg === '--prod');
+	if (instanceFlags.length === 0) {
+		throw new Error('An instance is required: pass --dev or --prod.');
+	}
+	if (instanceFlags.length > 1) {
+		throw new Error(`Pass exactly one of --dev or --prod, got: ${instanceFlags.join(' ')}.`);
+	}
+
+	return {
+		instance: instanceFlags[0] === '--dev' ? 'dev' : 'prod',
+		withSshTunnel: argv.includes('--with-ssh-tunnel')
+	};
 }
 
 /** Copy a child stream to the terminal, one prefixed line at a time. */

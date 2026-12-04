@@ -31,6 +31,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 		devAuth: false,
 		devTelegramId: 1,
 		devDisplayName: 'Dev',
+		instance: 'dev',
 		databaseFile: ':memory:',
 		port: 0,
 		adminAppUrl: 'http://admin.test/admin/',

@@ -151,7 +151,7 @@ cloudflared tunnel --url "http://localhost:${LEARN_PORT:-5173}"
 
 `cloudflared` is just one hosted option. The repository also has an SSH tunnel
 path for a VPS with nginx: set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and
-`TUNNEL_SSH_HOST`, then run `pnpm full-stack:dev --with-ssh-tunnel` (see
+`TUNNEL_SSH_HOST`, then run `pnpm full-stack --dev --with-ssh-tunnel` (see
 [Run the whole stack](#2-run-the-whole-stack)). Self-hosted `frp` or `rathole`
 do the same job. The learner app proxies `/api` through Vite, so only the
 learner port has to be reachable from the phone. For a desktop browser, skip the
@@ -163,14 +163,32 @@ Telegram Desktop; it sends a plain **Open Susanin** browser button instead. Set
 ## 2. Run the whole stack
 
 ```sh
-pnpm full-stack:dev
+pnpm full-stack --dev
 ```
 
-This starts the API (port 3000), the learner app (`LEARN_PORT`, default 5173),
-the admin app (5174) and the bot together, with prefixed logs. Ctrl-C stops all
-four. If one component exits, the runner stops the other three and the command
-exits nonzero. It does not start the optional local Bot API server. The sections
-below start each component on its own when you want separate terminals.
+Every command that opens a database requires exactly one instance flag,
+`--dev` or `--prod`, so you always know which database you are touching:
+
+- **dev** is the purgeable local instance at the fixed path
+  `apps/api/data/susanin-dev.db`. `DATABASE_FILE` is ignored for dev. An
+  existing pre-instance `apps/api/data/susanin.db` is adopted as the dev
+  instance by a one-time rename on first use.
+- **prod** is the deployable instance. It uses `DATABASE_FILE` when set (the
+  VPS override, ADR 0004), otherwise `apps/api/data/susanin-prod.db`. Running
+  `pnpm full-stack --prod` locally exercises the prod-named instance as a
+  sandbox.
+
+A missing, doubled or invalid flag exits nonzero with a usage message. The bot
+and the frontends never open a database and take no flag; the runner passes the
+instance to the API through its environment (`SUSANIN_INSTANCE`), which a
+systemd unit can also supply directly.
+
+The command starts the API (port 3000), the learner app (`LEARN_PORT`, default
+5173), the admin app (5174) and the bot together, with prefixed logs. Ctrl-C
+stops all four. If one component exits, the runner stops the other three and
+the command exits nonzero. It does not start the optional local Bot API server.
+The sections below start each component on its own when you want separate
+terminals.
 
 ### Expose the learner app through the VPS
 
@@ -178,7 +196,7 @@ Set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` in `.env`,
 then run:
 
 ```sh
-pnpm full-stack:dev --with-ssh-tunnel
+pnpm full-stack --dev --with-ssh-tunnel
 ```
 
 The runner starts SSH only after the learner port is listening. It forwards the
@@ -229,12 +247,14 @@ is not responding, the local server is not running. Either start it, or switch
 ## 4. Start the API
 
 ```sh
-pnpm api
+pnpm api --dev
 ```
 
-This applies the committed Drizzle migrations to `DATABASE_FILE` (by default
-`apps/api/data/susanin.db`), seeds the 25 placeholder sections and the A–E
-mapping, and listens on `API_PORT`.
+Like the full-stack runner, the standalone API requires `--dev` or `--prod`
+(or `SUSANIN_INSTANCE=dev|prod` in the environment, for a service manager).
+It applies the committed Drizzle migrations to the instance's database file,
+seeds the 25 placeholder sections and the A–E mapping, and listens on
+`API_PORT`. The startup log names the instance and the database file it opened.
 
 ## 5. Serve the Mini App
 
@@ -314,11 +334,14 @@ copyrighted PDFs stay out of the repository: extract them locally to
 `_local/brief.txt` and `_local/syllabus.txt`, then run:
 
 ```sh
-pnpm --filter @susanin/api import:content
-# or with explicit paths and database:
-pnpm --filter @susanin/api import:content \
-  --brief _local/brief.txt --syllabus _local/syllabus.txt --db ./data/susanin.db
+pnpm import:content --dev
+# or with explicit paths, against the prod instance:
+pnpm import:content --prod --brief _local/brief.txt --syllabus _local/syllabus.txt
 ```
+
+The instance flag is required and selects the database exactly as for the API:
+dev is the fixed local file, prod honours `DATABASE_FILE`. There is no separate
+database-path flag.
 
 The extracted text must keep one heading per line:
 
@@ -381,9 +404,9 @@ observable behaviour, not private helpers or SQL shapes.
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm full-stack:dev` | Run the API, learner app, admin app and bot together |
-| `pnpm full-stack:dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
-| `pnpm api` | Run the Hono API (applies migrations and seeds content) |
+| `pnpm full-stack --dev\|--prod` | Run the API, learner app, admin app and bot together against the chosen instance |
+| `pnpm full-stack --dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
+| `pnpm api --dev\|--prod` | Run the Hono API (applies migrations and seeds content) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |
 | `pnpm build` | Static build of both apps (bases `/learn` and `/admin`) |
@@ -391,6 +414,6 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
-| `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
+| `pnpm import:content --dev\|--prod` | Build content from extracted Brief/Syllabus text |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

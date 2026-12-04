@@ -138,7 +138,7 @@ async function checkOnce(config: TunnelConfig, fetchImpl: typeof fetch): Promise
 	if (devSessionResponse.status === 200) {
 		throw new NonRetryableTunnelError(
 			`POST ${devSessionUrl.href} returned 200, so DEV_AUTH is on through the tunnel. ` +
-				'The tunnel run forces DEV_AUTH=false; restart with pnpm full-stack:dev --with-ssh-tunnel ' +
+				'The tunnel run forces DEV_AUTH=false; restart with pnpm full-stack --dev --with-ssh-tunnel ' +
 				'and check that .env does not override it. ' +
 				`Also check that nginx for ${config.publicUrl.host} proxies /api to ` +
 				`127.0.0.1:${config.remotePort} instead of serving the learner SPA.`

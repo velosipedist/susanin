@@ -3,7 +3,7 @@ import { errorMessage } from './errors';
 import { loadTunnelConfig } from './ssh-tunnel';
 import { startTunneledStack } from './tunneled-stack';
 
-const USAGE = 'Usage: pnpm full-stack:dev [--with-ssh-tunnel]';
+const USAGE = 'Usage: pnpm full-stack --dev|--prod [--with-ssh-tunnel]';
 
 function fail(message: string): never {
 	console.error(message);
@@ -19,9 +19,12 @@ try {
 
 let stack: DevStack;
 try {
+	// The API child reads the instance from this overlay; the other children
+	// never open a database and ignore it.
+	const env = { SUSANIN_INSTANCE: options.instance };
 	stack = options.withSshTunnel
-		? startTunneledStack({ tunnel: loadTunnelConfig() })
-		: startDevStack();
+		? startTunneledStack({ tunnel: loadTunnelConfig(), env })
+		: startDevStack({ env });
 } catch (error) {
 	fail(errorMessage(error));
 }

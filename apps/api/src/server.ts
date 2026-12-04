@@ -22,7 +22,7 @@ const app = createApp({ db, config });
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 	console.log(`Susanin API listening on http://localhost:${info.port}`);
-	console.log(`Database: ${config.databaseFile}`);
+	console.log(`Database (${config.instance}): ${config.databaseFile}`);
 	if (config.devAuth) {
 		console.log(`DEV_AUTH is on; the browser demo signs in as Telegram id ${config.devTelegramId}.`);
 	}

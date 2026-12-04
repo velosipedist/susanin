@@ -103,6 +103,27 @@ test('overrides the bot URL and turns DEV_AUTH off for the tunnel run', async ()
 	assert.equal(spawned.length, 1);
 });
 
+test('the instance overlay composes with the tunnel environment', async () => {
+	const stack = fakeStack();
+	const { spawn } = fakeSpawn();
+	const options = baseOptions({
+		startStack: stack.startStack,
+		spawn,
+		env: { SUSANIN_INSTANCE: 'dev' }
+	});
+
+	startTunneledStack(options);
+	await tick();
+
+	assert.equal(stack.envs[0].SUSANIN_INSTANCE, 'dev');
+	assert.equal(stack.envs[0].WEBAPP_URL, 'https://localhost.konev.hk/learn/');
+	assert.equal(stack.envs[0].DEV_AUTH, 'false');
+	assert.equal(stack.envs[0].LEARN_PORT, '6001');
+
+	stack.exit(130);
+	await tick();
+});
+
 test('SSH forwards the learner port with failure-safe options', async () => {
 	const stack = fakeStack();
 	const { spawn, spawned } = fakeSpawn();

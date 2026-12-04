@@ -1,26 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../db';
+import {
+	databaseFileFor,
+	instanceFromArgv,
+	INSTANCE_REQUIRED_MESSAGE,
+	type Instance
+} from '../instance';
 import { ImportBlockedError, importContent } from './import-content';
 import { formatReport } from './report';
 
 const DEFAULT_BRIEF = fileURLToPath(new URL('../../../../_local/brief.txt', import.meta.url));
 const DEFAULT_SYLLABUS = fileURLToPath(new URL('../../../../_local/syllabus.txt', import.meta.url));
-const DEFAULT_DATABASE = process.env.DATABASE_FILE?.trim() || './data/susanin.db';
 
 type CliOptions = {
+	instance: Instance;
 	briefPath: string;
 	syllabusPath: string;
-	databaseFile: string;
 	reset: boolean;
 };
 
-const USAGE = `Usage: pnpm --filter @susanin/api import:content [options]
+const USAGE = `Usage: pnpm import:content --dev|--prod [options]
+
+Instances (exactly one is required):
+  --dev              Local dev database: data/susanin-dev.db under apps/api
+  --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db
 
 Options:
   --brief <path>     Extracted Brief text (default: _local/brief.txt)
   --syllabus <path>  Extracted Syllabus text (default: _local/syllabus.txt)
-  --db <path>        SQLite file (default: DATABASE_FILE or ./data/susanin.db)
   --reset            Delete content and every field state before importing
   --help             Show this message
 
@@ -45,7 +53,7 @@ function main(argv: string[]): void {
 		return;
 	}
 
-	const { db, close } = openDatabase(options.databaseFile);
+	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
 		const report = importContent({ db, briefText, syllabusText, reset: options.reset });
 		console.log(formatReport(report));
@@ -62,10 +70,20 @@ function main(argv: string[]): void {
 }
 
 function parseArgs(argv: string[]): CliOptions {
+	if (argv.includes('--help')) {
+		console.log(USAGE);
+		process.exit(0);
+	}
+
+	const instance = instanceFromArgv(argv);
+	if (!instance) {
+		throw new Error(INSTANCE_REQUIRED_MESSAGE);
+	}
+
 	const options: CliOptions = {
+		instance,
 		briefPath: DEFAULT_BRIEF,
 		syllabusPath: DEFAULT_SYLLABUS,
-		databaseFile: DEFAULT_DATABASE,
 		reset: false
 	};
 
@@ -73,21 +91,17 @@ function parseArgs(argv: string[]): CliOptions {
 		const argument = argv[index];
 
 		switch (argument) {
+			case '--dev':
+			case '--prod':
+				break;
 			case '--brief':
 				options.briefPath = nextValue(argv, ++index, '--brief');
 				break;
 			case '--syllabus':
 				options.syllabusPath = nextValue(argv, ++index, '--syllabus');
 				break;
-			case '--db':
-				options.databaseFile = nextValue(argv, ++index, '--db');
-				break;
 			case '--reset':
 				options.reset = true;
-				break;
-			case '--help':
-				console.log(USAGE);
-				process.exit(0);
 				break;
 			default:
 				throw new Error(`Unknown argument: ${argument}`);

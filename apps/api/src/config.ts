@@ -1,3 +1,5 @@
+import { databaseFileFor, resolveInstance, type Instance } from './instance';
+
 export type TelegramOidcConfig = {
 	clientId: string;
 	clientSecret: string;
@@ -20,6 +22,7 @@ export type ApiConfig = {
 	devAuth: boolean;
 	devTelegramId: number;
 	devDisplayName: string;
+	instance: Instance;
 	databaseFile: string;
 	port: number;
 	/** Where the browser lands after an admin login. Must be an absolute URL. */
@@ -36,7 +39,12 @@ const TELEGRAM_OIDC_AUTHORIZATION_ENDPOINT = 'https://oauth.telegram.org/auth';
 const TELEGRAM_OIDC_TOKEN_ENDPOINT = 'https://oauth.telegram.org/token';
 const TELEGRAM_OIDC_JWKS_URI = 'https://oauth.telegram.org/.well-known/jwks.json';
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+export function loadConfig(
+	env: NodeJS.ProcessEnv = process.env,
+	argv: readonly string[] = process.argv.slice(2),
+	cwd: string = process.cwd()
+): ApiConfig {
+	const instance = resolveInstance(argv, env);
 	return {
 		sessionSecret: required(env, 'SESSION_SECRET'),
 		botToken: required(env, 'TELEGRAM_BOT_TOKEN'),
@@ -49,7 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
 		devAuth: env.DEV_AUTH === 'true',
 		devTelegramId: numberOrDefault(env.DEV_TELEGRAM_ID, 1),
 		devDisplayName: env.DEV_DISPLAY_NAME?.trim() || 'Alex',
-		databaseFile: env.DATABASE_FILE?.trim() || './data/susanin.db',
+		instance,
+		databaseFile: databaseFileFor(instance, env, cwd),
 		port: numberOrDefault(env.API_PORT, 3000),
 		adminAppUrl: env.ADMIN_APP_URL?.trim() || 'http://localhost:5174/admin/',
 		telegramOidc: loadTelegramOidc(env),
