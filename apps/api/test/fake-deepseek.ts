@@ -9,12 +9,13 @@ export type RecordedRequest = {
 	body: Record<string, unknown> | null;
 };
 
-/** A scripted reply: message content, a full body override, an HTTP status, headers. */
+/** A scripted reply: message content, a full body override, an HTTP status, headers, or a connection reset. */
 export type FakeReply = {
 	status?: number;
 	content?: string;
 	body?: unknown;
 	headers?: Record<string, string>;
+	reset?: boolean;
 };
 
 export type FakeDeepSeek = {
@@ -46,6 +47,12 @@ export async function startFakeDeepSeek(replies: FakeReply[]): Promise<FakeDeepS
 			requests.push({ method: req.method, url: req.url, headers: req.headers, body });
 			const reply = replies[Math.min(index, replies.length - 1)] ?? {};
 			index += 1;
+			// A connection reset: destroy the socket so the client's fetch fails
+			// at the transport level, exercising the retry budget.
+			if (reply.reset) {
+				req.socket.destroy();
+				return;
+			}
 			const payload =
 				reply.body ?? { choices: [{ message: { content: reply.content ?? '{}' } }] };
 			res.writeHead(reply.status ?? 200, {

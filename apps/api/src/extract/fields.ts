@@ -9,6 +9,22 @@ export class ExtractionError extends Error {
 	}
 }
 
+/** The hard character limit per Field answer; over this is a content failure. */
+export const FIELD_HARD_LIMIT = 500;
+
+/**
+ * Enforces the 500-character hard limit so it is checked, not just prompted.
+ * An over-length answer is a content failure: the caller re-attempts once and
+ * then crashes, exactly as for malformed JSON.
+ */
+export function assertFieldLengths(fields: Record<FieldKey, ContentField>): void {
+	for (const key of FIELD_KEYS) {
+		if (fields[key].text.length > FIELD_HARD_LIMIT) {
+			throw new ExtractionError(`A Field answer exceeded the ${FIELD_HARD_LIMIT}-character hard limit.`);
+		}
+	}
+}
+
 /**
  * Parses the model's json_object reply into the six Fields. A missing or empty
  * entry stays Unwritten; an explicit notApplicable flag marks the Field; text is

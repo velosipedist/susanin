@@ -3,12 +3,18 @@ export const DEFAULT_DEEPSEEK_API_BASE = 'https://api.deepseek.com';
 
 const MODEL = 'deepseek-flash';
 const REQUEST_TIMEOUT_MS = 120_000;
+/** Per-Topic transport budget: the fourth error crashes; backoff after errors 1–3. */
+const MAX_TRANSPORT_ATTEMPTS = 4;
+const BACKOFF_MS = [2000, 4000, 8000];
 
 /** A DeepSeek call failed at the transport, HTTP or response-shape level. */
 export class DeepSeekError extends Error {
-	constructor(message: string) {
+	/** Server-requested delay (ms) from Retry-After, when present, for the retry budget. */
+	retryAfterMs?: number;
+	constructor(message: string, retryAfterMs?: number) {
 		super(message);
 		this.name = 'DeepSeekError';
+		this.retryAfterMs = retryAfterMs;
 	}
 }
 
@@ -69,7 +75,10 @@ export function topicUserPrompt(input: {
 }
 
 /**
- * One sequential chat-completions call carrying the Topic's Brief text. Uses
+ * One sequential chat-completions call carrying the Topic's Brief text, with the
+ * per-Topic transport failure budget: any HTTP error code, connection failure or
+ * timeout is retried with 2s/4s/8s backoff honoring Retry-After; the fourth error
+ * crashes the run. The counter is per call, so it resets for each new Topic. Uses
  * deepseek-flash at the default reasoning effort with thinking enabled, the
  * provider's server-side web-search tool and json_object response format.
  * Returns the raw message content; the caller parses and maps the Fields.
@@ -78,6 +87,25 @@ export async function requestCompletion(
 	config: DeepSeekConfig,
 	messages: ChatMessage[]
 ): Promise<string> {
+	let lastError: DeepSeekError = new DeepSeekError('DeepSeek request failed.');
+	for (let attempt = 0; attempt < MAX_TRANSPORT_ATTEMPTS; attempt += 1) {
+		try {
+			return await attemptCompletion(config, messages);
+		} catch (error) {
+			lastError =
+				error instanceof DeepSeekError
+					? error
+					: new DeepSeekError(`DeepSeek request failed: ${error instanceof Error ? error.message : String(error)}`);
+			if (attempt === MAX_TRANSPORT_ATTEMPTS - 1) break;
+			const delay = lastError.retryAfterMs ?? BACKOFF_MS[attempt];
+			await sleep(delay);
+		}
+	}
+	throw lastError;
+}
+
+/** A single transport attempt: fetch, HTTP status check, and message-content read. */
+async function attemptCompletion(config: DeepSeekConfig, messages: ChatMessage[]): Promise<string> {
 	let response: Response;
 	try {
 		response = await fetch(`${config.apiBase}/chat/completions`, {
@@ -103,7 +131,7 @@ export async function requestCompletion(
 	}
 
 	if (!response.ok) {
-		throw new DeepSeekError(`DeepSeek returned HTTP ${response.status}.`);
+		throw new DeepSeekError(`DeepSeek returned HTTP ${response.status}.`, retryAfterMs(response));
 	}
 
 	const body = (await response.json().catch(() => null)) as {
@@ -114,4 +142,16 @@ export async function requestCompletion(
 		throw new DeepSeekError('DeepSeek returned no message content.');
 	}
 	return content;
+}
+
+/** Retry-After in milliseconds when the server sends a delta-seconds value. */
+function retryAfterMs(response: Response): number | undefined {
+	const header = response.headers.get('retry-after');
+	if (header === null) return undefined;
+	const seconds = Number(header);
+	return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+}
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }

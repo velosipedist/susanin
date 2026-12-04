@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { stringify } from 'yaml';
-import { FIELD_KEYS } from '@susanin/shared';
+import { FIELD_KEYS, type FieldKey } from '@susanin/shared';
 import { confirmYesNo } from '../confirm';
 import {
 	parseContent,
@@ -10,14 +10,15 @@ import {
 	type ContentSection,
 	type ContentTopic
 } from '../import/content';
-import { parseBriefPdf, type ExtractedSection } from './brief-pdf';
+import { parseBriefPdf, type ExtractedSection, type ExtractedTopic } from './brief-pdf';
 import {
 	FIELD_SYSTEM_PROMPT,
 	requestCompletion,
 	topicUserPrompt,
+	type ChatMessage,
 	type DeepSeekConfig
 } from './deepseek';
-import { ExtractionError, parseFieldJson } from './fields';
+import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
 
 export type ExtractionReport = {
 	sectionCount: number;
@@ -45,9 +46,14 @@ export type ExtractInput = {
  * verbatim (keeping their stored Side) unless overwrite is requested, and the
  * output is always merged — existing Groups, Sections absent from this Brief,
  * and undetected existing Topics survive. An interactive run asks the overwrite
- * question before any API spend; non-TTY runs default to skipping. New Sections
- * are left unassigned and new Sides unset — the Syllabus cache arrives in a
- * later ticket. Never opens the database.
+ * question before any API spend; non-TTY runs default to skipping.
+ *
+ * A long run survives transient blips (per-Topic transport retry) and surfaces
+ * broken Topics (one content re-attempt, then crash). On any crash the YAML of
+ * all completed Topics is written, a stderr summary lists what is missing, and
+ * the error propagates for a non-zero exit. New Sections are left unassigned and
+ * new Sides unset — the Syllabus cache arrives in a later ticket. Never opens
+ * the database.
  */
 export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
 	const sections = await parseBriefPdf(readBrief(input.briefPath));
@@ -72,47 +78,134 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		input.onProgress?.(`Skipping ${existingMatches} existing topics.`);
 	}
 
-	const out: Array<Record<string, unknown>> = [];
+	// Completed work, keyed by Section number then Topic name, so a crash can
+	// write exactly the Topics finished so far and name the rest as missing.
+	const completed = new Map<number, Map<string, Record<string, unknown>>>();
+	for (const section of sections) completed.set(section.number, new Map());
 	let done = 0;
+	let crash: unknown = null;
 
-	for (const section of sections) {
-		if (section.topics.length === 0) {
-			input.onWarning?.(`Section ${section.number} – ${section.name} has no detected Topics.`);
+	try {
+		for (const section of sections) {
+			if (section.topics.length === 0) {
+				input.onWarning?.(`Section ${section.number} – ${section.name} has no detected Topics.`);
+			}
+			const stored = storedSections.get(section.number);
+			for (const topic of section.topics) {
+				const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+				if (previous && skipExisting) {
+					completed.get(section.number)?.set(topic.name, storedTopicEntry(previous));
+					continue;
+				}
+				done += 1;
+				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
+				const fields = await authorFields(input.config, section, topic);
+				completed.get(section.number)?.set(topic.name, {
+					name: topic.name,
+					fields: Object.fromEntries(FIELD_KEYS.map((key) => [key, fieldEntry(fields[key])]))
+				});
+			}
 		}
+	} catch (error) {
+		crash = error;
+	}
+
+	const out = buildOutput(sections, existing, storedSections, completed, input.onWarning);
+	const yamlText = stringify({ sections: out });
+	// The import's schema is the contract: validate before anything is written.
+	const validated = parseContent(yamlText);
+
+	if (crash) {
+		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
+		// Crash-safe: preserve every completed Topic (and any existing content),
+		// but never create a file when a first run finished nothing.
+		if (completedCount > 0 || existing) {
+			mkdirSync(dirname(input.outPath), { recursive: true });
+			writeFileSync(input.outPath, yamlText, 'utf8');
+		}
+		const missing = missingTopics(sections, completed);
+		input.onWarning?.(
+			`Crashed after ${completedCount} completed topics; ${missing.length} missing: ${missing.join('; ')}.`
+		);
+		throw crash;
+	}
+
+	mkdirSync(dirname(input.outPath), { recursive: true });
+	writeFileSync(input.outPath, yamlText, 'utf8');
+	return reportOf(validated);
+}
+
+/**
+ * Authors one Topic's six Fields with the content failure budget: malformed or
+ * whitespace-only JSON, or a Field over the 500-character hard limit, gets
+ * exactly one re-attempt; a second failure crashes immediately. Transport errors
+ * are retried inside requestCompletion and propagate here as a crash.
+ */
+async function authorFields(
+	config: DeepSeekConfig,
+	section: ExtractedSection,
+	topic: ExtractedTopic
+): Promise<Record<FieldKey, ContentField>> {
+	const messages: ChatMessage[] = [
+		{ role: 'system', content: FIELD_SYSTEM_PROMPT },
+		{
+			role: 'user',
+			content: topicUserPrompt({
+				sectionNumber: section.number,
+				sectionName: section.name,
+				topicName: topic.name,
+				briefText: topic.text
+			})
+		}
+	];
+	let lastError = new ExtractionError('The model returned no usable Fields.');
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const content = await requestCompletion(config, messages);
+		try {
+			const fields = parseFieldJson(content);
+			assertFieldLengths(fields);
+			return fields;
+		} catch (error) {
+			if (!(error instanceof ExtractionError)) throw error;
+			lastError = error;
+		}
+	}
+	throw lastError;
+}
+
+/**
+ * Builds the merged YAML sections from completed work. On a successful run every
+ * detected Topic is completed; on a crash an incomplete Topic keeps its stored
+ * entry if present (never deleting authored content) or is omitted if new.
+ * Undetected existing Topics and Sections absent from the Brief are preserved.
+ */
+function buildOutput(
+	sections: ExtractedSection[],
+	existing: ContentFile | null,
+	storedSections: Map<number, ContentSection>,
+	completed: Map<number, Map<string, Record<string, unknown>>>,
+	onWarning?: (message: string) => void
+): Array<Record<string, unknown>> {
+	const out: Array<Record<string, unknown>> = [];
+	for (const section of sections) {
 		const stored = storedSections.get(section.number);
+		const completedTopics = completed.get(section.number) ?? new Map();
 		const detectedNames = new Set(section.topics.map((topic) => topic.name));
 		const topics: Array<Record<string, unknown>> = [];
 		for (const topic of section.topics) {
-			const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
-			if (previous && skipExisting) {
-				topics.push(storedTopicEntry(previous));
+			const entry = completedTopics.get(topic.name);
+			if (entry) {
+				topics.push(entry);
 				continue;
 			}
-			done += 1;
-			input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
-			const content = await requestCompletion(input.config, [
-				{ role: 'system', content: FIELD_SYSTEM_PROMPT },
-				{
-					role: 'user',
-					content: topicUserPrompt({
-						sectionNumber: section.number,
-						sectionName: section.name,
-						topicName: topic.name,
-						briefText: topic.text
-					})
-				}
-			]);
-			const fields = parseFieldJson(content);
-			topics.push({
-				name: topic.name,
-				fields: Object.fromEntries(FIELD_KEYS.map((key) => [key, fieldEntry(fields[key])]))
-			});
+			const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+			if (previous) topics.push(storedTopicEntry(previous));
 		}
 		// A parser regression must never delete authored content: existing Topics
 		// this run failed to detect are kept, appended after the detected ones.
 		const undetected = (stored?.topics ?? []).filter((storedTopic) => !detectedNames.has(storedTopic.name));
 		if (undetected.length > 0) {
-			input.onWarning?.(
+			onWarning?.(
 				`Section ${section.number} keeps existing Topics the Brief did not detect: ${undetected.map((topic) => topic.name).join(', ')}.`
 			);
 			topics.push(...undetected.map(storedTopicEntry));
@@ -128,13 +221,22 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		}
 	}
 	out.sort((left, right) => (left.number as number) - (right.number as number));
+	return out;
+}
 
-	const yamlText = stringify({ sections: out });
-	// The import's schema is the contract: validate before anything is written.
-	const validated = parseContent(yamlText);
-	mkdirSync(dirname(input.outPath), { recursive: true });
-	writeFileSync(input.outPath, yamlText, 'utf8');
-	return reportOf(validated);
+/** Detected Topics not completed before a crash, named for the stderr summary. */
+function missingTopics(
+	sections: ExtractedSection[],
+	completed: Map<number, Map<string, Record<string, unknown>>>
+): string[] {
+	const missing: string[] = [];
+	for (const section of sections) {
+		const done = completed.get(section.number) ?? new Map();
+		for (const topic of section.topics) {
+			if (!done.has(topic.name)) missing.push(`Section ${section.number} – ${topic.name}`);
+		}
+	}
+	return missing;
 }
 
 /** Reads the Brief PDF, naming a missing file as a typed Extraction error. */

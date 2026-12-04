@@ -233,7 +233,7 @@ describe('Extraction usage and failure boundaries', () => {
 
 	it('an HTTP error from the model fails nonzero and writes nothing', async () => {
 		const cwd = tempDir('susanin-extract-');
-		fake = await startFakeDeepSeek([{ status: 500 }]);
+		fake = await startFakeDeepSeek([{ status: 500, headers: { 'Retry-After': '0' } }]);
 		const out = join(cwd, 'content.yaml');
 		const { status, stderr } = await runExtract(cwd, [BRIEF, '--out', out], deepSeekEnv(fake.apiBase));
 		expect(status).toBe(1);

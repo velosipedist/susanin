@@ -508,9 +508,19 @@ skipped, M will be processed. Overwrite existing topics? [y/N]" — and yes is
 equivalent to `--overwrite-existing-topics`. Piped (non-TTY) runs never prompt and
 default to skipping, so automation never overwrites silently.
 
-This slice authors Fields and leaves new Sides unset. Reading the Syllabus for
-Sides and the crash-safe failure budget arrive in later tickets. The copyrighted
-Brief/Syllabus PDFs stay gitignored; only forged test fixtures are committed.
+A long run survives transient blips and surfaces broken Topics instead of burning
+budget silently. HTTP error codes, connection failures and timeouts are retried per
+Topic with 2s/4s/8s backoff, honoring `Retry-After`; the counter resets for each new
+Topic and the fourth error on one Topic crashes the run. Malformed or whitespace-only
+model JSON, and any Field answer over the 500-character hard limit, get exactly one
+re-attempt; a second failure crashes immediately. On any crash the YAML of all
+completed Topics is written (merged with existing content), a stderr summary lists
+what is missing, and the exit code is non-zero — so a re-run picks up where the crash
+left off.
+
+This slice authors Fields and leaves new Sides unset. Reading the Syllabus for Sides
+arrives in a later ticket. The copyrighted Brief/Syllabus PDFs stay gitignored; only
+forged test fixtures are committed.
 
 ## Importing content from YAML
 
