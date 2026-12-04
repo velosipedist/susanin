@@ -93,7 +93,6 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
       // mattpocock/sandcastle#1509. Re-enable once the upstream fix lands.
       agent: sandcastle.opencode(`${MODELS.coding.name}#${MODELS.coding.effort}`, {
         captureSessions: false,
-        variant: MODELS.coding.effort,
       }),
       promptFile: "./.sandcastle/implement-prompt.md",
     });
@@ -122,7 +121,6 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
       // mattpocock/sandcastle#1509. Re-enable once the upstream fix lands.
       agent: sandcastle.opencode(`${MODELS.review.name}#${MODELS.review.effort}`, {
         captureSessions: false,
-        variant: MODELS.review.effort,
       }),
       promptFile: "./.sandcastle/review-prompt.md",
       promptArgs: {
