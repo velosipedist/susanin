@@ -20,6 +20,7 @@ import {
 } from '../src/db/schema';
 import { parseContent } from '../src/import/content';
 import { importContent } from '../src/import/import-content';
+import { INSTANCE_ENV } from '../src/instance';
 import { writeTopicFieldStates } from '../src/store/field-states';
 
 const require = createRequire(import.meta.url);
@@ -42,7 +43,7 @@ export function runCli(
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ): RunResult {
 	const env = { ...process.env };
-	delete env.SUSANIN_INSTANCE;
+	delete env[INSTANCE_ENV];
 	delete env.DATABASE_FILE;
 	const result = spawnSync(process.execPath, ['--import', TSX_LOADER, cliPath, ...args], {
 		cwd,

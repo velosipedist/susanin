@@ -28,10 +28,10 @@ and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
 - A–E group buttons follow the code. A group must be chosen before the single
   **Open Susanin** button appears.
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
-  reads the account, its group and the group's five sections from `GET /api/home`.
+  reads the account, its group and the group's sections from `GET /api/home`.
 - The home layout is the B layout from the prototype: the Telegram first name
   (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the five in-scope stops with bars and percentages, and the
+  **Repeat gaps**, the in-scope stops with bars and percentages, and the
   pinned **All 25 sections** footer.
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
