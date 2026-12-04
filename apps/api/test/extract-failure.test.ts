@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
-import { startFakeDeepSeek, type FakeDeepSeek, type FakeReply } from './fake-deepseek';
+import {
+	deepSeekEnv,
+	sixFieldReply,
+	startFakeDeepSeek,
+	type FakeDeepSeek,
+	type FakeReply
+} from './fake-deepseek';
 
 const CLI = fileURLToPath(new URL('../src/extract/cli.ts', import.meta.url));
 const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
@@ -15,24 +21,6 @@ afterEach(async () => {
 	await fake?.close();
 	fake = null;
 });
-
-function deepSeekEnv(apiBase: string): NodeJS.ProcessEnv {
-	return { DEEPSEEK_API_BASE: apiBase, DEEPSEEK_API_KEY: 'test-key' };
-}
-
-/** A valid six-Field answer with a distinguishable what text. */
-function ok(what: string): FakeReply {
-	return {
-		content: JSON.stringify({
-			what: { text: what },
-			when: {},
-			where: {},
-			why: { notApplicable: true },
-			who: { notApplicable: true },
-			how: {}
-		})
-	};
-}
 
 /** An HTTP error that honors Retry-After: 0 so retry tests stay fast. */
 function httpError(status: number): FakeReply {
@@ -63,9 +51,9 @@ describe('Extraction transport failure budget', () => {
 		fake = await startFakeDeepSeek([
 			httpError(500),
 			httpError(500),
-			ok('Pier after retries.'),
-			ok('Clock fact.'),
-			ok('Market fact.')
+			sixFieldReply('Pier after retries.'),
+			sixFieldReply('Clock fact.'),
+			sixFieldReply('Market fact.')
 		]);
 
 		const { status } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
@@ -83,9 +71,9 @@ describe('Extraction transport failure budget', () => {
 		const out = join(cwd, 'content.yaml');
 		fake = await startFakeDeepSeek([
 			httpError(429),
-			ok('Pier after 429.'),
-			ok('Clock fact.'),
-			ok('Market fact.')
+			sixFieldReply('Pier after 429.'),
+			sixFieldReply('Clock fact.'),
+			sixFieldReply('Market fact.')
 		]);
 
 		const { status } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
@@ -113,9 +101,9 @@ describe('Extraction transport failure budget', () => {
 		const out = join(cwd, 'content.yaml');
 		fake = await startFakeDeepSeek([
 			{ reset: true },
-			ok('Pier after reset.'),
-			ok('Clock fact.'),
-			ok('Market fact.')
+			sixFieldReply('Pier after reset.'),
+			sixFieldReply('Clock fact.'),
+			sixFieldReply('Market fact.')
 		]);
 
 		const { status } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
@@ -130,7 +118,12 @@ describe('Extraction content failure budget', () => {
 	it('re-attempts malformed JSON exactly once, then succeeds', async () => {
 		const cwd = tempDir('susanin-extract-fail-');
 		const out = join(cwd, 'content.yaml');
-		fake = await startFakeDeepSeek([malformed, ok('Pier re-attempted.'), ok('Clock fact.'), ok('Market fact.')]);
+		fake = await startFakeDeepSeek([
+			malformed,
+			sixFieldReply('Pier re-attempted.'),
+			sixFieldReply('Clock fact.'),
+			sixFieldReply('Market fact.')
+		]);
 
 		const { status } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
 
@@ -168,7 +161,12 @@ describe('Extraction content failure budget', () => {
 	it('re-attempts over-500-character Field text once, then succeeds', async () => {
 		const cwd = tempDir('susanin-extract-fail-');
 		const out = join(cwd, 'content.yaml');
-		fake = await startFakeDeepSeek([overLength, ok('Pier within limit.'), ok('Clock fact.'), ok('Market fact.')]);
+		fake = await startFakeDeepSeek([
+			overLength,
+			sixFieldReply('Pier within limit.'),
+			sixFieldReply('Clock fact.'),
+			sixFieldReply('Market fact.')
+		]);
 
 		const { status } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
 
@@ -196,7 +194,7 @@ describe('Extraction crash-safe output', () => {
 		const cwd = tempDir('susanin-extract-fail-');
 		const out = join(cwd, 'content.yaml');
 		// Pier succeeds; Clock Tower fails malformed twice; Market is never reached.
-		fake = await startFakeDeepSeek([ok('Completed pier fact.'), malformed]);
+		fake = await startFakeDeepSeek([sixFieldReply('Completed pier fact.'), malformed]);
 
 		const { status, stderr } = await runExtract(cwd, out, deepSeekEnv(fake.apiBase));
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CONTENT_FILE } from '../src/content-cli';
 import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
-import { startFakeDeepSeek, type FakeDeepSeek, type FakeReply } from './fake-deepseek';
+import { deepSeekEnv, startFakeDeepSeek, type FakeDeepSeek, type FakeReply } from './fake-deepseek';
 
 const CLI = fileURLToPath(new URL('../src/extract/cli.ts', import.meta.url));
 const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
@@ -15,10 +15,6 @@ afterEach(async () => {
 	await fake?.close();
 	fake = null;
 });
-
-function deepSeekEnv(apiBase: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-	return { DEEPSEEK_API_BASE: apiBase, DEEPSEEK_API_KEY: 'test-key', ...extra };
-}
 
 /** The three scripted six-Field answers for the forged Brief's three Topics. */
 function happyReplies(): FakeReply[] {

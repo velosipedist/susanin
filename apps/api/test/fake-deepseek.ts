@@ -24,6 +24,25 @@ export type FakeDeepSeek = {
 	close: () => Promise<void>;
 };
 
+/** The env overrides that point the CLI at a fake server with a test key. */
+export function deepSeekEnv(apiBase: string): NodeJS.ProcessEnv {
+	return { DEEPSEEK_API_BASE: apiBase, DEEPSEEK_API_KEY: 'test-key' };
+}
+
+/** A valid six-Field answer with a distinguishable what text. */
+export function sixFieldReply(what: string): FakeReply {
+	return {
+		content: JSON.stringify({
+			what: { text: what },
+			when: {},
+			where: {},
+			why: { notApplicable: true },
+			who: { notApplicable: true },
+			how: {}
+		})
+	};
+}
+
 /**
  * A local HTTP server standing in for DeepSeek, injected through
  * DEEPSEEK_API_BASE. Replies are scripted in order; the last repeats once

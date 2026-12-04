@@ -7,19 +7,7 @@ import { createInterface } from 'node:readline';
  * (import --reset-progress, and db:reset).
  */
 export async function confirmTypedProd(summary: string): Promise<boolean> {
-	process.stdout.write(`${summary}\nType "prod" to proceed: `);
-
-	const answer = await new Promise<string | null>((resolve) => {
-		const rl = createInterface({ input: process.stdin, terminal: false });
-		// Resolve before closing: rl.close() emits 'close' synchronously, which
-		// would otherwise win the race and turn a real answer into an abort.
-		rl.once('line', (line) => {
-			resolve(line);
-			rl.close();
-		});
-		rl.once('close', () => resolve(null));
-	});
-
+	const answer = await askOneLine(`${summary}\nType "prod" to proceed: `);
 	return answer !== null && answer.trim() === 'prod';
 }
 
@@ -30,18 +18,22 @@ export async function confirmTypedProd(summary: string): Promise<boolean> {
  * on a prompt. Used by Extraction's interactive overwrite branch.
  */
 export async function confirmYesNo(question: string): Promise<boolean> {
-	process.stdout.write(`${question} `);
+	const answer = await askOneLine(`${question} `);
+	return answer !== null && /^(y|yes)$/i.test(answer.trim());
+}
 
-	const answer = await new Promise<string | null>((resolve) => {
+/** Writes the prompt and reads one line from stdin; EOF resolves to null. */
+async function askOneLine(prompt: string): Promise<string | null> {
+	process.stdout.write(prompt);
+
+	return new Promise<string | null>((resolve) => {
 		const rl = createInterface({ input: process.stdin, terminal: false });
-		// Resolve before closing, exactly as confirmTypedProd does: rl.close()
-		// emits 'close' synchronously and would otherwise swallow a real answer.
+		// Resolve before closing: rl.close() emits 'close' synchronously, which
+		// would otherwise win the race and turn a real answer into an abort.
 		rl.once('line', (line) => {
 			resolve(line);
 			rl.close();
 		});
 		rl.once('close', () => resolve(null));
 	});
-
-	return answer !== null && /^(y|yes)$/i.test(answer.trim());
 }

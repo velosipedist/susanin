@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { DEFAULT_CONTENT_FILE } from '../content-cli';
+import { DEFAULT_CONTENT_FILE, nextValue } from '../content-cli';
 import { ContentFormatError } from '../import/content';
 import { deepSeekConfigFromEnv, DeepSeekError } from './deepseek';
 import { extractContent, formatExtractionReport } from './extract';
@@ -57,12 +57,6 @@ function parseArgs(argv: string[]): Options | null {
 		process.exitCode = 1;
 		return null;
 	}
-}
-
-function nextValue(argv: string[], index: number, flag: string): string {
-	const value = argv[index];
-	if (!value || value.startsWith('--')) throw new Error(`${flag} needs a path.`);
-	return value;
 }
 
 async function main(argv: string[]): Promise<void> {

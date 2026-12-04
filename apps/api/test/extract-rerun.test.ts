@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
-import { startFakeDeepSeek, type FakeDeepSeek, type FakeReply } from './fake-deepseek';
+import {
+	deepSeekEnv,
+	sixFieldReply,
+	startFakeDeepSeek,
+	type FakeDeepSeek,
+	type FakeReply
+} from './fake-deepseek';
 
 const CLI = fileURLToPath(new URL('../src/extract/cli.ts', import.meta.url));
 const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
@@ -16,27 +22,13 @@ afterEach(async () => {
 	fake = null;
 });
 
-function deepSeekEnv(apiBase: string): NodeJS.ProcessEnv {
-	return { DEEPSEEK_API_BASE: apiBase, DEEPSEEK_API_KEY: 'test-key' };
-}
-
-/** One scripted six-Field answer with a distinguishable what text. */
-function reply(what: string): FakeReply {
-	return {
-		content: JSON.stringify({
-			what: { text: what },
-			when: {},
-			where: {},
-			why: { notApplicable: true },
-			who: { notApplicable: true },
-			how: {}
-		})
-	};
-}
-
 /** The three Topics of the forged Brief, in route order. */
 function firstRunReplies(): FakeReply[] {
-	return [reply('First-run pier fact.'), reply('First-run clock fact.'), reply('First-run market fact.')];
+	return [
+		sixFieldReply('First-run pier fact.'),
+		sixFieldReply('First-run clock fact.'),
+		sixFieldReply('First-run market fact.')
+	];
 }
 
 function runExtract(
@@ -139,9 +131,9 @@ describe('Extraction re-runs at the CLI process boundary', () => {
 		await fake.close();
 
 		fake = await startFakeDeepSeek([
-			reply('Refreshed pier fact.'),
-			reply('Refreshed clock fact.'),
-			reply('Refreshed market fact.')
+			sixFieldReply('Refreshed pier fact.'),
+			sixFieldReply('Refreshed clock fact.'),
+			sixFieldReply('Refreshed market fact.')
 		]);
 		const second = await runExtract(
 			cwd,
@@ -181,7 +173,7 @@ describe('Extraction re-runs at the CLI process boundary', () => {
 				topics: [{ name: 'Far Away Place', fields: { what: { text: 'A fact from another Brief.' } } }]
 			}
 		]);
-		fake = await startFakeDeepSeek([reply('Fresh clock fact.'), reply('Fresh market fact.')]);
+		fake = await startFakeDeepSeek([sixFieldReply('Fresh clock fact.'), sixFieldReply('Fresh market fact.')]);
 
 		const { status, stdout, stderr } = await runExtract(cwd, [BRIEF, '--out', out], deepSeekEnv(fake.apiBase));
 
@@ -282,7 +274,7 @@ describe('Extraction overwrite prompt at a real TTY', () => {
 		const cwd = tempDir('susanin-extract-rerun-');
 		const out = join(cwd, 'content.yaml');
 		seedOneStored(out);
-		fake = await startFakeDeepSeek([reply('Fresh clock fact.'), reply('Fresh market fact.')]);
+		fake = await startFakeDeepSeek([sixFieldReply('Fresh clock fact.'), sixFieldReply('Fresh market fact.')]);
 
 		const { status, stdout } = await runExtract(cwd, [BRIEF, '--out', out], deepSeekEnv(fake.apiBase), {
 			stdin: 'n\n',
@@ -301,7 +293,7 @@ describe('Extraction overwrite prompt at a real TTY', () => {
 		const cwd = tempDir('susanin-extract-rerun-');
 		const out = join(cwd, 'content.yaml');
 		seedOneStored(out);
-		fake = await startFakeDeepSeek([reply('Fresh clock fact.'), reply('Fresh market fact.')]);
+		fake = await startFakeDeepSeek([sixFieldReply('Fresh clock fact.'), sixFieldReply('Fresh market fact.')]);
 
 		const { status, stdout } = await runExtract(cwd, [BRIEF, '--out', out], deepSeekEnv(fake.apiBase), {
 			tty: true

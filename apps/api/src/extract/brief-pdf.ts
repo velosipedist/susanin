@@ -22,6 +22,9 @@ type Line = {
 	underlined: boolean;
 };
 
+/** One positioned text fragment from the page's content stream. */
+type Item = { str: string; x: number; y: number; w: number; h: number };
+
 /** A thin filled rectangle in absolute page coordinates. */
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -31,9 +34,19 @@ const BACK_MATTER =
 const TOC_LEADER = /\.{3,}|…/;
 const PAGE_ARTIFACT = /^(?:page\s+)?(?:\d+|[ivxlcdm]+)$/i;
 
+/** Topic names are standalone lines of 3–90 characters; back-matter headings share the cap. */
+const MIN_TOPIC_NAME_LENGTH = 3;
+const MAX_TOPIC_NAME_LENGTH = 90;
+/** A Section heading may run longer than a Topic name, but stays a standalone line. */
+const MAX_SECTION_HEADING_LENGTH = 120;
+/** The Tour's Section numbers run 1–25, matching the import schema. */
+const MAX_SECTION_NUMBER = 25;
+
 /** Underlines are filled rectangles at most this tall (points). */
 const MAX_UNDERLINE_HEIGHT = 3;
 const MIN_UNDERLINE_WIDTH = 8;
+/** An underline must span at least this fraction of both the line and the rectangle. */
+const MIN_UNDERLINE_COVERAGE = 0.6;
 /** Items within this vertical distance share a text line. */
 const LINE_TOLERANCE = 2;
 /** A gap larger than this multiple of the line height starts a new paragraph. */
@@ -98,8 +111,6 @@ async function pageLines(page: PDFPageProxy, pageNumber: number): Promise<Line[]
 	return lines;
 }
 
-type Item = { str: string; x: number; y: number; w: number; h: number };
-
 /** Groups text items into visual lines by baseline, top to bottom. */
 function clusterByBaseline(items: Item[]): Item[][] {
 	const sorted = [...items].sort((left, right) => right.y - left.y || left.x - right.x);
@@ -107,14 +118,13 @@ function clusterByBaseline(items: Item[]): Item[][] {
 	let current: Item[] = [];
 	let currentY = Number.POSITIVE_INFINITY;
 	for (const item of sorted) {
-		if (current.length === 0 || Math.abs(item.y - currentY) <= LINE_TOLERANCE) {
-			current.push(item);
-			currentY = current.length === 1 ? item.y : currentY;
-		} else {
+		if (current.length > 0 && Math.abs(item.y - currentY) > LINE_TOLERANCE) {
 			clusters.push(current);
-			current = [item];
-			currentY = item.y;
+			current = [];
 		}
+		// The cluster's first item anchors the baseline the rest are compared to.
+		if (current.length === 0) currentY = item.y;
+		current.push(item);
 	}
 	if (current.length) clusters.push(current);
 	return clusters;
@@ -139,7 +149,8 @@ function underlines(rect: Rect, line: Line): boolean {
 	const vertical = top <= line.baseline + 1 && top >= line.baseline - 5;
 	const overlap = Math.min(line.maxX, rect.x + rect.w) - Math.max(line.minX, rect.x);
 	const horizontal =
-		overlap >= 0.6 * (line.maxX - line.minX) && overlap >= 0.6 * rect.w;
+		overlap >= MIN_UNDERLINE_COVERAGE * (line.maxX - line.minX) &&
+		overlap >= MIN_UNDERLINE_COVERAGE * rect.w;
 	return vertical && horizontal;
 }
 
@@ -162,10 +173,11 @@ function filledRects(ops: { fnArray: number[]; argsArray: unknown[] }): Rect[] {
 		} else if (fn === OPS.restore) {
 			ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
 		} else if (fn === OPS.transform) {
-			ctm = multiply(ctm, args as number[]);
+			ctm = multiplyMatrices(ctm, args as number[]);
 		} else if (fn === OPS.constructPath && Array.isArray(args)) {
 			const paint = args[0] as number;
-			const minMax = args[2] as number[] | undefined;
+			// pdfjs passes minMax as a plain array or a Float32Array.
+			const minMax = args[2] as ArrayLike<number> | undefined;
 			if (!fillOps.has(paint) || !minMax || minMax.length < 4) continue;
 			const box = transformBox(minMax, ctm);
 			const w = box.maxX - box.minX;
@@ -179,7 +191,7 @@ function filledRects(ops: { fnArray: number[]; argsArray: unknown[] }): Rect[] {
 }
 
 /** Concatenates two affine matrices: the argument is applied to the point first. */
-function multiply(left: number[], right: number[]): number[] {
+function multiplyMatrices(left: number[], right: number[]): number[] {
 	const [a1, b1, c1, d1, e1, f1] = left;
 	const [a2, b2, c2, d2, e2, f2] = right;
 	return [
@@ -193,7 +205,7 @@ function multiply(left: number[], right: number[]): number[] {
 }
 
 /** Transforms a local [minX, minY, maxX, maxY] box by the CTM into page coordinates. */
-function transformBox(minMax: number[], ctm: number[]): { minX: number; minY: number; maxX: number; maxY: number } {
+function transformBox(minMax: ArrayLike<number>, ctm: number[]): { minX: number; minY: number; maxX: number; maxY: number } {
 	const [a, b, c, d, e, f] = ctm;
 	const corners = [
 		[minMax[0], minMax[1]],
@@ -220,7 +232,8 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 			if (!section) {
 				section = { number: heading.number, name: heading.name, topics: [] };
 				sections.set(heading.number, section);
-			} else if (heading.name) {
+			} else {
+				// A repeated heading for the same Section refreshes its name.
 				section.name = heading.name;
 			}
 			current = section;
@@ -228,7 +241,7 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 			continue;
 		}
 
-		if (text.length <= 90 && BACK_MATTER.test(text)) {
+		if (text.length <= MAX_TOPIC_NAME_LENGTH && BACK_MATTER.test(text)) {
 			current = null;
 			pending = null;
 			continue;
@@ -258,18 +271,22 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 
 /** Recognises a standalone `Section N – name` line within the Tour's 1–25 range. */
 function readSectionHeading(text: string): { number: number; name: string } | null {
-	if (text.length > 120 || TOC_LEADER.test(text)) return null;
+	if (text.length > MAX_SECTION_HEADING_LENGTH || TOC_LEADER.test(text)) return null;
 	const match = SECTION_HEADING.exec(text);
 	if (!match) return null;
 	const number = Number(match[1]);
-	if (!Number.isInteger(number) || number < 1 || number > 25) return null;
+	if (!Number.isInteger(number) || number < 1 || number > MAX_SECTION_NUMBER) return null;
 	const name = match[2].replace(/\s+/g, ' ').trim();
 	return name ? { number, name } : null;
 }
 
 /** A Topic name is an underlined standalone line of 3–90 characters, not a page artifact. */
 function isTopicName(text: string): boolean {
-	return text.length >= 3 && text.length <= 90 && !PAGE_ARTIFACT.test(text);
+	return (
+		text.length >= MIN_TOPIC_NAME_LENGTH &&
+		text.length <= MAX_TOPIC_NAME_LENGTH &&
+		!PAGE_ARTIFACT.test(text)
+	);
 }
 
 /** Two heading lines join into one name when no paragraph gap separates them. */

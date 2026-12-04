@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { stringify } from 'yaml';
-import { FIELD_KEYS, type FieldKey } from '@susanin/shared';
+import { FIELD_KEYS, type FieldKey, type Group, type Side } from '@susanin/shared';
 import { confirmYesNo } from '../confirm';
 import {
 	parseContent,
@@ -37,6 +37,18 @@ export type ExtractInput = {
 	onProgress?: (message: string) => void;
 	onWarning?: (message: string) => void;
 };
+
+/** Per-Topic content budget: one re-attempt after a content failure, then crash. */
+const MAX_CONTENT_ATTEMPTS = 2;
+
+/** One Field as written to YAML: marked not applicable, authored text, or unwritten {}. */
+type FieldEntry = { text?: string; notApplicable?: true };
+
+/** One Topic as written to YAML; an absent Side stays omitted, never invented. */
+type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
+
+/** One Section as written to YAML; an absent Group stays omitted, never invented. */
+type SectionEntry = { number: number; name: string; group?: Group; topics: TopicEntry[] };
 
 /**
  * Extraction's happy path: parse the Brief PDF, author the six Fields for every
@@ -80,7 +92,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 
 	// Completed work, keyed by Section number then Topic name, so a crash can
 	// write exactly the Topics finished so far and name the rest as missing.
-	const completed = new Map<number, Map<string, Record<string, unknown>>>();
+	const completed = new Map<number, Map<string, TopicEntry>>();
 	for (const section of sections) completed.set(section.number, new Map());
 	let done = 0;
 	let crash: unknown = null;
@@ -100,17 +112,14 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 				done += 1;
 				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
 				const fields = await authorFields(input.config, section, topic);
-				completed.get(section.number)?.set(topic.name, {
-					name: topic.name,
-					fields: Object.fromEntries(FIELD_KEYS.map((key) => [key, fieldEntry(fields[key])]))
-				});
+				completed.get(section.number)?.set(topic.name, { name: topic.name, fields: fieldEntries(fields) });
 			}
 		}
 	} catch (error) {
 		crash = error;
 	}
 
-	const out = buildOutput(sections, existing, storedSections, completed, input.onWarning);
+	const out = buildOutput(sections, storedSections, completed, input.onWarning);
 	const yamlText = stringify({ sections: out });
 	// The import's schema is the contract: validate before anything is written.
 	const validated = parseContent(yamlText);
@@ -120,8 +129,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		// Crash-safe: preserve every completed Topic (and any existing content),
 		// but never create a file when a first run finished nothing.
 		if (completedCount > 0 || existing) {
-			mkdirSync(dirname(input.outPath), { recursive: true });
-			writeFileSync(input.outPath, yamlText, 'utf8');
+			writeOutput(input.outPath, yamlText);
 		}
 		const missing = missingTopics(sections, completed);
 		input.onWarning?.(
@@ -130,9 +138,14 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		throw crash;
 	}
 
-	mkdirSync(dirname(input.outPath), { recursive: true });
-	writeFileSync(input.outPath, yamlText, 'utf8');
+	writeOutput(input.outPath, yamlText);
 	return reportOf(validated);
+}
+
+/** Writes the YAML, creating the output's parent directories when missing. */
+function writeOutput(outPath: string, yamlText: string): void {
+	mkdirSync(dirname(outPath), { recursive: true });
+	writeFileSync(outPath, yamlText, 'utf8');
 }
 
 /**
@@ -159,7 +172,7 @@ async function authorFields(
 		}
 	];
 	let lastError = new ExtractionError('The model returned no usable Fields.');
-	for (let attempt = 0; attempt < 2; attempt += 1) {
+	for (let attempt = 0; attempt < MAX_CONTENT_ATTEMPTS; attempt += 1) {
 		const content = await requestCompletion(config, messages);
 		try {
 			const fields = parseFieldJson(content);
@@ -181,17 +194,16 @@ async function authorFields(
  */
 function buildOutput(
 	sections: ExtractedSection[],
-	existing: ContentFile | null,
 	storedSections: Map<number, ContentSection>,
-	completed: Map<number, Map<string, Record<string, unknown>>>,
+	completed: Map<number, Map<string, TopicEntry>>,
 	onWarning?: (message: string) => void
-): Array<Record<string, unknown>> {
-	const out: Array<Record<string, unknown>> = [];
+): SectionEntry[] {
+	const out: SectionEntry[] = [];
 	for (const section of sections) {
 		const stored = storedSections.get(section.number);
-		const completedTopics = completed.get(section.number) ?? new Map();
+		const completedTopics = completed.get(section.number) ?? new Map<string, TopicEntry>();
 		const detectedNames = new Set(section.topics.map((topic) => topic.name));
-		const topics: Array<Record<string, unknown>> = [];
+		const topics: TopicEntry[] = [];
 		for (const topic of section.topics) {
 			const entry = completedTopics.get(topic.name);
 			if (entry) {
@@ -215,23 +227,23 @@ function buildOutput(
 
 	// Sections absent from this Brief survive verbatim, Groups included.
 	const detectedNumbers = new Set(sections.map((section) => section.number));
-	for (const stored of existing?.sections ?? []) {
+	for (const stored of storedSections.values()) {
 		if (!detectedNumbers.has(stored.number)) {
 			out.push(sectionEntry(stored.number, stored.name, stored.group, stored.topics.map(storedTopicEntry)));
 		}
 	}
-	out.sort((left, right) => (left.number as number) - (right.number as number));
+	out.sort((left, right) => left.number - right.number);
 	return out;
 }
 
 /** Detected Topics not completed before a crash, named for the stderr summary. */
 function missingTopics(
 	sections: ExtractedSection[],
-	completed: Map<number, Map<string, Record<string, unknown>>>
+	completed: Map<number, Map<string, TopicEntry>>
 ): string[] {
 	const missing: string[] = [];
 	for (const section of sections) {
-		const done = completed.get(section.number) ?? new Map();
+		const done = completed.get(section.number) ?? new Map<string, TopicEntry>();
 		for (const topic of section.topics) {
 			if (!done.has(topic.name)) missing.push(`Section ${section.number} – ${topic.name}`);
 		}
@@ -285,11 +297,11 @@ function countExistingMatches(
 }
 
 /** A stored Topic as YAML, verbatim: its Side and every Field state survive. */
-function storedTopicEntry(topic: ContentTopic): Record<string, unknown> {
+function storedTopicEntry(topic: ContentTopic): TopicEntry {
 	return {
 		name: topic.name,
 		...(topic.side ? { side: topic.side } : {}),
-		fields: Object.fromEntries(FIELD_KEYS.map((key) => [key, fieldEntry(topic.fields[key])]))
+		fields: fieldEntries(topic.fields)
 	};
 }
 
@@ -297,14 +309,23 @@ function storedTopicEntry(topic: ContentTopic): Record<string, unknown> {
 function sectionEntry(
 	number: number,
 	name: string,
-	group: ContentSection['group'],
-	topics: Array<Record<string, unknown>>
-): Record<string, unknown> {
+	group: Group | null,
+	topics: TopicEntry[]
+): SectionEntry {
 	return { number, name, ...(group ? { group } : {}), topics };
 }
 
+/** All six Fields as YAML entries, in the canonical key order. */
+function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, FieldEntry> {
+	const entries = {} as Record<FieldKey, FieldEntry>;
+	for (const key of FIELD_KEYS) {
+		entries[key] = fieldEntry(fields[key]);
+	}
+	return entries;
+}
+
 /** One Field as YAML: marked not applicable, authored text, or unwritten {}. */
-function fieldEntry(field: ContentField): Record<string, unknown> {
+function fieldEntry(field: ContentField): FieldEntry {
 	if (field.notApplicable) return { notApplicable: true };
 	if (field.text.trim() !== '') return { text: field.text };
 	return {};

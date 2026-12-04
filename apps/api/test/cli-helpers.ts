@@ -77,13 +77,14 @@ export function runCliAsync(
 	const env = { ...process.env };
 	delete env[INSTANCE_ENV];
 	delete env.DATABASE_FILE;
+	const childEnv = { ...env, ...options.env };
 	return new Promise((resolve, reject) => {
 		const command = [process.execPath, '--import', TSX_LOADER, cliPath, ...args];
 		const child = options.tty
-			? spawnTty(command, cwd, { ...env, ...options.env })
+			? spawnTty(command, cwd, childEnv)
 			: spawn(command[0], command.slice(1), {
 					cwd,
-					env: { ...env, ...options.env },
+					env: childEnv,
 					stdio: ['pipe', 'pipe', 'pipe']
 				});
 		let stdout = '';
