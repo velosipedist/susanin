@@ -33,7 +33,7 @@ One of the six prompts a topic is answered by: What, When, Where, Why, Who, How.
 _Avoid_: sub-card, point, sub-item, question, detail
 
 **Marked not applicable**:
-A field an admin has declared permanently unaskable for its topic, as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
+A field an admin has declared permanently unaskable for its topic — directly, or through the extraction tooling acting on the admin's behalf — as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
 _Avoid_: empty, missing, N/A (as a value), placeholder
 
 **Field State**:
@@ -51,6 +51,10 @@ _Avoid_: cohort, team, class, batch, track
 **Scope**:
 The sections a learner studies: their group's sections.
 _Avoid_: selection, plan, syllabus (for a task list), deck
+
+**Extraction**:
+The admin job of turning the Brief PDF into the content YAML: detecting Sections and Topics, authoring the six Fields from the Brief text, filling askable gaps from the web, and marking unaskable Fields not applicable. Its output is verified later by Fact check.
+_Avoid_: scraping, conversion, export
 
 **Fact check**:
 The one-time admin job of verifying every imported topic's facts against current sources, tracked per topic in an admin-only worklist that learners never see.

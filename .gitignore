@@ -3,6 +3,8 @@
 
 # Source documents — HKTB copyrighted, not for redistribution
 *.pdf
+# Committed test fixtures only: forged PDFs (and cleared samples) for the suite.
+!apps/api/test/fixtures/**/*.pdf
 
 # Scratch work, local-only files and agent logs
 _local/
