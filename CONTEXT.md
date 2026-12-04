@@ -71,3 +71,7 @@ _Avoid_: editor, owner, superuser
 **Invite Code**:
 A shared secret that admits a Telegram account into the tour, once, on first use. Membership persists afterwards.
 _Avoid_: promo, promo code, password, passcode, token
+
+**Onboarding**:
+The one-time path from first open to studying, walked in the bot: redeem the Invite Code, then choose a Group. An identity that has not completed it owns no Scope and cannot train; the Mini App only points it back to the bot.
+_Avoid_: activation, registration, sign-up, enrollment
