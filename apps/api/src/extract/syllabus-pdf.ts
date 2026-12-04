@@ -1,11 +1,14 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { getDocument, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Side } from '@susanin/shared';
+import { MAX_SECTION_NUMBER } from '../import/content';
 import { filledPathBoxes } from './pdf-geometry';
-
-const require = createRequire(import.meta.url);
-const PDFJS_ROOT = dirname(require.resolve('pdfjs-dist/package.json'));
+import {
+	clusterByBaseline,
+	joinItems,
+	LINE_TOLERANCE,
+	pageItems,
+	withPdfDocument,
+	type Item
+} from './pdf-text';
 
 /**
  * The local Syllabus cache: flat keys `<sectionNumber>.<itemName>`, values a Side
@@ -13,9 +16,6 @@ const PDFJS_ROOT = dirname(require.resolve('pdfjs-dist/package.json'));
  * table; an admin may hand-edit it to correct mismatches, including nulling a Side.
  */
 export type SyllabusCache = Record<string, Side | null>;
-
-/** One positioned text fragment from the page's content stream. */
-type Item = { str: string; x: number; y: number; w: number; h: number };
 
 /** One table column: its x-range, the Side it assigns (commentary columns) or the Section-number flag. */
 type Column = { minX: number; maxX: number; side: Side | null; isNumber: boolean };
@@ -26,10 +26,6 @@ const MAX_RULING_WIDTH = 1.5;
 const MIN_RULING_HEIGHT = 10;
 /** Rulings within this horizontal distance are the same boundary. */
 const RULING_DEDUPE = 2;
-/** Items within this vertical distance share a text line. */
-const LINE_TOLERANCE = 2;
-/** The Tour's Section numbers run 1–25, matching the import schema. */
-const MAX_SECTION_NUMBER = 25;
 
 const NUMBER_HEADER = /^no\.?$/i;
 const LEFT_HEADER = /^passengers?'?\s+left$/i;
@@ -48,14 +44,7 @@ const SECTION_NUMBER = /^\d{1,2}$/;
  * sub-bullets (roman numerals), dash items and continuation lines are excluded.
  */
 export async function parseSyllabusPdf(data: Uint8Array): Promise<SyllabusCache> {
-	const task = getDocument({
-		data,
-		standardFontDataUrl: join(PDFJS_ROOT, 'standard_fonts') + '/',
-		useSystemFonts: true,
-		verbosity: 0
-	});
-	const doc = await task.promise;
-	try {
+	return withPdfDocument(data, async (doc) => {
 		const cache: SyllabusCache = {};
 		let carriedSection: number | null = null;
 		for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
@@ -65,26 +54,7 @@ export async function parseSyllabusPdf(data: Uint8Array): Promise<SyllabusCache>
 			carriedSection = parsePage(items, columns, carriedSection, cache);
 		}
 		return cache;
-	} finally {
-		await task.destroy();
-	}
-}
-
-/** The page's non-empty text fragments with their geometry. */
-async function pageItems(page: PDFPageProxy): Promise<Item[]> {
-	const content = await page.getTextContent();
-	const items: Item[] = [];
-	for (const item of content.items) {
-		if (!('str' in item) || item.str.trim() === '') continue;
-		items.push({
-			str: item.str,
-			x: item.transform[4] as number,
-			y: item.transform[5] as number,
-			w: item.width,
-			h: item.height
-		});
-	}
-	return items;
+	});
 }
 
 /** Sorted, deduplicated x positions of the table's vertical rulings. */
@@ -148,7 +118,11 @@ function parsePage(
 	for (const column of columns) {
 		if (!column.side) continue;
 		const side = column.side;
-		for (const line of clusterByBaseline(items.filter((item) => inColumn(item, column)))) {
+		const columnItems = items.filter((item) => inColumn(item, column));
+		for (const line of clusterByBaseline(columnItems)) {
+			// Within a line, order fragments left to right so the marker is first and
+			// the name joins across gaps correctly.
+			line.sort((left, right) => left.x - right.x);
 			const name = numberedItemName(line);
 			if (name) found.push({ y: line[0].y, name, side });
 		}
@@ -177,37 +151,4 @@ function numberedItemName(line: Item[]): string | null {
 	if (line.length < 2 || !ITEM_MARKER.test(line[0].str.trim())) return null;
 	const name = joinItems(line.slice(1)).replace(/^[-–—]\s*/, '').trim();
 	return name || null;
-}
-
-/** Groups a column's fragments into visual lines by baseline, top to bottom. */
-function clusterByBaseline(items: Item[]): Item[][] {
-	const sorted = [...items].sort((left, right) => right.y - left.y || left.x - right.x);
-	const clusters: Item[][] = [];
-	let current: Item[] = [];
-	let currentY = Number.POSITIVE_INFINITY;
-	for (const item of sorted) {
-		if (current.length > 0 && Math.abs(item.y - currentY) > LINE_TOLERANCE) {
-			clusters.push(current);
-			current = [];
-		}
-		if (current.length === 0) currentY = item.y;
-		current.push(item);
-	}
-	if (current.length) clusters.push(current);
-	// Within a line, order fragments left to right so the marker is first and the
-	// name joins across gaps correctly.
-	return clusters.map((cluster) => cluster.sort((left, right) => left.x - right.x));
-}
-
-/** Joins a line's fragments, inserting a space across visible gaps, then normalises whitespace. */
-function joinItems(cluster: Item[]): string {
-	let text = '';
-	let previousEnd: number | null = null;
-	for (const item of cluster) {
-		const gap = previousEnd === null ? 0 : item.x - previousEnd;
-		if (gap > 1 && !text.endsWith(' ') && !item.str.startsWith(' ')) text += ' ';
-		text += item.str;
-		previousEnd = item.x + item.w;
-	}
-	return text.replace(/\s+/g, ' ').trim();
 }

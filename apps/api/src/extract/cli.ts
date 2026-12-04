@@ -47,7 +47,7 @@ function parseArgs(argv: string[]): Options | null {
 		for (let index = 0; index < argv.length; index += 1) {
 			const argument = argv[index];
 			if (argument === '--syllabus') {
-				syllabusPath = resolve(nextValue(argv, ++index, '--syllabus'));
+				syllabusPath = nextValue(argv, ++index, '--syllabus');
 				continue;
 			}
 			if (argument === '--out') {
@@ -63,7 +63,12 @@ function parseArgs(argv: string[]): Options | null {
 			briefPath = argument;
 		}
 		if (!briefPath) throw new Error('A Brief PDF path is required.');
-		return { briefPath: resolve(briefPath), outPath: resolve(outPath), syllabusPath, overwriteExistingTopics };
+		return {
+			briefPath: resolve(briefPath),
+			outPath: resolve(outPath),
+			syllabusPath: syllabusPath ? resolve(syllabusPath) : undefined,
+			overwriteExistingTopics
+		};
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		console.error('');

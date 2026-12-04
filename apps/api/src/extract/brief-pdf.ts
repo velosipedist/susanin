@@ -1,10 +1,14 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { getDocument, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { MAX_SECTION_NUMBER } from '../import/content';
 import { filledPathBoxes, type Rect } from './pdf-geometry';
-
-const require = createRequire(import.meta.url);
-const PDFJS_ROOT = dirname(require.resolve('pdfjs-dist/package.json'));
+import {
+	clusterByBaseline,
+	joinItems,
+	LINE_TOLERANCE,
+	pageItems,
+	withPdfDocument,
+	type Item
+} from './pdf-text';
 
 /** One detected Topic: its heading name and the Brief prose beneath it. */
 export type ExtractedTopic = { name: string; text: string };
@@ -23,9 +27,6 @@ type Line = {
 	underlined: boolean;
 };
 
-/** One positioned text fragment from the page's content stream. */
-type Item = { str: string; x: number; y: number; w: number; h: number };
-
 const SECTION_HEADING = /^section\s+(\d{1,2})\s*[–—−-]\s*(.+)$/i;
 const BACK_MATTER =
 	/^(introduction|background|appendix|appendices|bibliography|glossary|index|references|further reading|sources)\b/i;
@@ -37,8 +38,6 @@ const MIN_TOPIC_NAME_LENGTH = 3;
 const MAX_TOPIC_NAME_LENGTH = 90;
 /** A Section heading may run longer than a Topic name, but stays a standalone line. */
 const MAX_SECTION_HEADING_LENGTH = 120;
-/** The Tour's Section numbers run 1–25, matching the import schema. */
-const MAX_SECTION_NUMBER = 25;
 
 /** Underlines are filled rectangles at most this tall (points). */
 const MAX_UNDERLINE_HEIGHT = 3;
@@ -49,8 +48,6 @@ const MIN_UNDERLINE_COVERAGE = 0.6;
 const UNDERLINE_TOP_RISE = 1;
 /** An underline's top edge may sit this far below the line's baseline (points). */
 const UNDERLINE_TOP_DROP = 5;
-/** Items within this vertical distance share a text line. */
-const LINE_TOLERANCE = 2;
 /** A gap larger than this multiple of the line height starts a new paragraph. */
 const PARAGRAPH_GAP_FACTOR = 1.8;
 /** A superscript fragment is at most this fraction of its line's height. */
@@ -72,40 +69,19 @@ const HEADING_HEIGHT_RATIO = 0.8;
  * heuristics reuse the earlier text importer's rules.
  */
 export async function parseBriefPdf(data: Uint8Array): Promise<ExtractedSection[]> {
-	const task = getDocument({
-		data,
-		standardFontDataUrl: join(PDFJS_ROOT, 'standard_fonts') + '/',
-		useSystemFonts: true,
-		verbosity: 0
-	});
-	const doc = await task.promise;
-	try {
+	return withPdfDocument(data, async (doc) => {
 		const lines: Line[] = [];
 		for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
 			const page = await doc.getPage(pageNumber);
 			lines.push(...(await pageLines(page, pageNumber)));
 		}
 		return detectSections(lines);
-	} finally {
-		await task.destroy();
-	}
+	});
 }
 
 /** Builds the page's text lines and marks the ones a thin filled rectangle underlines. */
 async function pageLines(page: PDFPageProxy, pageNumber: number): Promise<Line[]> {
-	const content = await page.getTextContent();
-	const items: Item[] = [];
-	for (const item of content.items) {
-		if (!('str' in item) || item.str.trim() === '') continue;
-		items.push({
-			str: item.str,
-			x: item.transform[4] as number,
-			y: item.transform[5] as number,
-			w: item.width,
-			h: item.height
-		});
-	}
-
+	const items = await pageItems(page);
 	const rects = filledPathBoxes(await page.getOperatorList()).filter(
 		(rect) => rect.h <= MAX_UNDERLINE_HEIGHT && rect.h >= 0 && rect.w >= MIN_UNDERLINE_WIDTH
 	);
@@ -114,10 +90,13 @@ async function pageLines(page: PDFPageProxy, pageNumber: number): Promise<Line[]
 		cluster.sort((left, right) => left.x - right.x);
 		const text = joinItems(cluster);
 		if (!text) continue;
-		const { baseline, minX, maxX, height } = clusterStats(cluster);
-		const line: Line = { text, baseline, minX, maxX, height, page: pageNumber, underlined: false };
-		line.underlined = rects.some((rect) => underlines(rect, line));
-		lines.push(line);
+		const stats = clusterStats(cluster);
+		lines.push({
+			text,
+			...stats,
+			page: pageNumber,
+			underlined: rects.some((rect) => underlines(rect, stats))
+		});
 	}
 	return lines;
 }
@@ -168,40 +147,8 @@ function mergeSuperscripts(clusters: Item[][]): Item[][] {
 	return clusters.filter((_, index) => !consumed.has(index));
 }
 
-/** Groups text items into visual lines by baseline, top to bottom. */
-function clusterByBaseline(items: Item[]): Item[][] {
-	const sorted = [...items].sort((left, right) => right.y - left.y || left.x - right.x);
-	const clusters: Item[][] = [];
-	let current: Item[] = [];
-	let currentY = Number.POSITIVE_INFINITY;
-	for (const item of sorted) {
-		if (current.length > 0 && Math.abs(item.y - currentY) > LINE_TOLERANCE) {
-			clusters.push(current);
-			current = [];
-		}
-		// The cluster's first item anchors the baseline the rest are compared to.
-		if (current.length === 0) currentY = item.y;
-		current.push(item);
-	}
-	if (current.length) clusters.push(current);
-	return clusters;
-}
-
-/** Joins a line's items, inserting a space across visible gaps, then normalises whitespace. */
-function joinItems(cluster: Item[]): string {
-	let text = '';
-	let previousEnd: number | null = null;
-	for (const item of cluster) {
-		const gap = previousEnd === null ? 0 : item.x - previousEnd;
-		if (gap > 1 && !text.endsWith(' ') && !item.str.startsWith(' ')) text += ' ';
-		text += item.str;
-		previousEnd = item.x + item.w;
-	}
-	return text.replace(/\s+/g, ' ').trim();
-}
-
 /** True when a thin filled rectangle sits just below the line and spans most of it. */
-function underlines(rect: Rect, line: Line): boolean {
+function underlines(rect: Rect, line: Pick<Line, 'baseline' | 'minX' | 'maxX'>): boolean {
 	const top = rect.y + rect.h;
 	const vertical = top <= line.baseline + UNDERLINE_TOP_RISE && top >= line.baseline - UNDERLINE_TOP_DROP;
 	const overlap = Math.min(line.maxX, rect.x + rect.w) - Math.max(line.minX, rect.x);

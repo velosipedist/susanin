@@ -74,7 +74,7 @@ type SectionEntry = { number: number; name: string; group?: Group; topics: Topic
  * Never opens the database.
  */
 export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
-	const sections = await parseBriefPdf(readBrief(input.briefPath));
+	const sections = await parseBriefPdf(readPdf(input.briefPath, 'Brief PDF'));
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
 	}
@@ -84,7 +84,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	const cachePath = syllabusCachePath(input.outPath);
 	let cache: SyllabusCache | null;
 	if (input.syllabusPath) {
-		cache = await parseSyllabusPdf(readSyllabus(input.syllabusPath));
+		cache = await parseSyllabusPdf(readPdf(input.syllabusPath, 'Syllabus PDF'));
 		writeSyllabusCache(cachePath, cache);
 	} else {
 		cache = readSyllabusCache(cachePath);
@@ -133,11 +133,15 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 				done += 1;
 				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
 				const fields = await authorFields(input.config, section, topic);
-				const match = cache ? matchSide(cache, section.number, topic.name) : { side: null, matched: false };
-				if (cache && !match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
+				let side: Side | null = null;
+				if (cache) {
+					const match = matchSide(cache, section.number, topic.name);
+					side = match.side;
+					if (!match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
+				}
 				completedTopics.set(topic.name, {
 					name: topic.name,
-					...(match.side ? { side: match.side } : {}),
+					...(side ? { side } : {}),
 					fields: fieldEntries(fields)
 				});
 			}
@@ -232,11 +236,11 @@ function buildOutput(
 	const out: SectionEntry[] = [];
 	for (const section of sections) {
 		const stored = storedSections.get(section.number);
-		const completedTopics = completed.get(section.number) ?? new Map<string, TopicEntry>();
+		const completedTopics = completed.get(section.number);
 		const detectedNames = new Set(section.topics.map((topic) => topic.name));
 		const topics: TopicEntry[] = [];
 		for (const topic of section.topics) {
-			const entry = completedTopics.get(topic.name);
+			const entry = completedTopics?.get(topic.name);
 			if (entry) {
 				topics.push(entry);
 				continue;
@@ -274,33 +278,21 @@ function missingTopics(
 ): string[] {
 	const missing: string[] = [];
 	for (const section of sections) {
-		const done = completed.get(section.number) ?? new Map<string, TopicEntry>();
+		const done = completed.get(section.number);
 		for (const topic of section.topics) {
-			if (!done.has(topic.name)) missing.push(`Section ${section.number} – ${topic.name}`);
+			if (!done?.has(topic.name)) missing.push(`Section ${section.number} – ${topic.name}`);
 		}
 	}
 	return missing;
 }
 
-/** Reads the Brief PDF, naming a missing file as a typed Extraction error. */
-function readBrief(briefPath: string): Uint8Array {
+/** Reads a source PDF, naming a missing file as a typed Extraction error. */
+function readPdf(path: string, label: string): Uint8Array {
 	try {
-		return new Uint8Array(readFileSync(briefPath));
+		return new Uint8Array(readFileSync(path));
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			throw new ExtractionError(`Brief PDF not found at ${briefPath}.`);
-		}
-		throw error;
-	}
-}
-
-/** Reads the Syllabus PDF, naming a missing file as a typed Extraction error. */
-function readSyllabus(syllabusPath: string): Uint8Array {
-	try {
-		return new Uint8Array(readFileSync(syllabusPath));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			throw new ExtractionError(`Syllabus PDF not found at ${syllabusPath}.`);
+			throw new ExtractionError(`${label} not found at ${path}.`);
 		}
 		throw error;
 	}
@@ -370,8 +362,13 @@ function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, 
 /** One Field as YAML: marked not applicable, authored text, or unwritten {}. */
 function fieldEntry(field: ContentField): FieldEntry {
 	if (field.notApplicable) return { notApplicable: true };
-	if (field.text.trim() !== '') return { text: field.text };
+	if (isAuthored(field)) return { text: field.text };
 	return {};
+}
+
+/** A Field counts as authored when it carries non-whitespace text. */
+function isAuthored(field: ContentField): boolean {
+	return field.text.trim() !== '';
 }
 
 /** Counts the validated file's Sections, Topics and Field states for the report. */
@@ -386,7 +383,7 @@ function reportOf(content: ContentFile): ExtractionReport {
 			for (const key of FIELD_KEYS) {
 				const field = topic.fields[key];
 				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (field.text.trim() !== '') authoredFieldCount += 1;
+				else if (isAuthored(field)) authoredFieldCount += 1;
 				else unwrittenFieldCount += 1;
 			}
 		}

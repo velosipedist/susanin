@@ -38,7 +38,7 @@ export function filledPathBoxes(ops: { fnArray: number[]; argsArray: unknown[] }
 }
 
 /** Concatenates two affine matrices: the argument is applied to the point first. */
-export function multiplyMatrices(left: number[], right: number[]): number[] {
+function multiplyMatrices(left: number[], right: number[]): number[] {
 	const [a1, b1, c1, d1, e1, f1] = left;
 	const [a2, b2, c2, d2, e2, f2] = right;
 	return [
@@ -52,7 +52,7 @@ export function multiplyMatrices(left: number[], right: number[]): number[] {
 }
 
 /** Transforms a local [minX, minY, maxX, maxY] box by the CTM into page coordinates. */
-export function transformBox(
+function transformBox(
 	minMax: ArrayLike<number>,
 	ctm: number[]
 ): { minX: number; minY: number; maxX: number; maxY: number } {
