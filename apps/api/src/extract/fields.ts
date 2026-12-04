@@ -26,7 +26,7 @@ export function assertFieldLengths(fields: Record<FieldKey, ContentField>): void
 }
 
 /**
- * Parses the model's json_object reply into the six Fields. A missing or empty
+ * Parses the model's JSON reply into the six Fields. A missing or empty
  * entry stays Unwritten; an explicit notApplicable flag marks the Field; text is
  * authored with search citations stripped. Mirrors the import's field semantics:
  * notApplicable is never inferred from empty text.

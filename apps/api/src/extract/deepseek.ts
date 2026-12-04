@@ -79,9 +79,11 @@ export function topicUserPrompt(input: {
  * per-Topic transport failure budget: any HTTP error code, connection failure or
  * timeout is retried with 2s/4s/8s backoff honoring Retry-After; the fourth error
  * crashes the run. The counter is per call, so it resets for each new Topic. Uses
- * deepseek-flash at the default reasoning effort with thinking enabled, the
- * provider's server-side web-search tool and json_object response format.
- * Returns the raw message content; the caller parses and maps the Fields.
+ * deepseek-flash at the default reasoning effort with thinking enabled and the
+ * provider's server-side web-search tool. The response format stays text — the
+ * API forbids json_object beside its tools — so the system prompt enforces the
+ * JSON-only reply. Returns the raw message content; the caller parses and maps
+ * the Fields.
  */
 export async function requestCompletion(
 	config: DeepSeekConfig,
@@ -116,7 +118,9 @@ async function attemptCompletion(config: DeepSeekConfig, messages: ChatMessage[]
 				messages,
 				thinking: { type: 'enabled' },
 				tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
-				response_format: { type: 'json_object' },
+				// The API rejects json_object beside its server-side tools; only
+				// text is allowed. The system prompt enforces the JSON-only reply.
+				response_format: { type: 'text' },
 				stream: false
 			}),
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)

@@ -107,7 +107,7 @@ describe('Extraction at the CLI process boundary', () => {
 		const body = first.body as Record<string, unknown>;
 		expect(body.model).toBe('deepseek-flash');
 		expect(body.thinking).toEqual({ type: 'enabled' });
-		expect(body.response_format).toEqual({ type: 'json_object' });
+		expect(body.response_format).toEqual({ type: 'text' });
 		expect(body.tools).toEqual([{ type: 'deepseek_web_search', name: 'deepseek_web_search' }]);
 		expect(body).not.toHaveProperty('reasoning_effort');
 
