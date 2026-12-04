@@ -31,6 +31,16 @@ import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
 // Maximum number of implement→review cycles to run before stopping.
 // Each cycle works on one issue. Raise this to process more issues per run.
 const MAX_ITERATIONS = 8;
+const MODELS = {
+  coding: {
+    name: "alibaba-token-plan/qwen4-max",
+    effort: "xhigh",
+  },
+  review: {
+    name: "alibaba-token-plan/qwen4-max",
+    effort: "xhigh",
+  },
+} as const;
 
 // Hooks run inside the sandbox before the agent starts each iteration.
 // npm install ensures the sandbox always has fresh dependencies.
@@ -81,8 +91,9 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
       maxIterations: 1,
       // Sandcastle 0.14.0 calls the pre-v2 OpenCode export command; see
       // mattpocock/sandcastle#1509. Re-enable once the upstream fix lands.
-      agent: sandcastle.opencode("deepseek/deepseek-flash", {
+      agent: sandcastle.opencode(MODELS.coding.name, {
         captureSessions: false,
+        variant: MODELS.coding.effort,
       }),
       promptFile: "./.sandcastle/implement-prompt.md",
     });
@@ -109,8 +120,9 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
       maxIterations: 1,
       // Sandcastle 0.14.0 calls the pre-v2 OpenCode export command; see
       // mattpocock/sandcastle#1509. Re-enable once the upstream fix lands.
-      agent: sandcastle.opencode("deepseek/deepseek-flash", {
+      agent: sandcastle.opencode(MODELS.review.name, {
         captureSessions: false,
+        variant: MODELS.review.effort,
       }),
       promptFile: "./.sandcastle/review-prompt.md",
       promptArgs: {
