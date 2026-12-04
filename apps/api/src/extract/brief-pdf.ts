@@ -47,6 +47,10 @@ const MAX_UNDERLINE_HEIGHT = 3;
 const MIN_UNDERLINE_WIDTH = 8;
 /** An underline must span at least this fraction of both the line and the rectangle. */
 const MIN_UNDERLINE_COVERAGE = 0.6;
+/** An underline's top edge may sit this far above the line's baseline (points). */
+const UNDERLINE_TOP_RISE = 1;
+/** An underline's top edge may sit this far below the line's baseline (points). */
+const UNDERLINE_TOP_DROP = 5;
 /** Items within this vertical distance share a text line. */
 const LINE_TOLERANCE = 2;
 /** A gap larger than this multiple of the line height starts a new paragraph. */
@@ -199,7 +203,7 @@ function joinItems(cluster: Item[]): string {
 /** True when a thin filled rectangle sits just below the line and spans most of it. */
 function underlines(rect: Rect, line: Line): boolean {
 	const top = rect.y + rect.h;
-	const vertical = top <= line.baseline + 1 && top >= line.baseline - 5;
+	const vertical = top <= line.baseline + UNDERLINE_TOP_RISE && top >= line.baseline - UNDERLINE_TOP_DROP;
 	const overlap = Math.min(line.maxX, rect.x + rect.w) - Math.max(line.minX, rect.x);
 	const horizontal =
 		overlap >= MIN_UNDERLINE_COVERAGE * (line.maxX - line.minX) &&

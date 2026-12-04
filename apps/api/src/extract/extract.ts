@@ -93,9 +93,9 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	// Completed work, keyed by Section number then Topic name, so a crash can
 	// write exactly the Topics finished so far and name the rest as missing.
 	const completed = new Map<number, Map<string, TopicEntry>>();
-	for (const section of sections) completed.set(section.number, new Map());
 	let done = 0;
-	let crash: unknown = null;
+	// Wrapped so even a falsy thrown value is recognised as a crash.
+	let crash: { error: unknown } | null = null;
 
 	try {
 		for (const section of sections) {
@@ -103,20 +103,22 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 				input.onWarning?.(`Section ${section.number} – ${section.name} has no detected Topics.`);
 			}
 			const stored = storedSections.get(section.number);
+			const completedTopics = new Map<string, TopicEntry>();
+			completed.set(section.number, completedTopics);
 			for (const topic of section.topics) {
 				const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
 				if (previous && skipExisting) {
-					completed.get(section.number)?.set(topic.name, storedTopicEntry(previous));
+					completedTopics.set(topic.name, storedTopicEntry(previous));
 					continue;
 				}
 				done += 1;
 				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
 				const fields = await authorFields(input.config, section, topic);
-				completed.get(section.number)?.set(topic.name, { name: topic.name, fields: fieldEntries(fields) });
+				completedTopics.set(topic.name, { name: topic.name, fields: fieldEntries(fields) });
 			}
 		}
 	} catch (error) {
-		crash = error;
+		crash = { error };
 	}
 
 	const out = buildOutput(sections, storedSections, completed, input.onWarning);
@@ -135,7 +137,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		input.onWarning?.(
 			`Crashed after ${completedCount} completed topics; ${missing.length} missing: ${missing.join('; ')}.`
 		);
-		throw crash;
+		throw crash.error;
 	}
 
 	writeOutput(input.outPath, yamlText);
@@ -171,8 +173,7 @@ async function authorFields(
 			})
 		}
 	];
-	let lastError = new ExtractionError('The model returned no usable Fields.');
-	for (let attempt = 0; attempt < MAX_CONTENT_ATTEMPTS; attempt += 1) {
+	for (let attempt = 0; ; attempt += 1) {
 		const content = await requestCompletion(config, messages);
 		try {
 			const fields = parseFieldJson(content);
@@ -180,10 +181,9 @@ async function authorFields(
 			return fields;
 		} catch (error) {
 			if (!(error instanceof ExtractionError)) throw error;
-			lastError = error;
+			if (attempt === MAX_CONTENT_ATTEMPTS - 1) throw error;
 		}
 	}
-	throw lastError;
 }
 
 /**
@@ -331,6 +331,7 @@ function fieldEntry(field: ContentField): FieldEntry {
 	return {};
 }
 
+/** Counts the validated file's Sections, Topics and Field states for the report. */
 function reportOf(content: ContentFile): ExtractionReport {
 	let topicCount = 0;
 	let authoredFieldCount = 0;

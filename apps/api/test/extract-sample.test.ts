@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
-import { deepSeekEnv, sixFieldReply, startFakeDeepSeek, type FakeDeepSeek } from './fake-deepseek';
+import { deepSeekEnv, sixFieldReply, startFakeDeepSeek, userPrompts, type FakeDeepSeek } from './fake-deepseek';
 
 const CLI = fileURLToPath(new URL('../src/extract/cli.ts', import.meta.url));
 const SAMPLE = fileURLToPath(new URL('./fixtures/pdf/section-sample.pdf', import.meta.url));
@@ -14,14 +14,6 @@ afterEach(async () => {
 	await fake?.close();
 	fake = null;
 });
-
-/** The user prompt of each recorded request, in call order. */
-function userPrompts(): string[] {
-	return (fake?.requests ?? []).map((request) => {
-		const messages = (request.body as { messages?: Array<{ role: string; content: string }> }).messages ?? [];
-		return messages.find((message) => message.role === 'user')?.content ?? '';
-	});
-}
 
 describe('Extraction of the cleared Section sample', () => {
 	it('extracts Section 14 end-to-end into schema-valid YAML with a report and progress', async () => {
@@ -77,7 +69,7 @@ describe('Extraction of the cleared Section sample', () => {
 		});
 		expect(status).toBe(0);
 
-		const prompts = userPrompts();
+		const prompts = userPrompts(fake);
 		expect(prompts).toHaveLength(3);
 		expect(prompts[0]).toContain('Topic: Estralita');
 		expect(prompts[1]).toContain('Topic: Vehicle license plate in Hong Kong');

@@ -132,16 +132,19 @@ const TTY_ANSWER_DELAY_MS = 150;
  * on macOS; util-linux needs -c with a quoted command and -e for the exit status.
  */
 function spawnTty(command: string[], cwd: string, env: NodeJS.ProcessEnv) {
-	const stdio: ['pipe', 'pipe', 'pipe'] = ['pipe', 'pipe', 'pipe'];
 	if (process.platform === 'darwin') {
 		return spawn('/bin/sh', ['-c', 'cat | script -q /dev/null "$@"', 'sh', ...command], {
 			cwd,
 			env,
-			stdio
+			stdio: ['pipe', 'pipe', 'pipe']
 		});
 	}
 	const quoted = command.map((part) => `'${part.replace(/'/g, `'\\''`)}'`).join(' ');
-	return spawn('/bin/sh', ['-c', `cat | script -q -e -c ${quoted} /dev/null`], { cwd, env, stdio });
+	return spawn('/bin/sh', ['-c', `cat | script -q -e -c ${quoted} /dev/null`], {
+		cwd,
+		env,
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
 }
 
 export function devFile(cwd: string): string {

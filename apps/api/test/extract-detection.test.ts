@@ -8,6 +8,7 @@ import {
 	deepSeekEnv,
 	sixFieldReply,
 	startFakeDeepSeek,
+	userPrompts,
 	type FakeDeepSeek,
 	type FakeReply
 } from './fake-deepseek';
@@ -30,14 +31,6 @@ async function runFixture(name: string, replies: FakeReply[]) {
 		env: deepSeekEnv(fake.apiBase)
 	});
 	return { ...result, out };
-}
-
-/** The user prompt of each recorded request, in call order. */
-function userPrompts(): string[] {
-	return (fake?.requests ?? []).map((request) => {
-		const messages = (request.body as { messages?: Array<{ role: string; content: string }> }).messages ?? [];
-		return messages.find((message) => message.role === 'user')?.content ?? '';
-	});
 }
 
 describe('Extraction detection edge cases on forged fixtures', () => {
@@ -91,7 +84,7 @@ describe('Extraction detection edge cases on forged fixtures', () => {
 		const content = parseContent(readFileSync(out, 'utf8'));
 		expect(content.sections[0].topics.map((topic) => topic.name)).toEqual(['Fictional Lighthouse']);
 
-		const prompts = userPrompts();
+		const prompts = userPrompts(fake);
 		expect(prompts).toHaveLength(1);
 		expect(prompts[0]).toContain('A pretend lighthouse on the example headland.');
 		expect(prompts[0]).not.toContain('Invented front matter');
@@ -136,7 +129,7 @@ describe('Extraction detection edge cases on forged fixtures', () => {
 		expect(content.sections[0].topics.map((topic) => topic.name)).toEqual([
 			'A Long Underlined Topic Heading That Continues On The Next Line'
 		]);
-		const prompts = userPrompts();
+		const prompts = userPrompts(fake);
 		expect(prompts).toHaveLength(1);
 		expect(prompts[0]).toContain('One Topic with a joined name, not two.');
 	});

@@ -87,21 +87,18 @@ export async function requestCompletion(
 	config: DeepSeekConfig,
 	messages: ChatMessage[]
 ): Promise<string> {
-	let lastError: DeepSeekError = new DeepSeekError('DeepSeek request failed.');
-	for (let attempt = 0; attempt < MAX_TRANSPORT_ATTEMPTS; attempt += 1) {
+	for (let attempt = 0; ; attempt += 1) {
 		try {
 			return await attemptCompletion(config, messages);
 		} catch (error) {
-			lastError =
+			const failure =
 				error instanceof DeepSeekError
 					? error
 					: new DeepSeekError(`DeepSeek request failed: ${error instanceof Error ? error.message : String(error)}`);
-			if (attempt === MAX_TRANSPORT_ATTEMPTS - 1) break;
-			const delay = lastError.retryAfterMs ?? BACKOFF_MS[attempt];
-			await sleep(delay);
+			if (attempt === MAX_TRANSPORT_ATTEMPTS - 1) throw failure;
+			await sleep(failure.retryAfterMs ?? BACKOFF_MS[attempt]);
 		}
 	}
-	throw lastError;
 }
 
 /** A single transport attempt: fetch, HTTP status check, and message-content read. */

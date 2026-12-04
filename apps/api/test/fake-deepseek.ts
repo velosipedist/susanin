@@ -43,6 +43,14 @@ export function sixFieldReply(what: string): FakeReply {
 	};
 }
 
+/** The user prompt of each recorded request, in call order. */
+export function userPrompts(fake: FakeDeepSeek | null): string[] {
+	return (fake?.requests ?? []).map((request) => {
+		const messages = (request.body as { messages?: Array<{ role: string; content: string }> }).messages ?? [];
+		return messages.find((message) => message.role === 'user')?.content ?? '';
+	});
+}
+
 /**
  * A local HTTP server standing in for DeepSeek, injected through
  * DEEPSEEK_API_BASE. Replies are scripted in order; the last repeats once
