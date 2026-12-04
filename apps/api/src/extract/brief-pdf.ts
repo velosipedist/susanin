@@ -51,13 +51,23 @@ const MIN_UNDERLINE_COVERAGE = 0.6;
 const LINE_TOLERANCE = 2;
 /** A gap larger than this multiple of the line height starts a new paragraph. */
 const PARAGRAPH_GAP_FACTOR = 1.8;
+/** A superscript fragment is at most this fraction of its line's height. */
+const SUPERSCRIPT_HEIGHT_RATIO = 0.8;
+/** A superscript's baseline rises at most this fraction of its line's height. */
+const SUPERSCRIPT_RISE_RATIO = 0.75;
+/** A superscript spans at most this fraction of its line's width. */
+const SUPERSCRIPT_WIDTH_RATIO = 0.25;
+/** A wrapped Section name's continuation keeps at least this fraction of the heading's height. */
+const HEADING_HEIGHT_RATIO = 0.8;
 
 /**
  * Reads the Brief PDF's text and geometry and detects Sections and Topics.
- * Sections are standalone `Section N – name` lines; Topics are standalone
- * underlined lines of 3–90 characters, their content the paragraphs up to the
- * next heading. Front matter, back matter and table-of-contents leaders are
- * ignored. The heading heuristics reuse the earlier text importer's rules.
+ * Sections are standalone `Section N – name` lines, wrapped names joined;
+ * Topics are standalone underlined lines of 3–90 characters, their content the
+ * paragraphs up to the next heading. Front matter, back matter and
+ * table-of-contents leaders are ignored, and PDF artifacts such as split
+ * superscripts are cleaned so the Brief text reads clean English. The heading
+ * heuristics reuse the earlier text importer's rules.
  */
 export async function parseBriefPdf(data: Uint8Array): Promise<ExtractedSection[]> {
 	const task = getDocument({
@@ -96,19 +106,62 @@ async function pageLines(page: PDFPageProxy, pageNumber: number): Promise<Line[]
 
 	const rects = filledRects(await page.getOperatorList());
 	const lines: Line[] = [];
-	for (const cluster of clusterByBaseline(items)) {
+	for (const cluster of mergeSuperscripts(clusterByBaseline(items))) {
 		cluster.sort((left, right) => left.x - right.x);
 		const text = joinItems(cluster);
 		if (!text) continue;
-		const baseline = cluster.reduce((sum, item) => sum + item.y, 0) / cluster.length;
-		const minX = Math.min(...cluster.map((item) => item.x));
-		const maxX = Math.max(...cluster.map((item) => item.x + item.w));
-		const height = Math.max(...cluster.map((item) => item.h));
+		const { baseline, minX, maxX, height } = clusterStats(cluster);
 		const line: Line = { text, baseline, minX, maxX, height, page: pageNumber, underlined: false };
 		line.underlined = rects.some((rect) => underlines(rect, line));
 		lines.push(line);
 	}
 	return lines;
+}
+
+/** A cluster's mean baseline, tallest item and horizontal span. */
+function clusterStats(cluster: Item[]): { baseline: number; height: number; minX: number; maxX: number } {
+	return {
+		baseline: cluster.reduce((sum, item) => sum + item.y, 0) / cluster.length,
+		height: Math.max(...cluster.map((item) => item.h)),
+		minX: Math.min(...cluster.map((item) => item.x)),
+		maxX: Math.max(...cluster.map((item) => item.x + item.w))
+	};
+}
+
+/**
+ * Merges raised superscript fragments — the "nd" of "2nd" that the PDF's
+ * kerning splits onto its own baseline — back into the line they belong to,
+ * by x position, so the Brief text reads clean English. A fragment is a short,
+ * small cluster sitting just above a wider line's baseline, inside its span.
+ */
+function mergeSuperscripts(clusters: Item[][]): Item[][] {
+	const stats = clusters.map(clusterStats);
+	const consumed = new Set<number>();
+	for (let index = 0; index < clusters.length; index += 1) {
+		if (consumed.has(index)) continue;
+		const fragment = stats[index];
+		let target = -1;
+		let bestRise = Number.POSITIVE_INFINITY;
+		for (let candidate = 0; candidate < clusters.length; candidate += 1) {
+			if (candidate === index || consumed.has(candidate)) continue;
+			const line = stats[candidate];
+			const rise = fragment.baseline - line.baseline;
+			if (rise <= LINE_TOLERANCE || rise > SUPERSCRIPT_RISE_RATIO * line.height) continue;
+			if (fragment.height > SUPERSCRIPT_HEIGHT_RATIO * line.height) continue;
+			if (fragment.minX < line.minX - 1 || fragment.maxX > line.maxX + 1) continue;
+			if (fragment.maxX - fragment.minX > SUPERSCRIPT_WIDTH_RATIO * (line.maxX - line.minX)) continue;
+			if (rise < bestRise) {
+				bestRise = rise;
+				target = candidate;
+			}
+		}
+		if (target >= 0) {
+			clusters[target].push(...clusters[index]);
+			consumed.add(index);
+			stats[target] = clusterStats(clusters[target]);
+		}
+	}
+	return clusters.filter((_, index) => !consumed.has(index));
 }
 
 /** Groups text items into visual lines by baseline, top to bottom. */
@@ -224,17 +277,26 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 	let current: ExtractedSection | null = null;
 	let pending: { topic: ExtractedTopic; lines: Line[]; last: Line; open: boolean } | null = null;
 
-	for (const line of lines) {
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index];
 		const text = line.text;
 		const heading = readSectionHeading(text);
 		if (heading) {
+			// A long name wraps onto adjacent continuation lines in the heading font.
+			let name = heading.name;
+			let last = line;
+			while (index + 1 < lines.length && continuesSectionName(last, lines[index + 1])) {
+				index += 1;
+				last = lines[index];
+				name = `${name} ${last.text}`.replace(/\s+/g, ' ').trim();
+			}
 			let section = sections.get(heading.number);
 			if (!section) {
-				section = { number: heading.number, name: heading.name, topics: [] };
+				section = { number: heading.number, name, topics: [] };
 				sections.set(heading.number, section);
 			} else {
 				// A repeated heading for the same Section refreshes its name.
-				section.name = heading.name;
+				section.name = name;
 			}
 			current = section;
 			pending = null;
@@ -286,6 +348,25 @@ function isTopicName(text: string): boolean {
 		text.length >= MIN_TOPIC_NAME_LENGTH &&
 		text.length <= MAX_TOPIC_NAME_LENGTH &&
 		!PAGE_ARTIFACT.test(text)
+	);
+}
+
+/**
+ * A wrapped Section name continues on the next line when it stays on the page,
+ * sits within line spacing (no paragraph gap), keeps the heading's font size,
+ * and is not underlined, another heading, back matter, a page artifact or a
+ * prose sentence ending in punctuation — the earlier importer's heading rule.
+ */
+function continuesSectionName(heading: Line, next: Line): boolean {
+	return (
+		next.page === heading.page &&
+		!next.underlined &&
+		next.height >= HEADING_HEIGHT_RATIO * heading.height &&
+		heading.baseline - next.baseline <= PARAGRAPH_GAP_FACTOR * next.height &&
+		readSectionHeading(next.text) === null &&
+		!BACK_MATTER.test(next.text) &&
+		!PAGE_ARTIFACT.test(next.text) &&
+		!/[.,;:]$/.test(next.text)
 	);
 }
 

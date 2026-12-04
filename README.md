@@ -518,9 +518,13 @@ completed Topics is written (merged with existing content), a stderr summary lis
 what is missing, and the exit code is non-zero — so a re-run picks up where the crash
 left off.
 
-This slice authors Fields and leaves new Sides unset. Reading the Syllabus for Sides
-arrives in a later ticket. The copyrighted Brief/Syllabus PDFs stay gitignored; only
-forged test fixtures are committed.
+Detection handles the Brief's layout: table-of-contents leaders never become
+Sections, wrapped Section names join, front and back matter are ignored,
+multi-line underlined headings join into one Topic name, and PDF artifacts such
+as split superscripts are cleaned so the Brief text reads clean English. Sides
+stay unset until the Syllabus ticket lands. The copyrighted Brief/Syllabus PDFs
+stay gitignored; the user-cleared test samples and the forged unhappy-path
+fixtures are committed under `apps/api/test/fixtures/pdf/`.
 
 ## Importing content from YAML
 
@@ -601,11 +605,14 @@ directory: fresh-checkout provisioning, the wipe down to Groups-only, the
 missing-file warning, the runnable Groups-only state walked through the real
 Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
 flows including an aborted first boot that never creates the file.
-The `extract:content` CLI is tested at the same process boundary against a forged
-Brief PDF fixture and a local fake DeepSeek server (injected through
-`DEEPSEEK_API_BASE`, no live API): the stdout report, per-Topic stderr progress,
-the one-call-per-Topic wire contract, citation stripping, unwritten versus
-not-applicable Fields, the `--out` default, and the usage and failure exits.
+The `extract:content` CLI is tested at the same process boundary against the
+user-cleared Section sample and forged Brief PDF fixtures, with a local fake
+DeepSeek server (injected through `DEEPSEEK_API_BASE`, no live API): the stdout
+report, per-Topic stderr progress, the one-call-per-Topic wire contract, citation
+stripping, unwritten versus not-applicable Fields, the `--out` default, the usage
+and failure exits, and every detection edge case — TOC decoys, wrapped Section
+names, front and back matter, multi-line underlined headings, the 3–90 character
+bounds, duplicate Section numbers, zero-topic warnings and cleaned PDF artifacts.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -615,9 +622,8 @@ observable behaviour, not private helpers or SQL shapes.
 - Verified Tour content: the committed example fixture is invented, and real
   facts arrive later via extraction into the YAML file. The importer has not
   been run against real extracted content in this build.
-- Extraction's later slices: Syllabus Sides, re-run skip/merge and the crash-safe
-  failure budget. The first slice authors the six Fields from the Brief and
-  leaves Sides unset and new Sections unassigned.
+- Extraction's Syllabus slice: Sides from the Syllabus PDF through a local cache.
+  Until then, Extraction leaves new Sides unset and new Sections unassigned.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: production deployment is manual per ADR 0004 (build off
   the VPS, rsync, Caddy + systemd). The temporary Piku instance at

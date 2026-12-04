@@ -1,7 +1,8 @@
 /**
  * Dev-only generator for the forged Brief PDF fixtures the Extraction tests
  * run against. Every name and fact here is invented; none of it is verified
- * Tour material. The real, copyrighted Brief/Syllabus PDFs stay gitignored.
+ * Tour material. The real, copyrighted Brief/Syllabus PDFs stay gitignored;
+ * the user-cleared test samples are committed beside these forged fixtures.
  *
  * Run from the repo root:
  *   node --import tsx apps/api/test/fixtures/make-pdf-fixtures.ts
@@ -26,6 +27,8 @@ const BODY_SIZE = 11;
 const HEADING_SIZE = 13;
 const LINE_GAP = 16;
 const PARAGRAPH_GAP = 26;
+/** Continuation lines sit this close below the previous line so the parser joins them. */
+const CONTINUATION_GAP = 2;
 
 /**
  * Draws lines top-to-bottom, wrapping prose to the page width. Underlined
@@ -77,8 +80,8 @@ function heading(text: string): Line {
 	return { text, size: HEADING_SIZE, gapBefore: PARAGRAPH_GAP };
 }
 
-function topic(text: string): Line {
-	return { text, size: BODY_SIZE, underline: true, gapBefore: PARAGRAPH_GAP };
+function topic(text: string, gapBefore = PARAGRAPH_GAP, size = BODY_SIZE): Line {
+	return { text, size, underline: true, gapBefore };
 }
 
 function prose(text: string, gapBefore = LINE_GAP): Line {
@@ -104,9 +107,112 @@ function briefSample(): Line[] {
 	];
 }
 
+/** A Section with prose but no underlined heading: emitted empty with a warning. */
+function briefNoTopics(): Line[] {
+	return [
+		{ text: 'Example Tour Brief', size: 18, gapBefore: 0 },
+		prose('An invented introduction before the first Section.'),
+		heading('Section 3 – Quiet Stretch'),
+		prose('This prose carries no underlined heading anywhere.'),
+		prose('The Section must be emitted empty with a warning.', PARAGRAPH_GAP),
+	];
+}
+
+/** Table-of-contents decoys: dotted leaders plus a trailing page number never become Sections. */
+function briefToc(): Line[] {
+	return [
+		{ text: 'Example Tour Brief', size: 18, gapBefore: 0 },
+		heading('Contents'),
+		prose('Section 1 – Example Waterfront .......... 3'),
+		prose('Section 2 – Sample Old Town … 7'),
+		heading('Section 1 – Example Waterfront'),
+		topic('Sample Ferry Pier'),
+		prose('A fictional pier where the example ferry docks.'),
+	];
+}
+
+/** A Section name wrapped across two heading-size lines joins into one name. */
+function briefWrappedSection(): Line[] {
+	return [
+		heading('Section 23 – A Very Long Section Name That'),
+		{ text: 'Wraps Onto a Second Line', size: HEADING_SIZE, gapBefore: CONTINUATION_GAP },
+		topic('Made-up Landmark'),
+		prose('A fictional landmark under the long section name.'),
+	];
+}
+
+/** Underlined front and back matter headings never become Topics. */
+function briefBackMatter(): Line[] {
+	return [
+		topic('Introduction'),
+		prose('Invented front matter that must never become a Topic.'),
+		heading('Section 4 – Example Headland'),
+		topic('Fictional Lighthouse'),
+		prose('A pretend lighthouse on the example headland.'),
+		topic('Appendix'),
+		prose('Invented back matter that must never become a Topic.'),
+	];
+}
+
+/** Underlined lines outside the 3–90 character bounds are rejected as Topics. */
+function briefTopicBounds(): Line[] {
+	return [
+		heading('Section 6 – Example Bounds'),
+		topic('AB'),
+		topic(
+			'This underlined line is deliberately longer than the ninety character cap so it is rejected',
+			PARAGRAPH_GAP,
+			8
+		),
+		topic('Valid Heading'),
+		prose('Only the valid heading becomes a Topic.'),
+	];
+}
+
+/** A repeated Section number reuses the stored Section instead of duplicating it. */
+function briefDuplicateSection(): Line[] {
+	return [
+		heading('Section 5 – First Name'),
+		topic('Sample Pier'),
+		prose('A fictional pier.'),
+		heading('Section 5 – Refreshed Name'),
+		topic('Sample Tower'),
+		prose('A fictional tower.'),
+	];
+}
+
+/** Two adjacent underlined lines join into one Topic name. */
+function briefMultilineTopic(): Line[] {
+	return [
+		heading('Section 7 – Example Junction'),
+		topic('A Long Underlined Topic Heading That'),
+		topic('Continues On The Next Line', CONTINUATION_GAP),
+		prose('One Topic with a joined name, not two.'),
+	];
+}
+
+/** Prose only, no Section heading anywhere: front matter is never content. */
+function briefNoSections(): Line[] {
+	return [
+		{ text: 'Example Tour Brief', size: 18, gapBefore: 0 },
+		prose('An invented introduction with no Section heading anywhere.'),
+		prose('Front matter alone must leave the output empty with a warning.', PARAGRAPH_GAP),
+	];
+}
+
 async function main(): Promise<void> {
 	mkdirSync(OUT_DIR, { recursive: true });
-	const fixtures: Array<[string, Line[]]> = [['brief-sample.pdf', briefSample()]];
+	const fixtures: Array<[string, Line[]]> = [
+		['brief-sample.pdf', briefSample()],
+		['brief-no-topics.pdf', briefNoTopics()],
+		['brief-toc.pdf', briefToc()],
+		['brief-wrapped-section.pdf', briefWrappedSection()],
+		['brief-back-matter.pdf', briefBackMatter()],
+		['brief-topic-bounds.pdf', briefTopicBounds()],
+		['brief-duplicate-section.pdf', briefDuplicateSection()],
+		['brief-multiline-topic.pdf', briefMultilineTopic()],
+		['brief-no-sections.pdf', briefNoSections()],
+	];
 	for (const [name, lines] of fixtures) {
 		const bytes = await drawPage(lines);
 		writeFileSync(join(OUT_DIR, name), bytes);
