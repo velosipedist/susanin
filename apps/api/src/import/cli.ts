@@ -1,14 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { confirmTypedProd } from '../confirm';
-import { openDatabase, type SusaninDatabase } from '../db';
 import {
-	databaseFileFor,
-	instanceFromArgv,
-	INSTANCE_REQUIRED_MESSAGE,
-	type Instance
-} from '../instance';
-import { ContentFormatError, parseContent, type ContentFile } from './content';
+	FILE_OPTION_USAGE,
+	INSTANCE_USAGE,
+	loadContentFile,
+	parseContentCliArgs,
+	type ContentCliOptions
+} from '../content-cli';
+import { openDatabase, type SusaninDatabase } from '../db';
+import { databaseFileFor } from '../instance';
 import {
 	formatImportReport,
 	GroupsMissingError,
@@ -17,24 +16,12 @@ import {
 	progressCounts
 } from './import-content';
 
-const DEFAULT_CONTENT_FILE = fileURLToPath(
-	new URL('../../../../_local/content.yaml', import.meta.url)
-);
-
-type CliOptions = {
-	instance: Instance;
-	filePath: string;
-	resetProgress: boolean;
-};
-
 const USAGE = `Usage: pnpm import:content --dev|--prod [options]
 
-Instances (exactly one is required):
-  --dev              Local dev database: data/susanin-dev.db under apps/api
-  --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db
+${INSTANCE_USAGE}
 
 Options:
-  --file <path>      YAML content file (default: _local/content.yaml at the repo root)
+${FILE_OPTION_USAGE}
   --reset-progress   Wipe every Field State first; Accounts and Group memberships are kept
   --help             Show this message
 
@@ -44,9 +31,9 @@ type "prod" before wiping verdicts. Real content stays in gitignored _local/.
 The YAML shape is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	let options: CliOptions;
+	let options: ContentCliOptions;
 	try {
-		options = parseArgs(argv);
+		options = parseContentCliArgs(argv, USAGE, ['--reset-progress']);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		console.error('');
@@ -54,34 +41,18 @@ async function main(argv: string[]): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
+	const resetProgress = options.flags.has('--reset-progress');
 
-	let text: string;
-	try {
-		text = readFileSync(options.filePath, 'utf8');
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			console.warn(`Warning: content file not found at ${options.filePath}; nothing was imported.`);
-			return;
-		}
-		throw error;
-	}
-
-	let content: ContentFile;
-	try {
-		content = parseContent(text);
-	} catch (error) {
-		if (error instanceof ContentFormatError) {
-			console.error(`Invalid content file ${options.filePath}:`);
-			console.error(error.message);
-			process.exitCode = 1;
-			return;
-		}
-		throw error;
+	const loaded = loadContentFile(options.filePath);
+	if (loaded.status === 'missing') return;
+	if (loaded.status === 'invalid') {
+		process.exitCode = 1;
+		return;
 	}
 
 	const { db, close } = openDatabase(databaseFileFor(options.instance, process.env));
 	try {
-		if (options.resetProgress && options.instance === 'prod') {
+		if (resetProgress && options.instance === 'prod') {
 			const confirmed = await confirmProdReset(db);
 			if (!confirmed) {
 				console.error('Aborted: nothing was changed.');
@@ -90,7 +61,7 @@ async function main(argv: string[]): Promise<void> {
 			}
 		}
 
-		const report = importContent({ db, content, resetProgress: options.resetProgress });
+		const report = importContent({ db, content: loaded.content, resetProgress });
 		console.log(formatImportReport(report));
 	} catch (error) {
 		if (error instanceof ImportBlockedError || error instanceof GroupsMissingError) {
@@ -116,53 +87,6 @@ async function confirmProdReset(db: SusaninDatabase): Promise<boolean> {
 			`  Field States: ${counts.total} (${counts.learned} learned, ${counts.unlearned} unlearned) across ${counts.accounts} account(s).\n` +
 			'Accounts and Group memberships are kept; content is replaced from the file.'
 	);
-}
-
-function parseArgs(argv: string[]): CliOptions {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
-
-	const instance = instanceFromArgv(argv);
-	if (!instance) {
-		throw new Error(INSTANCE_REQUIRED_MESSAGE);
-	}
-
-	const options: CliOptions = {
-		instance,
-		filePath: DEFAULT_CONTENT_FILE,
-		resetProgress: false
-	};
-
-	for (let index = 0; index < argv.length; index += 1) {
-		const argument = argv[index];
-
-		switch (argument) {
-			case '--dev':
-			case '--prod':
-				// Already consumed by instanceFromArgv above.
-				break;
-			case '--file':
-				options.filePath = nextValue(argv, ++index, '--file');
-				break;
-			case '--reset-progress':
-				options.resetProgress = true;
-				break;
-			default:
-				throw new Error(`Unknown argument: ${argument}`);
-		}
-	}
-
-	return options;
-}
-
-function nextValue(argv: string[], index: number, flag: string): string {
-	const value = argv[index];
-	if (!value || value.startsWith('--')) {
-		throw new Error(`${flag} needs a path.`);
-	}
-	return value;
 }
 
 main(process.argv.slice(2));

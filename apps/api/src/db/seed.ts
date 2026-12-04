@@ -6,9 +6,9 @@ import { accounts, groupSections, sections, topicFields, topics } from './schema
 import { writeTopicFieldStates, type TopicFieldStates } from '../store/field-states';
 
 /**
- * Placeholder content until the YAML content importer fills the
- * database. Names mirror the local demo; every field text is explicitly a
- * placeholder, never source material.
+ * Placeholder content until the YAML content importer fills the database.
+ * Names mirror the local demo; every field text is explicitly a placeholder,
+ * never source material.
  */
 const SECTION_NAMES = [
 	'Victoria Harbour',

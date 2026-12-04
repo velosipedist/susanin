@@ -1,15 +1,11 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { GROUPS, type Group } from '@susanin/shared';
+import { GROUPS } from '@susanin/shared';
 import { createApp } from '../src/app';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { ensureGroups } from '../src/db/groups';
 import {
 	accounts,
 	fieldStates,
@@ -20,86 +16,32 @@ import {
 	topicFields,
 	topics
 } from '../src/db/schema';
-import { parseContent } from '../src/import/content';
-import { importContent } from '../src/import/import-content';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import {
+	addLearnerWithStates,
+	devFile,
+	FIXTURE,
+	prodEnv,
+	prodFile,
+	provisionFixture,
+	runCli,
+	snapshot,
+	tempDir as makeTempDir
+} from './cli-helpers';
 import { getHome, onboardLearner, signIn, testConfig } from './helpers';
 
-const require = createRequire(import.meta.url);
-const TSX_LOADER = pathToFileURL(require.resolve('tsx')).href;
 const CLI = fileURLToPath(new URL('../src/reset/cli.ts', import.meta.url));
-const FIXTURE = fileURLToPath(new URL('./fixtures/content.yaml', import.meta.url));
-const fixtureText = readFileSync(FIXTURE, 'utf8');
 
 function tempDir(): string {
-	return mkdtempSync(join(tmpdir(), 'susanin-reset-'));
+	return makeTempDir('susanin-reset-');
 }
-
-type RunResult = { status: number | null; stdout: string; stderr: string };
 
 /** Runs the reset CLI as a real subprocess in an isolated working directory. */
 function runReset(
 	cwd: string,
 	args: string[],
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
-): RunResult {
-	const env = { ...process.env };
-	delete env.SUSANIN_INSTANCE;
-	delete env.DATABASE_FILE;
-	const result = spawnSync(process.execPath, ['--import', TSX_LOADER, CLI, ...args], {
-		cwd,
-		encoding: 'utf8',
-		input: options.stdin ?? '',
-		timeout: 20_000,
-		env: { ...env, ...options.env }
-	});
-	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
-function devFile(cwd: string): string {
-	return join(cwd, 'data', 'susanin-dev.db');
-}
-
-function prodFile(cwd: string): string {
-	return join(cwd, 'prod.db');
-}
-
-const prodEnv = (cwd: string) => ({ DATABASE_FILE: prodFile(cwd) });
-
-/** Provisions Groups plus the committed fixture through the real import path. */
-function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
-	const { db, close } = openDatabase(file);
-	ensureGroups(db);
-	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
-	close();
-}
-
-/** Adds one onboarded account and grades its first topic's what/when fields. */
-function addLearnerWithStates(
-	db: SusaninDatabase,
-	input: { telegramId: number; group: Group; learned: boolean }
-): void {
-	const account = db
-		.insert(accounts)
-		.values({
-			telegramId: input.telegramId,
-			displayName: `Learner ${input.telegramId}`,
-			groupName: input.group,
-			createdAt: 1
-		})
-		.returning({ id: accounts.id })
-		.get();
-	const topic = db.select().from(topics).where(eq(topics.sectionNumber, 1)).get();
-	if (!account || !topic) throw new Error('Fixture content is missing.');
-	writeTopicFieldStates(db, {
-		accountId: account.id,
-		topicId: topic.id,
-		gradedAt: 2,
-		states: {
-			what: input.learned ? 'learned' : 'unlearned',
-			when: input.learned ? 'learned' : 'unlearned'
-		}
-	});
+) {
+	return runCli(CLI, cwd, args, options);
 }
 
 /**
@@ -119,20 +61,6 @@ function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
 		.run();
 	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
 	close();
-}
-
-/** Every row the reset touches or keeps, for asserting exact database effects. */
-function snapshot(db: SusaninDatabase) {
-	return {
-		groups: db.select().from(groups).orderBy(groups.name).all(),
-		sections: db.select().from(sections).orderBy(sections.number).all(),
-		topics: db.select().from(topics).orderBy(topics.id).all(),
-		fields: db.select().from(topicFields).orderBy(topicFields.topicId, topicFields.key).all(),
-		states: db.select().from(fieldStates).all(),
-		assignments: db.select().from(groupSections).all(),
-		accounts: db.select().from(accounts).all(),
-		attempts: db.select().from(inviteAttempts).all()
-	};
 }
 
 function snapshotOf(file: string) {

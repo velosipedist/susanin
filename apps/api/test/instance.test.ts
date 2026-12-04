@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
 import { openDatabase } from '../src/db';
 import { accounts } from '../src/db/schema';
 import { databaseFileFor, instanceFromArgv, resolveInstance } from '../src/instance';
+import { tempDir as makeTempDir } from './cli-helpers';
 
 function tempDir(): string {
-	return mkdtempSync(join(tmpdir(), 'susanin-instance-'));
+	return makeTempDir('susanin-instance-');
 }
 
 const requiredEnv = {
