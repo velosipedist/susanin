@@ -487,6 +487,8 @@ validates the result against the import schema before writing.
 pnpm extract:content path/to/brief.pdf
 # or with an explicit output file:
 pnpm extract:content path/to/brief.pdf --out _local/content.yaml
+# reprocess Topics already in the output file:
+pnpm extract:content path/to/brief.pdf --overwrite-existing-topics
 ```
 
 Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`); `DEEPSEEK_API_BASE`
@@ -495,10 +497,20 @@ defaults to the provider's public endpoint. `--out` defaults to
 needs no instance flag. Per-Topic progress goes to stderr and the final report to
 stdout.
 
-This first slice authors Fields and leaves Sides unset and new Sections
-unassigned. Reading the Syllabus for Sides, skipping and merging re-runs, and the
-crash-safe failure budget arrive in later tickets. The copyrighted Brief/Syllabus
-PDFs stay gitignored; only forged test fixtures are committed.
+Re-runs are safe: a Topic already present under the same Section number and name
+is skipped verbatim — keeping its authored Fields, Unwritten Fields and stored
+Side — and makes no model call. The output is always merged, never replaced:
+existing Group assignments, Sections absent from this Brief, and existing Topics
+the parser failed to detect (appended after the detected ones, with a warning) all
+survive. New Sections are left unassigned. When the output file exists and stdin
+is a real TTY, the run asks before any API spend — "N existing topics will be
+skipped, M will be processed. Overwrite existing topics? [y/N]" — and yes is
+equivalent to `--overwrite-existing-topics`. Piped (non-TTY) runs never prompt and
+default to skipping, so automation never overwrites silently.
+
+This slice authors Fields and leaves new Sides unset. Reading the Syllabus for
+Sides and the crash-safe failure budget arrive in later tickets. The copyrighted
+Brief/Syllabus PDFs stay gitignored; only forged test fixtures are committed.
 
 ## Importing content from YAML
 
