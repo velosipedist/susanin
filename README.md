@@ -96,9 +96,11 @@ packages/shared Domain types shared by every package
 ```
 
 In production Caddy serves `/learn`, `/admin` and `/api` from one origin
-(ADR 0004). In development the learn dev server (port `LEARN_PORT`, default
-5173) and the admin dev server (port 5174) each proxy `/api` to
-`http://localhost:3000`.
+(ADR 0004). Until that lands, a temporary Piku instance serves the same
+origin at `isusanin.konev.hk` (ADR 0008; see
+[Temporary deploy](#temporary-deploy-isusaninkonevhk-piku)). In development
+the learn dev server (port `LEARN_PORT`, default 5173) and the admin dev
+server (port 5174) each proxy `/api` to `http://localhost:3000`.
 
 ## Prerequisites
 
@@ -422,6 +424,54 @@ Deploys never touch the database; later content refreshes use
 `pnpm import:content --prod` with the same `DATABASE_FILE` (and
 `--reset-progress` once learners have graded anything).
 
+## Temporary deploy: isusanin.konev.hk (Piku)
+
+A temporary public instance runs on the VPS as the Piku app `isusanin`
+([ADR 0008](docs/adr/0008-temporary-piku-isusanin.md)) until the production
+deploy of ADR 0004 (`susanin.konev.hk`, Caddy + systemd) lands. It serves the
+same single origin — `/learn/`, `/admin/` and `/api/` on
+`https://isusanin.konev.hk` — with the API and bot as Piku workers and SQLite
+in Piku's `DATA_ROOT` (`/home/piku/.piku/data/isusanin/susanin.db`), outside
+the deployed checkout. Deploys are `git push`; Piku's release phase
+(`scripts/piku-release.sh`) installs dependencies and builds both SPAs on
+the VPS.
+
+One-time prerequisites:
+
+1. In BotFather → your bot → **Login Widget**, add
+   `https://isusanin.konev.hk/api/admin/auth/callback` to the Allowed URLs
+   (keep the localhost one for dev).
+2. Fill the local `.env`: setup reads `TELEGRAM_BOT_TOKEN`, `INVITE_CODE`,
+   `ADMIN_IDS` and the OIDC credentials from it, and generates fresh
+   `SESSION_SECRET`/`BOT_API_SECRET`. Optional overrides live in a gitignored
+   `.env.isusanin` (appended last, wins).
+3. Commit the deploy files (`Procfile`, `ENV`, `piku-includes/`, `scripts/`);
+   the commands refuse to push them uncommitted.
+4. `~/.ssh/config` must define the aliases `prod` (piku user) and `prod-root`
+   (root) for the VPS; the script hard-codes no addresses or keys.
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm deploy:tmp:setup` | One-time: install secrets on the VPS, first push, nginx site + certbot, provision, health checks |
+| `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, sync the nginx site if changed, health checks |
+| `bash scripts/deploy-isusanin.sh provision` | Copy `_local/content.yaml` up and re-run `db:reset --prod` (typed `prod` confirmation) |
+| `bash scripts/deploy-isusanin.sh logs [web\|bot]` | Tail the VPS logs |
+| `bash scripts/deploy-isusanin.sh status` | Piku process counts and the public health check |
+| `bash scripts/deploy-isusanin.sh bot-off` / `bot-on` | Scale the VPS bot to 0 / 1 |
+| `bash scripts/deploy-isusanin.sh teardown` | Destroy the app and its nginx site; certificate and data are kept |
+
+**Same bot token.** The temporary instance polls the same Telegram bot token
+as local development, and Telegram allows one `getUpdates` consumer per
+token. While the VPS bot runs, do not run `pnpm bot` or `pnpm full-stack`
+locally — run `bot-off` first, and `bot-on` when the local run is over. While
+the VPS bot polls, its **Open Susanin** button points every user of that
+token at `https://isusanin.konev.hk/learn/`.
+
+TLS: first issuance is certbot webroot through Piku's ACME location; the
+VPS's existing `piku-sync-certs` renewal hook then keeps the certificate in
+sync automatically. Secrets are never committed: they live in
+`~piku/.piku/envs/isusanin/ENV` (piku-owned, mode 600), installed by setup.
+
 ## Importing content from YAML
 
 The content importer provisions the Tour from a single YAML file: sections with
@@ -513,8 +563,12 @@ observable behaviour, not private helpers or SQL shapes.
 - PDF extraction into the YAML file: a separate, later step; this repository
   only defines the target file shape and the importer.
 - An automated E2E suite: the walkthrough above is manual.
-- Deploy automation: deployment is manual per ADR 0004 (build off the VPS,
-  rsync, Caddy + systemd); no deploy code lives in the repository.
+- Deploy automation: production deployment is manual per ADR 0004 (build off
+  the VPS, rsync, Caddy + systemd). The temporary Piku instance at
+  `isusanin.konev.hk` has scripted deploy commands
+  ([ADR 0008](docs/adr/0008-temporary-piku-isusanin.md),
+  [Temporary deploy](#temporary-deploy-isusaninkonevhk-piku)); it is not the
+  production path.
 
 ## Scripts
 
@@ -529,6 +583,8 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm build:learn` | Build only the learner app |
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
+| `pnpm deploy:tmp:setup` | One-time setup of the temporary Piku instance (ADR 0008) |
+| `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
 | `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |

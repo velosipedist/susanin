@@ -20,6 +20,8 @@
     "build:learn": "pnpm --filter @susanin/learn build",
     "build:admin": "pnpm --filter @susanin/admin build",
     "preview": "pnpm --filter @susanin/learn preview",
+    "deploy:tmp": "bash scripts/deploy-isusanin.sh deploy",
+    "deploy:tmp:setup": "bash scripts/deploy-isusanin.sh setup",
     "bot": "pnpm --filter @susanin/bot start",
     "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json",
     "test": "pnpm -r --if-present test && pnpm test:dev-runner",

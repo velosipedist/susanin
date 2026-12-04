@@ -1,0 +1,13 @@
+NGINX_SERVER_NAME=isusanin.konev.hk
+NGINX_INCLUDE_FILE=piku-includes/isusanin.conf
+NODE_PACKAGE_MANAGER=pnpm --frozen-lockfile
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+SUSANIN_INSTANCE=prod
+PORT=3001
+API_PORT=3001
+API_URL=http://127.0.0.1:3001
+DATABASE_FILE=/home/piku/.piku/data/isusanin/susanin.db
+WEBAPP_URL=https://isusanin.konev.hk/learn/
+ADMIN_APP_URL=https://isusanin.konev.hk/admin/
+ADMIN_OIDC_REDIRECT_URI=https://isusanin.konev.hk/api/admin/auth/callback
+TELEGRAM_API_BASE=https://api.telegram.org
