@@ -1,11 +1,11 @@
 import { GROUPS, type Group } from '@susanin/shared';
 
 /**
- * Bootstraps the group→section map for a fresh Content file: the detected
- * Sections, in number order, become five contiguous chunks across Groups A–E.
- * Chunk sizes differ by at most one and any extras go to the earlier Groups.
- * Computed from every detected Section, so an empty or partially authored
- * Section still receives a stable assignment.
+ * Bootstraps the group→section map for a Content file whose Sections have no
+ * Group yet: the detected Sections, in number order, become five contiguous
+ * chunks across Groups A–E. Chunk sizes differ by at most one and any extras go
+ * to the earlier Groups. Computed from every detected Section, so an empty or
+ * partially authored Section still receives a stable assignment.
  */
 export function bootstrapGroupMap(
 	sections: ReadonlyArray<{ number: number }>

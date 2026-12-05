@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { nextValue, reportUsageError } from '../content-cli';
+import { nextValue, reportInvalidContent, reportUsageError } from '../content-cli';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { formatExtractionReport } from '../extract/extract';
 import { ExtractionError } from '../extract/fields';
@@ -17,10 +17,11 @@ Options:
 Parses the Brief into the Content file, authors every new Topic's six Fields with
 DeepSeek, and takes every Side from the Sides cache (unmatched Topics stay unset
 with a warning). Existing Topics under the same Section number and name keep
-their Fields and group assignment and spend no model calls. The file is written
-through an atomic rename after each completed Topic. No path has a default and
-the command never opens a database, so it needs no --dev/--prod flag. Set
-DEEPSEEK_API_KEY (and optionally DEEPSEEK_API_BASE) in the root .env.`;
+their Fields, and every Section keeps its stored group assignment, so they spend
+no model calls. The file is written through an atomic rename after each completed
+Topic. No path has a default and the command never opens a database, so it needs
+no --dev/--prod flag. Set DEEPSEEK_API_KEY (and optionally DEEPSEEK_API_BASE) in
+the root .env.`;
 
 type Options = {
 	briefPath: string;
@@ -85,9 +86,7 @@ async function main(argv: string[]): Promise<void> {
 		console.log(`Content written to ${options.outPath}.`);
 	} catch (error) {
 		if (error instanceof ContentFormatError) {
-			console.error(`Invalid content file ${options.outPath}:`);
-			console.error(error.message);
-			process.exitCode = 1;
+			reportInvalidContent(options.outPath, error);
 			return;
 		}
 		if (error instanceof DeepSeekError || error instanceof ExtractionError) {

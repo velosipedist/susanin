@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stringify } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
@@ -186,30 +187,18 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(first.status).toBe(0);
 		await fake.close();
 
-		// An admin remap and authored correction the reparse must not undo.
+		// An admin remap and authored correction the reparse must not undo; the
+		// other Field states (unwritten and not applicable) must survive too.
 		const stored = parseContent(readFileSync(out, 'utf8'));
-		stored.sections[0].group = 'A';
-		stored.sections[0].topics[0].fields.what.text = 'Admin-corrected pier fact.';
-		writeFileSync(
-			out,
-			`${JSON.stringify({ sections: stored.sections.map((section) => ({
-				number: section.number,
-				name: section.name,
-				group: section.group,
-				topics: section.topics.map((topic) => ({
-					name: topic.name,
-					side: topic.side,
-					fields: {
-						what: { text: topic.fields.what.text },
-						when: {},
-						where: {},
-						why: { notApplicable: true },
-						who: { notApplicable: true },
-						how: {}
-					}
-				}))
-			})) }, null, 2)}\n`
-		);
+		stored.sections[0].group = 'D';
+		const pier = stored.sections[0].topics[0];
+		pier.fields.what.text = 'Admin-corrected pier fact.';
+		pier.fields.when = { text: '', notApplicable: false };
+		pier.fields.where = { text: '', notApplicable: false };
+		pier.fields.why = { text: '', notApplicable: true };
+		pier.fields.who = { text: '', notApplicable: true };
+		pier.fields.how = { text: '', notApplicable: false };
+		writeFileSync(out, stringify(stored));
 		writeCache(cwd, {
 			'1.Sample Ferry Pier': 'right',
 			'1.Fictional Clock Tower': 'left',
@@ -226,8 +215,11 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(second.status).toBe(0);
 		expect(fake.requests).toHaveLength(0);
 		const content = parseContent(readFileSync(out, 'utf8'));
-		expect(content.sections[0].group).toBe('A');
-		expect(content.sections[0].topics[0].fields.what.text).toBe('Admin-corrected pier fact.');
+		expect(content.sections.map((section) => section.group)).toEqual(['D', 'B']);
+		const rerunPier = content.sections[0].topics[0];
+		expect(rerunPier.fields.what.text).toBe('Admin-corrected pier fact.');
+		expect(rerunPier.fields.when.text).toBe('');
+		expect(rerunPier.fields.why.notApplicable).toBe(true);
 		expect(content.sections.flatMap((section) => section.topics).map((topic) => topic.side)).toEqual([
 			'right',
 			'left',

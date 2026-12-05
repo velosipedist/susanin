@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Group } from '@susanin/shared';
-import { parseContent, type ContentSection } from '../src/import/content';
+import { parseContent } from '../src/import/content';
 import { runCliAsync, tempDir } from './cli-helpers';
 import {
 	deepSeekEnv,
@@ -143,7 +143,7 @@ describe('the group→section map bootstrapped into the Content file', () => {
 		);
 
 		expect(status).toBe(1);
-		const sections: ContentSection[] = parseContent(readFileSync(out, 'utf8')).sections;
+		const sections = parseContent(readFileSync(out, 'utf8')).sections;
 		expect(sections.map((section) => [section.number, section.group])).toEqual([
 			[1, 'A'],
 			[2, 'B']

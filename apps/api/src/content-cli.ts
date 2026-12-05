@@ -86,6 +86,13 @@ export function reportUsageError(error: unknown, usage: string): void {
 	process.exitCode = 1;
 }
 
+/** Reports an invalid Content file, naming its path and the offending lines. */
+export function reportInvalidContent(filePath: string, error: ContentFormatError): void {
+	console.error(`Invalid content file ${filePath}:`);
+	console.error(error.message);
+	process.exitCode = 1;
+}
+
 export type ContentLoadResult =
 	| { status: 'loaded'; content: ContentFile }
 	| { status: 'missing' }
@@ -113,9 +120,7 @@ export function loadContentFile(filePath: string): ContentLoadResult {
 		return { status: 'loaded', content: parseContent(text) };
 	} catch (error) {
 		if (error instanceof ContentFormatError) {
-			console.error(`Invalid content file ${filePath}:`);
-			console.error(error.message);
-			process.exitCode = 1;
+			reportInvalidContent(filePath, error);
 			return { status: 'invalid' };
 		}
 		throw error;

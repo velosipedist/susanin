@@ -247,7 +247,7 @@ export type ContentWriteOptions = {
  * A stored group key always wins, including an explicit null; only a missing key
  * falls back to the bootstrap map.
  */
-export function buildOutput(
+function buildOutput(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
