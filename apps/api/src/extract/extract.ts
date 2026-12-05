@@ -49,7 +49,7 @@ const MAX_CONTENT_ATTEMPTS = 2;
 type FieldEntry = { text?: string; notApplicable?: true };
 
 /** One Topic as written to YAML; an absent Side stays omitted, never invented. */
-type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
+export type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
 
 /** One Section as written to YAML; an absent Group stays omitted, never invented. */
 type SectionEntry = { number: number; name: string; group?: Group; topics: TopicEntry[] };
@@ -192,7 +192,7 @@ function writeOutput(outPath: string, yamlText: string): void {
  * exactly one re-attempt; a second failure crashes immediately. Transport errors
  * are retried inside requestCompletion and propagate here as a crash.
  */
-async function authorFields(
+export async function authorFields(
 	config: DeepSeekConfig,
 	section: ExtractedSection,
 	topic: ExtractedTopic
@@ -228,7 +228,7 @@ async function authorFields(
  * entry if present (never deleting authored content) or is omitted if new.
  * Undetected existing Topics and Sections absent from the Brief are preserved.
  */
-function buildOutput(
+export function buildOutput(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
@@ -273,7 +273,7 @@ function buildOutput(
 }
 
 /** Detected Topics not completed before a crash, named for the stderr summary. */
-function missingTopics(
+export function missingTopics(
 	sections: ExtractedSection[],
 	completed: Map<number, Map<string, TopicEntry>>
 ): string[] {
@@ -292,7 +292,7 @@ function missingTopics(
  * file is a typed ContentFormatError and nothing is written over it. A missing
  * file means a first run.
  */
-function readExisting(outPath: string): ContentFile | null {
+export function readExisting(outPath: string): ContentFile | null {
 	let text: string;
 	try {
 		text = readFileSync(outPath, 'utf8');
@@ -340,7 +340,7 @@ function sectionEntry(
 }
 
 /** All six Fields as YAML entries, in the canonical key order. */
-function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, FieldEntry> {
+export function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, FieldEntry> {
 	const entries = {} as Record<FieldKey, FieldEntry>;
 	for (const key of FIELD_KEYS) {
 		entries[key] = fieldEntry(fields[key]);
@@ -361,7 +361,7 @@ function isAuthored(field: ContentField): boolean {
 }
 
 /** Counts the validated file's Sections, Topics and Field states for the report. */
-function reportOf(content: ContentFile): ExtractionReport {
+export function reportOf(content: ContentFile): ExtractionReport {
 	let topicCount = 0;
 	let authoredFieldCount = 0;
 	let notApplicableFieldCount = 0;
