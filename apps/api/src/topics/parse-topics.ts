@@ -23,21 +23,23 @@ export type ParseTopicsInput = {
 	briefPath: string;
 	sidesPath: string;
 	outPath: string;
-	/** Called only when a new Topic needs authoring, so an all-skipped rerun needs no API key. */
+	/** Called only when a Topic needs authoring, so an all-skipped rerun needs no API key. */
 	config: () => DeepSeekConfig;
+	/** Re-authors the Fields of existing Topics matched by the Brief instead of keeping them. */
+	forceRegenerateFields?: boolean;
 	onProgress?: (message: string) => void;
 	onWarning?: (message: string) => void;
 };
 
 /**
  * Authors the Content file from the Brief and the Sides cache. Existing Topics
- * under the same Section number and name keep their authored Fields, and every
- * Section keeps its stored group assignment; every Topic's Side is re-derived
- * from the cache on every run. New Topics get all six Fields authored by the
- * model. The file is validated and written through a temp file and atomic rename
- * after each completed Topic, so a crash keeps every finished Topic and loses at
- * most the in-flight one. Sections and Topics the Brief does not detect are
- * preserved. Never opens the database.
+ * under the same Section number and name keep their authored Fields unless
+ * forceRegenerateFields is set, and every Section keeps its stored group
+ * assignment; every Topic's Side is re-derived from the cache on every run. New
+ * Topics get all six Fields authored by the model. The file is validated and
+ * written through a temp file and atomic rename after each completed Topic, so a
+ * crash keeps every finished Topic and loses at most the in-flight one. Sections
+ * and Topics the Brief does not detect are preserved. Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
 	const sidesCache = readSyllabusCache(input.sidesPath);
@@ -61,11 +63,15 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 	// The split spans every detected Section before any authoring starts, so a
 	// crash or a Topic failure never leaves a later Section without its Group.
 	const bootstrapGroups = bootstrapGroupMap(sections);
+	const forceRegenerateFields = input.forceRegenerateFields === true;
 
 	const totalToProcess = sections.reduce((count, section) => {
 		const stored = storedSections.get(section.number);
 		return (
-			count + section.topics.filter((topic) => !findStoredTopic(stored, topic.name)).length
+			count +
+			section.topics.filter(
+				(topic) => forceRegenerateFields || !findStoredTopic(stored, topic.name)
+			).length
 		);
 	}, 0);
 
@@ -90,7 +96,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 				if (!match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
 
 				let fields: ContentTopic['fields'];
-				if (previous) {
+				if (previous && !forceRegenerateFields) {
 					fields = previous.fields;
 				} else {
 					done += 1;
