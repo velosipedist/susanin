@@ -1,6 +1,14 @@
-import { GROUPS } from '@susanin/shared';
+import { GROUPS, type Group } from '@susanin/shared';
 import type { SusaninDatabase } from './index';
 import { groups } from './schema';
+
+/** The canonical Groups A–E that the database does not yet store, in order. */
+export function missingGroups(db: SusaninDatabase): Group[] {
+	const stored = new Set(
+		db.select({ name: groups.name }).from(groups).all().map((row) => row.name)
+	);
+	return GROUPS.filter((group) => !stored.has(group));
+}
 
 /**
  * Inserts any of the five Groups A–E that are missing, leaving existing ones

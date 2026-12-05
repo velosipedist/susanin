@@ -1,15 +1,11 @@
-import { and, eq, notInArray } from 'drizzle-orm';
-import { FIELD_KEYS, GROUPS, type Group } from '@susanin/shared';
+import { eq, notInArray } from 'drizzle-orm';
+import type { Group } from '@susanin/shared';
+import { contentReport, formatContentReport, type ContentReport } from '../content-report';
 import type { SusaninDatabase } from '../db';
+import { insertSectionTopics, upsertSection, type ContentWriter } from '../db/content-writer';
 import { countRows } from '../db/counts';
-import {
-	fieldStates,
-	groupSections,
-	groups,
-	sections,
-	topicFields,
-	topics
-} from '../db/schema';
+import { missingGroups } from '../db/groups';
+import { fieldStates, groupSections, sections, topics } from '../db/schema';
 import type { ContentFile, ContentSection } from '../import/content';
 
 export class PersistGroupsMissingError extends Error {
@@ -22,17 +18,9 @@ export class PersistGroupsMissingError extends Error {
 	}
 }
 
-export type PersistReport = {
-	sectionCount: number;
-	topicCount: number;
-	authoredFieldCount: number;
-	notApplicableFieldCount: number;
-	unwrittenFieldCount: number;
+export type PersistReport = ContentReport & {
 	previousFieldStateCount: number;
 };
-
-/** Any insert/delete surface shared by a database and its transaction. */
-type ContentWriter = Pick<SusaninDatabase, 'delete' | 'insert'>;
 
 /**
  * Replaces the database's Tour content with the Content file in one
@@ -66,53 +54,17 @@ export function persistContent(input: {
 		tx.delete(topics).run();
 
 		for (const section of input.content.sections) {
-			tx.insert(sections)
-				.values({ number: section.number, name: section.name })
-				.onConflictDoUpdate({
-					target: sections.number,
-					set: { name: section.name }
-				})
-				.run();
-
+			upsertSection(tx, section);
 			applyGroup(tx, section);
-
-			for (const [index, topic] of section.topics.entries()) {
-				const inserted = tx
-					.insert(topics)
-					.values({
-						sectionNumber: section.number,
-						position: index + 1,
-						name: topic.name,
-						side: topic.side
-					})
-					.returning({ id: topics.id })
-					.get();
-
-				if (!inserted) {
-					throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
-				}
-
-				for (const key of FIELD_KEYS) {
-					const field = topic.fields[key];
-					tx.update(topicFields)
-						.set({ text: field.text, notApplicable: field.notApplicable })
-						.where(
-							and(eq(topicFields.topicId, inserted.id), eq(topicFields.key, key))
-						)
-						.run();
-				}
-			}
+			insertSectionTopics(tx, section);
 		}
 	});
 
-	return { ...reportOf(input.content), previousFieldStateCount };
+	return { ...contentReport(input.content), previousFieldStateCount };
 }
 
 function requireGroups(db: SusaninDatabase): void {
-	const stored = new Set(
-		db.select({ name: groups.name }).from(groups).all().map((row) => row.name)
-	);
-	const missing = GROUPS.filter((group) => !stored.has(group));
+	const missing = missingGroups(db);
 	if (missing.length > 0) {
 		throw new PersistGroupsMissingError(missing);
 	}
@@ -130,38 +82,10 @@ function applyGroup(tx: ContentWriter, section: ContentSection): void {
 	}
 }
 
-function reportOf(content: ContentFile): Omit<PersistReport, 'previousFieldStateCount'> {
-	let topicCount = 0;
-	let authoredFieldCount = 0;
-	let notApplicableFieldCount = 0;
-	let unwrittenFieldCount = 0;
-
-	for (const section of content.sections) {
-		for (const topic of section.topics) {
-			topicCount += 1;
-			for (const key of FIELD_KEYS) {
-				const field = topic.fields[key];
-				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (field.text.trim() !== '') authoredFieldCount += 1;
-				else unwrittenFieldCount += 1;
-			}
-		}
-	}
-
-	return {
-		sectionCount: content.sections.length,
-		topicCount,
-		authoredFieldCount,
-		notApplicableFieldCount,
-		unwrittenFieldCount
-	};
-}
-
 /** Human-readable summary of what one persist wrote and reset. */
 export function formatPersistReport(report: PersistReport): string {
 	return [
-		`Persisted ${report.sectionCount} sections and ${report.topicCount} topics.`,
-		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`,
+		formatContentReport(report, 'Persisted'),
 		`Reset ${report.previousFieldStateCount} Field State(s); Accounts, Group memberships and invite attempts were kept.`
 	].join('\n');
 }

@@ -1,9 +1,9 @@
 import { confirmTypedProd } from '../confirm';
 import { FILE_OPTION_USAGE, loadContentFile, parseContentCliArgs } from '../content-cli';
+import { formatContentReport } from '../content-report';
 import { openDatabase, type SusaninDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
 import {
-	formatImportReport,
 	GroupsMissingError,
 	ImportBlockedError,
 	importContent,
@@ -44,7 +44,7 @@ async function main(argv: string[]): Promise<void> {
 		}
 
 		const report = importContent({ db, content: loaded.content, resetProgress });
-		console.log(formatImportReport(report));
+		console.log(formatContentReport(report, 'Imported'));
 	} catch (error) {
 		if (error instanceof ImportBlockedError || error instanceof GroupsMissingError) {
 			console.error(error.message);
@@ -71,4 +71,4 @@ async function confirmProdReset(db: SusaninDatabase): Promise<boolean> {
 	);
 }
 
-main(process.argv.slice(2));
+void main(process.argv.slice(2));

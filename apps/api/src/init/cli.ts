@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import { confirmTypedProd } from '../confirm';
-import { openDatabase } from '../db';
+import { reportUsageError } from '../content-cli';
+import { openDatabase, withExistingDatabase } from '../db';
 import { ensureGroups } from '../db/groups';
 import {
 	databaseFileFor,
@@ -10,7 +10,7 @@ import {
 	instanceFromArgv,
 	type Instance
 } from '../instance';
-import { formatWipeSummary, wipeCounts, wipeDatabase, type WipeCounts } from './wipe';
+import { formatWipeSummary, wipeCounts, wipeDatabase } from './wipe';
 
 const USAGE = `Usage: pnpm db:init --dev|--prod [--wipe]
 
@@ -50,10 +50,7 @@ function parseInitArgs(argv: string[]): InitOptions | null {
 		}
 		return { instance, wipe: argv.includes('--wipe') };
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
+		reportUsageError(error, USAGE);
 		return null;
 	}
 }
@@ -65,7 +62,9 @@ async function main(argv: string[]): Promise<void> {
 	const file = databaseFileFor(options.instance, process.env);
 
 	if (options.wipe && options.instance === 'prod') {
-		const confirmed = await confirmTypedProd(formatWipeSummary(prodWipeCounts(file)));
+		const confirmed = await confirmTypedProd(
+			formatWipeSummary(withExistingDatabase(file, wipeCounts))
+		);
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');
 			process.exitCode = 1;
@@ -95,18 +94,4 @@ async function main(argv: string[]): Promise<void> {
 	}
 }
 
-/**
- * Counts what a prod wipe would destroy without creating a missing database:
- * an empty in-memory database gives the same zero counts, so an aborted first
- * boot leaves no file behind.
- */
-function prodWipeCounts(file: string): WipeCounts {
-	const { db, close } = openDatabase(existsSync(file) ? file : ':memory:');
-	try {
-		return wipeCounts(db);
-	} finally {
-		close();
-	}
-}
-
-main(process.argv.slice(2));
+void main(process.argv.slice(2));

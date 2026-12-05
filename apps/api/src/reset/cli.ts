@@ -1,15 +1,10 @@
-import { existsSync } from 'node:fs';
 import { confirmTypedProd } from '../confirm';
 import { FILE_OPTION_USAGE, loadContentFile, parseContentCliArgs } from '../content-cli';
-import { openDatabase } from '../db';
-import { formatImportReport, importContent } from '../import/import-content';
+import { formatContentReport } from '../content-report';
+import { openDatabase, withExistingDatabase } from '../db';
+import { importContent } from '../import/import-content';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
-import {
-	destructionCounts,
-	formatDestructionSummary,
-	wipeToGroups,
-	type DestructionCounts
-} from './reset';
+import { destructionCounts, formatDestructionSummary, wipeToGroups } from './reset';
 
 const USAGE = `Usage: pnpm db:reset --dev|--prod [options]
 
@@ -33,7 +28,7 @@ async function main(argv: string[]): Promise<void> {
 
 	if (options.instance === 'prod') {
 		const confirmed = await confirmTypedProd(
-			formatDestructionSummary(prodDestructionCounts(file))
+			formatDestructionSummary(withExistingDatabase(file, destructionCounts))
 		);
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');
@@ -53,24 +48,10 @@ async function main(argv: string[]): Promise<void> {
 		if (loaded.status !== 'loaded') return;
 
 		const report = importContent({ db, content: loaded.content, resetProgress: false });
-		console.log(formatImportReport(report));
+		console.log(formatContentReport(report, 'Imported'));
 	} finally {
 		close();
 	}
 }
 
-/**
- * Counts what a prod reset would destroy without creating a missing database:
- * an empty in-memory database gives the same zero counts, so an aborted first
- * boot leaves no file behind.
- */
-function prodDestructionCounts(file: string): DestructionCounts {
-	const { db, close } = openDatabase(existsSync(file) ? file : ':memory:');
-	try {
-		return destructionCounts(db);
-	} finally {
-		close();
-	}
-}
-
-main(process.argv.slice(2));
+void main(process.argv.slice(2));

@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
@@ -48,4 +48,21 @@ export function openDatabase(file = ':memory:'): DatabaseHandle {
 			sqlite.close();
 		}
 	};
+}
+
+/**
+ * Runs a read against a database file without creating it: when the file is
+ * missing, an empty in-memory database yields the same zero counts, so an
+ * aborted first boot leaves nothing behind.
+ */
+export function withExistingDatabase<T>(
+	file: string,
+	read: (db: SusaninDatabase) => T
+): T {
+	const { db, close } = openDatabase(existsSync(file) ? file : ':memory:');
+	try {
+		return read(db);
+	} finally {
+		close();
+	}
 }

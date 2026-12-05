@@ -1,8 +1,11 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { FIELD_KEYS, GROUPS, type Group } from '@susanin/shared';
+import { eq, sql } from 'drizzle-orm';
+import type { Group } from '@susanin/shared';
+import { contentReport, type ContentReport } from '../content-report';
 import type { SusaninDatabase } from '../db';
+import { insertSectionTopics, upsertSection } from '../db/content-writer';
 import { countRows, fieldStateCounts } from '../db/counts';
-import { fieldStates, groupSections, groups, sections, topicFields, topics } from '../db/schema';
+import { missingGroups } from '../db/groups';
+import { fieldStates, groupSections, topics } from '../db/schema';
 import type { ContentFile } from './content';
 
 export class ImportBlockedError extends Error {
@@ -27,18 +30,6 @@ export class GroupsMissingError extends Error {
 		);
 		this.name = 'GroupsMissingError';
 	}
-}
-
-export type ImportReport = {
-	sectionCount: number;
-	topicCount: number;
-	authoredFieldCount: number;
-	notApplicableFieldCount: number;
-	unwrittenFieldCount: number;
-};
-
-export function countFieldStates(db: SusaninDatabase): number {
-	return countRows(db, fieldStates);
 }
 
 export type ProgressCounts = {
@@ -70,10 +61,10 @@ export function importContent(input: {
 	db: SusaninDatabase;
 	content: ContentFile;
 	resetProgress: boolean;
-}): ImportReport {
+}): ContentReport {
 	requireGroups(input.db);
 
-	const existingStates = countFieldStates(input.db);
+	const existingStates = countRows(input.db, fieldStates);
 	if (existingStates > 0 && !input.resetProgress) {
 		throw new ImportBlockedError(existingStates);
 	}
@@ -87,13 +78,7 @@ export function importContent(input: {
 		tx.delete(topics).run();
 
 		for (const section of input.content.sections) {
-			tx.insert(sections)
-				.values({ number: section.number, name: section.name })
-				.onConflictDoUpdate({
-					target: sections.number,
-					set: { name: section.name }
-				})
-				.run();
+			upsertSection(tx, section);
 
 			// The file owns the assignment: replace whatever the stored map holds,
 			// clearing it when the file leaves the section unassigned. The unique
@@ -105,77 +90,16 @@ export function importContent(input: {
 					.run();
 			}
 
-			for (const [index, topic] of section.topics.entries()) {
-				const inserted = tx
-					.insert(topics)
-					.values({
-						sectionNumber: section.number,
-						position: index + 1,
-						name: topic.name,
-						side: topic.side
-					})
-					.returning({ id: topics.id })
-					.get();
-
-				if (!inserted) {
-					throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
-				}
-
-				for (const key of FIELD_KEYS) {
-					const field = topic.fields[key];
-					tx.update(topicFields)
-						.set({ text: field.text, notApplicable: field.notApplicable })
-						.where(and(eq(topicFields.topicId, inserted.id), eq(topicFields.key, key)))
-						.run();
-				}
-			}
+			insertSectionTopics(tx, section);
 		}
 	});
 
-	return reportOf(input.content);
+	return contentReport(input.content);
 }
 
 function requireGroups(db: SusaninDatabase): void {
-	const stored = new Set(
-		db.select({ name: groups.name }).from(groups).all().map((row) => row.name)
-	);
-	const missing = GROUPS.filter((group) => !stored.has(group));
+	const missing = missingGroups(db);
 	if (missing.length > 0) {
 		throw new GroupsMissingError(missing);
 	}
-}
-
-function reportOf(content: ContentFile): ImportReport {
-	let topicCount = 0;
-	let authoredFieldCount = 0;
-	let notApplicableFieldCount = 0;
-	let unwrittenFieldCount = 0;
-
-	for (const section of content.sections) {
-		for (const topic of section.topics) {
-			topicCount += 1;
-			for (const key of FIELD_KEYS) {
-				const field = topic.fields[key];
-				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (field.text.trim() !== '') authoredFieldCount += 1;
-				else unwrittenFieldCount += 1;
-			}
-		}
-	}
-
-	return {
-		sectionCount: content.sections.length,
-		topicCount,
-		authoredFieldCount,
-		notApplicableFieldCount,
-		unwrittenFieldCount
-	};
-}
-
-/** Human-readable summary of what one import wrote. */
-export function formatImportReport(report: ImportReport): string {
-	return [
-		`Imported ${report.sectionCount} sections and ${report.topicCount} topics.`,
-		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
-	].join('\n');
 }

@@ -1,8 +1,9 @@
 import { resolve } from 'node:path';
 import { DEFAULT_CONTENT_FILE, nextValue, reportUsageError } from '../content-cli';
+import { formatContentReport } from '../content-report';
 import { ContentFormatError } from '../import/content';
 import { deepSeekConfigFromEnv, DeepSeekError } from './deepseek';
-import { extractContent, formatExtractionReport } from './extract';
+import { extractContent } from './extract';
 import { ExtractionError } from './fields';
 
 const USAGE = `Usage: pnpm extract:content <brief.pdf> [options]
@@ -91,7 +92,7 @@ async function main(argv: string[]): Promise<void> {
 			onProgress: (message) => console.error(message),
 			onWarning: (message) => console.error(`Warning: ${message}`)
 		});
-		console.log(formatExtractionReport(report));
+		console.log(formatContentReport(report, 'Extracted'));
 		console.log(`Content written to ${options.outPath}.`);
 	} catch (error) {
 		if (

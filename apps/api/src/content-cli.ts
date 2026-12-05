@@ -101,7 +101,25 @@ export function reportInvalidContent(filePath: string, error: ContentFormatError
 export type ContentLoadResult =
 	| { status: 'loaded'; content: ContentFile }
 	| { status: 'missing' }
-	| { status: 'invalid' };
+	| { status: 'invalid'; error: ContentFormatError };
+
+/** Reads a Content file once; a missing or invalid file is a status, not a throw. */
+function readContentFile(filePath: string): ContentLoadResult {
+	let text: string;
+	try {
+		text = readFileSync(filePath, 'utf8');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' };
+		throw error;
+	}
+
+	try {
+		return { status: 'loaded', content: parseContent(text) };
+	} catch (error) {
+		if (error instanceof ContentFormatError) return { status: 'invalid', error };
+		throw error;
+	}
+}
 
 /**
  * Reads and validates the content file with the reporting both content CLIs
@@ -110,26 +128,13 @@ export type ContentLoadResult =
  * The caller proceeds only on 'loaded'. Any other error propagates.
  */
 export function loadContentFile(filePath: string): ContentLoadResult {
-	let text: string;
-	try {
-		text = readFileSync(filePath, 'utf8');
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			console.warn(`Warning: content file not found at ${filePath}; nothing was imported.`);
-			return { status: 'missing' };
-		}
-		throw error;
+	const read = readContentFile(filePath);
+	if (read.status === 'missing') {
+		console.warn(`Warning: content file not found at ${filePath}; nothing was imported.`);
+	} else if (read.status === 'invalid') {
+		reportInvalidContent(filePath, read.error);
 	}
-
-	try {
-		return { status: 'loaded', content: parseContent(text) };
-	} catch (error) {
-		if (error instanceof ContentFormatError) {
-			reportInvalidContent(filePath, error);
-			return { status: 'invalid' };
-		}
-		throw error;
-	}
+	return read;
 }
 
 /**
@@ -138,34 +143,22 @@ export function loadContentFile(filePath: string): ContentLoadResult {
  * code and points at tour:parse:topics; the caller touches nothing.
  */
 export function loadRequiredContentFile(filePath: string): ContentFile | null {
-	let text: string;
-	try {
-		text = readFileSync(filePath, 'utf8');
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			console.error(`Content file not found at ${filePath}.`);
-			console.error(
-				'Run pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> first, or pass an existing --file.'
-			);
-			process.exitCode = 1;
-			return null;
-		}
-		throw error;
-	}
+	const read = readContentFile(filePath);
+	if (read.status === 'loaded') return read.content;
 
-	try {
-		return parseContent(text);
-	} catch (error) {
-		if (error instanceof ContentFormatError) {
-			reportInvalidContent(filePath, error);
-			console.error(
-				'Fix the file or regenerate it with pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>.'
-			);
-			process.exitCode = 1;
-			return null;
-		}
-		throw error;
+	if (read.status === 'missing') {
+		console.error(`Content file not found at ${filePath}.`);
+		console.error(
+			'Run pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> first, or pass an existing --file.'
+		);
+	} else {
+		reportInvalidContent(filePath, read.error);
+		console.error(
+			'Fix the file or regenerate it with pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>.'
+		);
 	}
+	process.exitCode = 1;
+	return null;
 }
 
 /** The value following a path flag; a missing value or another flag is an error. */

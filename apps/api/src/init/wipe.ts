@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { SusaninDatabase } from '../db';
-import { applyMigrations } from '../db';
+import { applyMigrations, type SusaninDatabase } from '../db';
 import {
 	accountCounts,
 	countRows,

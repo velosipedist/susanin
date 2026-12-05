@@ -1,6 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Group } from '@susanin/shared';
+import { contentReport, type ContentReport } from '../content-report';
 import type { ContentSection, ContentTopic } from '../import/content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
@@ -10,9 +11,7 @@ import {
 	findStoredTopic,
 	missingTopics,
 	readExisting,
-	reportOf,
 	serializeContent,
-	type ExtractionReport,
 	type TopicEntry
 } from '../extract/extract';
 import { ExtractionError } from '../extract/fields';
@@ -32,15 +31,15 @@ export type ParseTopicsInput = {
 
 /**
  * Authors the Content file from the Brief and the Sides cache. Existing Topics
- * under the same Section number and name keep their Fields and position, and
- * every Section keeps its stored group assignment; every Topic's Side is
- * re-derived from the cache on every run. New Topics get all six Fields authored
- * by the model. The file is validated and written through a temp file and atomic
- * rename after each completed Topic, so a crash keeps every finished Topic and
- * loses at most the in-flight one. Sections and Topics the Brief does not detect
- * are preserved. Never opens the database.
+ * under the same Section number and name keep their authored Fields, and every
+ * Section keeps its stored group assignment; every Topic's Side is re-derived
+ * from the cache on every run. New Topics get all six Fields authored by the
+ * model. The file is validated and written through a temp file and atomic rename
+ * after each completed Topic, so a crash keeps every finished Topic and loses at
+ * most the in-flight one. Sections and Topics the Brief does not detect are
+ * preserved. Never opens the database.
  */
-export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionReport> {
+export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
 	const sidesCache = readSyllabusCache(input.sidesPath);
 	if (sidesCache === null) {
 		throw new ExtractionError(
@@ -135,7 +134,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 	}
 
 	writeAtomically(input.outPath, output.text);
-	return reportOf(output.content);
+	return contentReport(output.content);
 }
 
 /** Writes the current merged Content file atomically after one completed Topic. */

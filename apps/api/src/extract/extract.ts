@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { stringify } from 'yaml';
 import { FIELD_KEYS, type FieldKey, type Group, type Side } from '@susanin/shared';
 import { confirmYesNo } from '../confirm';
+import { contentReport, type ContentReport } from '../content-report';
 import {
 	parseContent,
 	type ContentField,
@@ -22,14 +23,6 @@ import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
 import { readPdfFile } from './pdf-text';
 import { matchSide, readSyllabusCache, syllabusCachePath, writeSyllabusCache } from './syllabus';
 import { parseSyllabusPdf, type SyllabusCache } from './syllabus-pdf';
-
-export type ExtractionReport = {
-	sectionCount: number;
-	topicCount: number;
-	authoredFieldCount: number;
-	notApplicableFieldCount: number;
-	unwrittenFieldCount: number;
-};
 
 export type ExtractInput = {
 	briefPath: string;
@@ -74,7 +67,7 @@ type SectionEntry = { number: number; name: string; group?: Group | null; topics
  * cache match; unmatched names stay null and are listed in a stderr warning.
  * Never opens the database.
  */
-export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
+export async function extractContent(input: ExtractInput): Promise<ContentReport> {
 	const sections = await parseBriefPdf(readPdfFile(input.briefPath, 'Brief PDF'));
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
@@ -180,7 +173,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	}
 
 	writeOutput(input.outPath, yamlText);
-	return reportOf(validated);
+	return contentReport(validated);
 }
 
 /** Writes the YAML, creating the output's parent directories when missing. */
@@ -391,41 +384,4 @@ function fieldEntry(field: ContentField): FieldEntry {
 /** A Field counts as authored when it carries non-whitespace text. */
 function isAuthored(field: ContentField): boolean {
 	return field.text.trim() !== '';
-}
-
-/** Counts the validated file's Sections, Topics and Field states for the report. */
-export function reportOf(content: ContentFile): ExtractionReport {
-	let topicCount = 0;
-	let authoredFieldCount = 0;
-	let notApplicableFieldCount = 0;
-	let unwrittenFieldCount = 0;
-	for (const section of content.sections) {
-		for (const topic of section.topics) {
-			topicCount += 1;
-			for (const key of FIELD_KEYS) {
-				const field = topic.fields[key];
-				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (isAuthored(field)) authoredFieldCount += 1;
-				else unwrittenFieldCount += 1;
-			}
-		}
-	}
-	return {
-		sectionCount: content.sections.length,
-		topicCount,
-		authoredFieldCount,
-		notApplicableFieldCount,
-		unwrittenFieldCount
-	};
-}
-
-/** Human-readable summary of what one content-authoring run wrote. */
-export function formatExtractionReport(
-	report: ExtractionReport,
-	verb: 'Extracted' | 'Parsed' = 'Extracted'
-): string {
-	return [
-		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
-		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
-	].join('\n');
 }
