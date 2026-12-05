@@ -430,12 +430,12 @@ This performs Extraction. It detects Sections from standalone `Section N – nam
 lines and Topics from underlined headings, takes every Side from the Sides cache,
 authors the six Fields per new Topic with one sequential DeepSeek call each, and
 writes the Content file — the durable Field cache and the only persist input.
-Existing Topics under the same Section number and name are skipped verbatim, so
-a rerun spends no model calls; `--force-regenerate-fields` re-authors them. Every
-Side is re-derived from the cache on every run. The file is merged, never
-replaced: Sections and Topics the Brief does not detect survive, and the first
-run splits all detected Sections evenly across A–E in number order, extras to
-earlier Groups, writing the initial `group:` values. Reruns preserve every
+Existing Topics under the same Section number and name keep their authored
+Fields, so a rerun spends no model calls; `--force-regenerate-fields` re-authors
+them. Every Side is re-derived from the cache on every run. The file is merged,
+never replaced: Sections and Topics the Brief does not detect survive, and the
+first run splits all detected Sections evenly across A–E in number order, extras
+to earlier Groups, writing the initial `group:` values. Reruns preserve every
 assignment, including an explicit null, and fill only Sections with no key. The
 file is written through a temporary file and atomic rename after each completed
 Topic, so a crash keeps every finished Topic and loses at most the in-flight one.
@@ -478,8 +478,9 @@ refuses and points at `db:init`.
 
 Dev never prompts. On prod, persist shows the exact progress and content counts
 it will destroy or replace and requires typing `prod`; any other answer or EOF
-aborts nonzero with nothing written. Each command prints the four-step checklist
-with its completed and missing steps.
+aborts nonzero with nothing written. On success, each command prints the
+four-step checklist with the next command; a missing prerequisite is marked with
+the command to run first.
 
 ### The destructive paths stay distinct
 
@@ -544,7 +545,7 @@ One-time prerequisites:
 | --- | --- |
 | `pnpm deploy:tmp:setup` | One-time: install secrets on the VPS, first push, nginx site + certbot, provision, health checks |
 | `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, reload nginx, health checks |
-| `bash scripts/deploy-isusanin.sh provision` | Run `db:init --prod`, copy `_local/content.yaml` up and run `tour:persist --prod` (typed `prod` confirmation) |
+| `bash scripts/deploy-isusanin.sh provision` | Copy `_local/content.yaml` up, run `db:init --prod`, then `tour:persist --prod` (typed `prod` confirmation) |
 | `bash scripts/deploy-isusanin.sh logs [web\|bot]` | Tail the VPS logs |
 | `bash scripts/deploy-isusanin.sh status` | Piku process counts and the public health check |
 | `bash scripts/deploy-isusanin.sh bot-off` / `bot-on` | Scale the VPS bot to 0 / 1 |

@@ -54,19 +54,29 @@ export function openDatabase(file = ':memory:'): DatabaseHandle {
 }
 
 /**
- * Runs a read against a database file without creating it: when the file is
- * missing, an empty in-memory database yields the same zero counts, so an
- * aborted first boot leaves nothing behind.
+ * Runs a read against a database file without creating or migrating it: when
+ * the file is missing, an empty in-memory database yields the same zero counts,
+ * so an aborted first boot leaves nothing behind. The caller checks readiness
+ * first, because the read assumes a migrated schema.
  */
 export function withExistingDatabase<T>(
 	file: string,
 	read: (db: SusaninDatabase) => T
 ): T {
-	const { db, close } = openDatabase(existsSync(file) ? file : ':memory:');
+	if (!existsSync(file)) {
+		const { db, close } = openDatabase(':memory:');
+		try {
+			return read(db);
+		} finally {
+			close();
+		}
+	}
+
+	const sqlite = new Database(file, { readonly: true, fileMustExist: true });
 	try {
-		return read(db);
+		return read(drizzle(sqlite, { schema }));
 	} finally {
-		close();
+		sqlite.close();
 	}
 }
 

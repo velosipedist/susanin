@@ -65,7 +65,7 @@ only fill Sections with no group key. Neither parse command opens the database.
 sections:
   - number: 1                 # integer 1–999, unique within the file
     name: Example Waterfront  # non-empty, at most 200 characters
-    group: A                  # A–E, or null/omitted for an unassigned section
+    group: A                  # A–E assigns, null clears, omitted preserves
     topics:                   # array order is the route order
       - name: Sample Ferry Pier
         side: left            # left | supplementary | right; null/omitted when
@@ -96,9 +96,9 @@ sections:
   The same generic bound applies to Section numbers detected in the Brief and
   Syllabus documents.
 - `name` is required, non-empty after trimming, at most 200 characters.
-- `group` is the Group assignment: one of A–E, or null/omitted to preserve the
-  stored assignment. The key distinction for persist is absent versus explicit
-  null (see below).
+- `group` is the Group assignment: one of A–E to assign, `null` to clear the
+  stored assignment, or omitted to preserve it. The absent-versus-explicit-null
+  distinction matters on persist (see below).
 - `topics` is the ordered list of the section's Topics; it may be omitted or
   empty for a section with no content yet.
 
@@ -171,7 +171,7 @@ and ADR 0009):
 | Operation | What it destroys | What it keeps |
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure: the five Groups A–E |
-| `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts; content and progress come from the file |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts; the Tour is rebuilt from the file |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
 On prod both `db:init --wipe` and `tour:persist` first show exact destruction
@@ -187,5 +187,6 @@ a nonzero exit and nothing touched. Dev never prompts.
 - An uninitialised database or missing Groups make `tour:persist` exit nonzero
   and point at `db:init`; the database file is not created or migrated.
 - A missing Brief or Syllabus PDF fails before any output is written.
-- Each command prints the four-step checklist with the completed and missing
-  steps, so the next command is always explicit.
+- On success, each command prints the four-step checklist with the next command.
+  A missing prerequisite is marked in the checklist with the command to run
+  first, so the next step is always explicit.

@@ -1,6 +1,6 @@
 import { confirmTypedProd } from '../confirm';
 import { exitOnHelp, reportUsageError } from '../content-cli';
-import { openDatabase, withExistingDatabase } from '../db';
+import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { ensureGroups } from '../db/groups';
 import {
 	databaseFileFor,
@@ -11,7 +11,7 @@ import {
 	type Instance
 } from '../instance';
 import { formatPipelineChecklist } from '../pipeline/checklist';
-import { formatWipeSummary, wipeCounts, wipeDatabase } from './wipe';
+import { EMPTY_WIPE_COUNTS, formatWipeSummary, wipeCounts, wipeDatabase } from './wipe';
 
 const USAGE = `Usage: pnpm db:init --dev|--prod [--wipe]
 
@@ -60,9 +60,11 @@ async function main(argv: string[]): Promise<void> {
 	const file = databaseFileFor(options.instance, process.env);
 
 	if (options.wipe && options.instance === 'prod') {
-		const confirmed = await confirmTypedProd(
-			formatWipeSummary(withExistingDatabase(file, wipeCounts))
-		);
+		const counts =
+			databaseReadiness(file).status === 'ready'
+				? withExistingDatabase(file, wipeCounts)
+				: EMPTY_WIPE_COUNTS;
+		const confirmed = await confirmTypedProd(formatWipeSummary(counts));
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');
 			process.exitCode = 1;

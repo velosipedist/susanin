@@ -135,7 +135,7 @@ function buildOutput(
 	return out;
 }
 
-/** Serialises the merged Sections and validates them through the import's schema. */
+/** Serialises the merged Sections and validates them through the Content schema. */
 export function serializeContent(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
@@ -162,7 +162,7 @@ export function missingTopics(
 }
 
 /**
- * Reads the existing output file through the import's schema, so an invalid
+ * Reads the existing output file through the Content schema, so an invalid
  * file is a typed ContentFormatError and nothing is written over it. A missing
  * file means a first run.
  */

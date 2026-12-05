@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -287,6 +287,21 @@ describe('db:init --wipe on prod', () => {
 		expect(status).toBe(1);
 		expect(stderr).toMatch(/[Aa]borted/);
 		expect(existsSync(prodFile(cwd))).toBe(false);
+	});
+
+	it('an aborted wipe never migrates an existing but uninitialized database file', () => {
+		const cwd = tempDir();
+		writeFileSync(prodFile(cwd), '');
+		const before = readFileSync(prodFile(cwd));
+
+		const { status, stderr } = runInit(cwd, ['--prod', '--wipe'], {
+			stdin: 'yes\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(1);
+		expect(stderr).toMatch(/[Aa]borted/);
+		expect(readFileSync(prodFile(cwd))).toEqual(before);
 	});
 
 	it('a confirmed first boot wipes nothing and provisions the structure', () => {

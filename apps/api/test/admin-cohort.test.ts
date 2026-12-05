@@ -102,7 +102,7 @@ describe('admin cohort map over HTTP', () => {
 		api.close();
 	});
 
-	it('moves a section to one group without ever having two, and shows the off-five count', async () => {
+	it('moves a section to one group without ever having two, and reports all group counts', async () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] });
 		const cookie = await adminSession(api);
 		const learner = await learnerSession(api, { telegramId: 9003, group: 'C' });

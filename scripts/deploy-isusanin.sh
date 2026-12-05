@@ -9,7 +9,7 @@
 #                  certbot, provision the database, health checks
 #   deploy         push HEAD; Piku installs, builds and restarts on the VPS;
 #                  reload nginx; health checks
-#   provision      run db:init --prod, copy _local/content.yaml up and run
+#   provision      copy _local/content.yaml up, run db:init --prod and then
 #                  tour:persist --prod (interactive: type "prod" at the prompt)
 #   logs [proc]    tail VPS logs, optionally one process (web or bot)
 #   status         Piku process counts and the public health check
@@ -253,7 +253,7 @@ Usage: scripts/deploy-isusanin.sh <command>
 
   setup          one-time: secrets, first push, nginx + certbot, provision, checks
   deploy         push HEAD; Piku rebuilds and restarts; reload nginx; checks
-  provision      run db:init --prod, copy _local/content.yaml up, run tour:persist (type "prod")
+  provision      copy _local/content.yaml up, run db:init --prod, then tour:persist (type "prod")
   logs [proc]    tail VPS logs (optionally one process: web or bot)
   status         Piku process counts and the public health check
   bot-off        scale the VPS bot to 0 before running a local bot

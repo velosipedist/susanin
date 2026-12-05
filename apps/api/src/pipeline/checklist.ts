@@ -31,6 +31,7 @@ export const PIPELINE_STEPS: readonly StepDefinition[] = [
 ];
 
 const STEP_INDEX = new Map(PIPELINE_STEPS.map((step, index) => [step.id, index]));
+const STEP_BY_ID = new Map(PIPELINE_STEPS.map((step) => [step.id, step]));
 
 /** A missing or invalid artifact that blocks the command that needs it. */
 export class PipelinePrerequisiteError extends Error {
@@ -134,5 +135,5 @@ function commandFor(
 ): string {
 	const override = overrides?.[step];
 	if (override !== undefined) return override;
-	return PIPELINE_STEPS.find((candidate) => candidate.id === step)?.command ?? step;
+	return STEP_BY_ID.get(step)?.command ?? step;
 }

@@ -30,6 +30,19 @@ export type WipeCounts = {
 	assignments: number;
 };
 
+/** The counts for a database file that is absent or not initialized yet. */
+export const EMPTY_WIPE_COUNTS: WipeCounts = {
+	accounts: { total: 0, learners: 0, admins: 0 },
+	memberships: 0,
+	fieldStates: { total: 0, learned: 0, unlearned: 0 },
+	inviteAttempts: 0,
+	groups: 0,
+	sections: 0,
+	topics: 0,
+	fields: 0,
+	assignments: 0
+};
+
 /** The exact rows a wipe would destroy, read before anything is touched. */
 export function wipeCounts(db: SusaninDatabase): WipeCounts {
 	return {

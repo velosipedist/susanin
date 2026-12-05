@@ -36,6 +36,17 @@ export function tempDir(prefix: string): string {
 
 export type RunResult = { status: number | null; stdout: string; stderr: string };
 
+/**
+ * The inherited environment with the instance variables cleared, so a test
+ * controls the instance explicitly; explicit overrides are applied last and win.
+ */
+function cliEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+	const env = { ...process.env };
+	delete env[INSTANCE_ENV];
+	delete env.DATABASE_FILE;
+	return { ...env, ...overrides };
+}
+
 /** Runs a CLI entry point as a real subprocess in an isolated working directory. */
 export function runCli(
 	cliPath: string,
@@ -43,15 +54,12 @@ export function runCli(
 	args: string[],
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ): RunResult {
-	const env = { ...process.env };
-	delete env[INSTANCE_ENV];
-	delete env.DATABASE_FILE;
 	const result = spawnSync(process.execPath, ['--import', TSX_LOADER, cliPath, ...args], {
 		cwd,
 		encoding: 'utf8',
 		input: options.stdin ?? '',
 		timeout: 20_000,
-		env: { ...env, ...options.env }
+		env: cliEnvironment(options.env)
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -75,10 +83,7 @@ export function runCliAsync(
 	args: string[],
 	options: { stdin?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; tty?: boolean } = {}
 ): Promise<RunResult> {
-	const env = { ...process.env };
-	delete env[INSTANCE_ENV];
-	delete env.DATABASE_FILE;
-	const childEnv = { ...env, ...options.env };
+	const childEnv = cliEnvironment(options.env);
 	return new Promise((resolve, reject) => {
 		const command = [process.execPath, '--import', TSX_LOADER, cliPath, ...args];
 		const child = options.tty

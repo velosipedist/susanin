@@ -105,7 +105,7 @@ const contentFileSchema = z
 /**
  * Parses and validates the single YAML content file. Topic position is its
  * array order; a Side is null when the Syllabus does not name the topic. Every
- * topic leaves with all six fields materialised so the importer writes each one.
+ * topic leaves with all six fields materialised so persist writes each one.
  */
 export function parseContent(text: string): ContentFile {
 	let raw: unknown;
