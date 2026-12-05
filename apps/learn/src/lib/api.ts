@@ -52,7 +52,7 @@ export async function loadHomeForSession(): Promise<HomeResult> {
 	return { status: 'ready', home: (await response.json()) as HomeResponse };
 }
 
-/** Reads all 25 sections, marking the account's group in scope. */
+/** Reads every filled section, marking the account's group in scope. */
 export async function loadSectionList(): Promise<SectionListResult> {
 	const session = await openSession();
 	if (session !== 'ok') return { status: session };

@@ -22,10 +22,15 @@ type SectionAccumulator = {
 	groupName: string | null;
 };
 
+/** The fields that make a section learnable: authored text, not marked not applicable. */
+function authoredFieldCondition() {
+	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
+}
+
 /**
  * One row per authored, applicable field with the account's verdict. A section
- * without topics (and a topic without fields) still produces one row, so every
- * selected section appears even when it has nothing to train yet.
+ * without topics (and a topic without fields) still produces one row so callers
+ * can tell it exists; learner views omit sections with no authored field.
  */
 function loadProgressRows(db: SusaninDatabase, accountId: number, group?: Group): ProgressRow[] {
 	return db
@@ -41,11 +46,7 @@ function loadProgressRows(db: SusaninDatabase, accountId: number, group?: Group)
 		.leftJoin(topics, eq(topics.sectionNumber, sections.number))
 		.leftJoin(
 			topicFields,
-			and(
-				eq(topicFields.topicId, topics.id),
-				eq(topicFields.notApplicable, false),
-				ne(topicFields.text, '')
-			)
+			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
 		)
 		.leftJoin(
 			fieldStates,
@@ -93,16 +94,38 @@ function sortByNumber<T extends { number: number }>(items: readonly T[]): T[] {
 	return [...items].sort((left, right) => left.number - right.number);
 }
 
+/** A section counts as filled once it has at least one authored, applicable field. */
+function isFilled(progress: SectionProgress): boolean {
+	return progress.learned + progress.unlearned + progress.untouched > 0;
+}
+
+function filledAccumulators(rows: ProgressRow[]): SectionAccumulator[] {
+	return [...accumulateProgress(rows).values()].filter(({ progress }) => isFilled(progress));
+}
+
+/** The global filled-section count, independent of the learner's group. */
+function countFilledSections(db: SusaninDatabase): number {
+	const row = db
+		.select({ count: sql<number>`count(distinct ${sections.number})` })
+		.from(sections)
+		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
+			topicFields,
+			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
+		)
+		.get();
+
+	return row?.count ?? 0;
+}
+
 export function loadHome(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
 	group: Group
 ): HomeResponse {
-	const progress = [...accumulateProgress(loadProgressRows(db, account.id, group)).values()].map(
+	const progress = filledAccumulators(loadProgressRows(db, account.id, group)).map(
 		(section) => section.progress
 	);
-
-	const total = db.select({ count: sql<number>`count(*)` }).from(sections).get();
 
 	return {
 		account: {
@@ -110,28 +133,29 @@ export function loadHome(
 			group
 		},
 		sections: sortByNumber(progress),
-		totalSections: total?.count ?? 0
+		totalSections: countFilledSections(db)
 	};
 }
 
-/** Every section in route order, with the learner's group marked in scope. */
+/** Every filled section in route order, with the learner's group marked in scope. */
 export function loadSectionList(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
 	group: Group
 ): SectionListResponse {
-	const items: SectionListItem[] = [
-		...accumulateProgress(loadProgressRows(db, account.id)).values()
-	].map(({ progress, groupName }) => ({
-		...progress,
-		inScope: groupName === group
-	}));
+	const items: SectionListItem[] = filledAccumulators(loadProgressRows(db, account.id)).map(
+		({ progress, groupName }) => ({
+			...progress,
+			inScope: groupName === group
+		})
+	);
 
 	return {
 		account: {
 			firstName: account.displayName,
 			group
 		},
-		sections: sortByNumber(items)
+		sections: sortByNumber(items),
+		totalSections: countFilledSections(db)
 	};
 }
