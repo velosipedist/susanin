@@ -1,7 +1,12 @@
 # Named dev/prod instances, explicit provisioning, and no browser demo
 
+_Amended by ADR-0009: `db:reset` is replaced by `db:init` plus the tour
+installation pipeline; no content is imported at provisioning time. The
+instance rules, prod confirmation, no-startup-seeding and no-demo decisions
+below stand._
+
 Every entry point that opens a database — the full-stack runner, the standalone
-API, `db:reset` and `import:content` — requires exactly one instance flag,
+API, `db:init` and `tour:persist` — requires exactly one instance flag,
 `--dev` or `--prod`, with no default; a missing, doubled or invalid flag is an
 error. Dev is the purgeable local file `apps/api/data/susanin-dev.db` and
 ignores `DATABASE_FILE`; prod honours `DATABASE_FILE` (the VPS override,
@@ -11,30 +16,28 @@ can also supply; the bot and the frontends never open a database and take no
 flag. The pre-instance local file is adopted as dev by a one-time rename, and
 automated tests keep using fresh in-memory databases.
 
-The API only opens and migrates — it seeds nothing. `db:reset` is the sole
-provisioning path: it creates the database and schema if missing, wipes all
-data down to the five groups A–E (the structure), then runs content import
-unconditionally. A missing content file is a warning with a successful exit:
-the groups-only database is still runnable — onboarding completes, scope is
-empty, no cards appear. Dev never prompts; prod shows the exact destruction
-counts and requires typing `prod`, and any other answer or EOF aborts with
-nothing touched. VPS first boot is this command with `DATABASE_FILE` set —
-intentional provisioning rather than auto-seeding; ADR 0004's manual deployment
-otherwise stands.
+The API only opens and migrates — it seeds nothing. `db:init` is the sole
+provisioning path: it creates the database and schema if missing, applies
+migrations, and ensures the five Groups A–E (the structure); it installs no
+tour content. `--wipe` drops and recreates the schema with all data. Dev never
+prompts; prod's `--wipe` shows the exact destruction counts and requires typing
+`prod`, and any other answer or EOF aborts with nothing touched. VPS first boot
+is this command with `DATABASE_FILE` set — intentional provisioning rather than
+auto-seeding; ADR 0004's manual deployment otherwise stands. A Groups-only
+database is runnable: onboarding completes, scope is empty, no cards appear.
 
-Import replaces content from a single YAML file (the
+Tour content is installed from a single content file (the
 [content-format specification](../content-format.md)) carrying sections,
-topics, sides, all six field answers and per-field marked-not-applicable
-flags; it retires the old two-text Brief/Syllabus import and its fuzzy
-name-join. The
-file is the source of truth: re-import overwrites admin UI edits, and the
-file's group assignment wins over the stored map. Import follows the group
-structure and never creates groups; when they are absent it refuses and points
-at `db:reset`. Three distinct "resets" stay separate: `db:reset` wipes all data
-to groups-only and re-provisions content; `import:content --reset-progress`
-wipes field states only, keeping accounts and memberships; and the admin
-edit-time Keep/Reset prompt (ADR 0003) returns per-topic verdicts to Untouched
-for a confirmed edit.
+group assignments, topics, sides, all six field answers and per-field
+marked-not-applicable flags, through the four-step pipeline in ADR-0009. The
+file is the source of truth: `tour:persist` overwrites admin UI edits, applies
+the file's group map, deletes sections absent from the file, and resets every
+field state. Persist follows the group structure and never creates groups; when
+they are absent it refuses and points at `db:init`. Two destructive paths stay
+distinct: `db:init --wipe` destroys everything and re-provisions structure;
+`tour:persist` destroys all tour content and progress while keeping accounts
+and memberships. The admin edit-time Keep/Reset prompt (ADR 0003) remains the
+third, per-topic reset.
 
 The browser demo mode is deleted entirely — the dev-auth config fields, the
 demo account seed, the dev session route, the dev sign-in buttons in both
@@ -50,6 +53,6 @@ was rejected because a fake account survives every reset.
 Consequences: local access requires real Telegram — the bot plus an HTTPS
 tunnel for the learner Mini App, real OIDC credentials for the admin app — and
 there is no browser-only shortcut. The reset state is honest and stable, and
-the E2E walkthrough is manual and authentic. Content is reproducible from
-extraction at the cost of overwriting admin edits between imports; the fact
-check workflow is unaffected.
+the E2E walkthrough is manual and authentic. Content is reproducible from the
+content file at the cost of overwriting admin edits between persists and
+resetting progress; the fact check workflow is unaffected.

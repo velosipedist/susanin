@@ -8,13 +8,25 @@ A study tool for a small group of candidate Hong Kong tour guides: each learner 
 The single fixed itinerary under study, made of 25 sections. There are no tour variants.
 _Avoid_: route, program, course, curriculum
 
+**Structure**:
+The tour-independent skeleton: the five Groups A–E. It contains no sections, topics, or tour content; those are installed with a Tour.
+_Avoid_: skeleton, seed data, tour template
+
 **Syllabus**:
 The table document that assigns each section's required items to the passengers' left, the supplementary column, or the passengers' right. It is the only source of a topic's side.
 _Avoid_: table, plan, outline
 
+**Sides cache**:
+The hand-editable record of which side the Syllabus assigns to each of its items. It is the only source of a topic's side; a Content file's sides are derived from it.
+_Avoid_: syllabus cache, sides table
+
 **Brief**:
 The detailed commentary document: prose entries, one per heading, carrying the facts and figures a guide says at that point.
 _Avoid_: script, description, notes
+
+**Content file**:
+The single document that defines a Tour's sections, group assignments, topics, sides, and fields. It is the durable record of authored fields and the source from which a Tour's content is installed.
+_Avoid_: export, seed file, fixture
 
 **Section**:
 A numbered block of the tour (1–25) with a name and an ordered list of topics. It is the unit a learner selects, trains, and sees progress for.
@@ -45,7 +57,7 @@ One pass through a set of sections, section by section in number order, showing 
 _Avoid_: session, drill, lesson
 
 **Group**:
-A named cohort (A–E) whose learners study the same sections. Every account belongs to exactly one group, chosen once at onboarding; a section belongs to at most one group; only an admin moves a learner between groups, and moving touches no progress.
+A named cohort (A–E) whose learners study the same sections. Every account belongs to exactly one group, chosen once at onboarding; a section belongs to at most one group; the admin app owns the assignment, bootstrapped as an even split at Tour installation, and moving a learner between groups touches no progress.
 _Avoid_: cohort, team, class, batch, track
 
 **Scope**:
