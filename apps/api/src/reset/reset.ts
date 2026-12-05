@@ -1,5 +1,12 @@
-import { isNotNull, sql } from 'drizzle-orm';
 import type { SusaninDatabase } from '../db';
+import {
+	accountCounts,
+	countRows,
+	fieldStateCounts,
+	membershipCount,
+	type AccountCounts,
+	type FieldStateCounts
+} from '../db/counts';
 import { insertMissingGroups } from '../db/groups';
 import {
 	accounts,
@@ -9,45 +16,24 @@ import {
 	sections,
 	topics
 } from '../db/schema';
-import { progressCounts } from '../import/import-content';
 
 /** Everything a reset destroys, for the prod confirmation prompt. */
 export type DestructionCounts = {
-	accounts: { total: number; learners: number; admins: number };
+	accounts: AccountCounts;
 	memberships: number;
-	fieldStates: { total: number; learned: number; unlearned: number };
+	fieldStates: FieldStateCounts;
 	sections: number;
 	topics: number;
 };
 
 /** The exact rows a reset would destroy, read before anything is touched. */
 export function destructionCounts(db: SusaninDatabase): DestructionCounts {
-	const accountRows = db
-		.select({ isAdmin: accounts.isAdmin, count: sql<number>`count(*)` })
-		.from(accounts)
-		.groupBy(accounts.isAdmin)
-		.all();
-	const admins = accountRows.find((row) => row.isAdmin)?.count ?? 0;
-	const totalAccounts = accountRows.reduce((sum, row) => sum + row.count, 0);
-	const memberships = db
-		.select({ count: sql<number>`count(*)` })
-		.from(accounts)
-		.where(isNotNull(accounts.groupName))
-		.get();
-	const progress = progressCounts(db);
-	const sectionCount = db.select({ count: sql<number>`count(*)` }).from(sections).get();
-	const topicCount = db.select({ count: sql<number>`count(*)` }).from(topics).get();
-
 	return {
-		accounts: { total: totalAccounts, learners: totalAccounts - admins, admins },
-		memberships: memberships?.count ?? 0,
-		fieldStates: {
-			total: progress.total,
-			learned: progress.learned,
-			unlearned: progress.unlearned
-		},
-		sections: sectionCount?.count ?? 0,
-		topics: topicCount?.count ?? 0
+		accounts: accountCounts(db),
+		memberships: membershipCount(db),
+		fieldStates: fieldStateCounts(db),
+		sections: countRows(db, sections),
+		topics: countRows(db, topics)
 	};
 }
 

@@ -15,6 +15,11 @@ export type DatabaseHandle = {
 
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
+/** Applies every committed migration; shared by opening and the explicit wipe. */
+export function applyMigrations(db: SusaninDatabase): void {
+	migrate(db, { migrationsFolder });
+}
+
 /**
  * Opens a SQLite database and applies every committed migration. Tests pass
  * `:memory:` to get a fresh database per test; the server passes a file outside
@@ -35,7 +40,7 @@ export function openDatabase(file = ':memory:'): DatabaseHandle {
 	}
 
 	const db = drizzle(sqlite, { schema });
-	migrate(db, { migrationsFolder });
+	applyMigrations(db);
 
 	return {
 		db,

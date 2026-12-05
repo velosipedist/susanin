@@ -50,7 +50,7 @@ describe('Extraction of the cleared Section sample', () => {
 			'The Repulse Bay Apartment Complex (site of the old Repulse Bay Hotel) and Veranda Restaurant'
 		]);
 		// No Syllabus passed: every Side stays unset and the Section unassigned.
-		expect(content.sections[0].group).toBeNull();
+		expect(content.sections[0].group).toBeUndefined();
 		expect(content.sections[0].topics.every((topic) => topic.side === null)).toBe(true);
 		expect(content.sections[0].topics[0].fields.what.text).toBe(
 			'A Spanish-style house overlooking Deep Water Bay.'

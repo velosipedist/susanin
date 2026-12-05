@@ -12,6 +12,11 @@ export const INSTANCE_REQUIRED_MESSAGE = 'An instance is required: pass --dev or
 /** The instance flags themselves; exactly one must be chosen. */
 export const INSTANCE_FLAGS: readonly string[] = ['--dev', '--prod'];
 
+/** The instance vocabulary, shared by every CLI's usage text. */
+export const INSTANCE_USAGE = `Instances (exactly one is required):
+  --dev              Local dev database: data/susanin-dev.db under apps/api
+  --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db`;
+
 const DEV_DATABASE_FILE = 'data/susanin-dev.db';
 const PROD_DATABASE_FILE = 'data/susanin-prod.db';
 const LEGACY_DATABASE_FILE = 'data/susanin.db';

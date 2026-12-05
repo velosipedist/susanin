@@ -13,7 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), 'pdf');
 
@@ -200,6 +200,24 @@ function briefNoSections(): Line[] {
 	];
 }
 
+/** A Section numbered beyond the old 25-Section cap, still inside the generic bound. */
+function briefBeyondTwentyFive(): Line[] {
+	return [
+		heading('Section 101 – Example Centenary'),
+		topic('Beyond-Bound Landmark'),
+		prose('A fictional landmark under a Section number above the old cap.'),
+	];
+}
+
+/** Exactly `count` compact Section headings and no Topics, for group-split tests. */
+function briefCompactSections(count: number): Line[] {
+	return Array.from({ length: count }, (_, index) => ({
+		text: `Section ${index + 1} – Example Section ${index + 1}`,
+		size: HEADING_SIZE,
+		gapBefore: index === 0 ? 0 : 8,
+	}));
+}
+
 /** A positioned text fragment on a forged Syllabus table page. */
 type SyllabusCell = { text: string; x: number; y: number };
 
@@ -228,6 +246,16 @@ async function drawSyllabusPage(cells: SyllabusCell[]): Promise<Uint8Array> {
 	return doc.save();
 }
 
+/** The Syllabus table's header row, shared by every forged Syllabus fixture. */
+function syllabusHeaderCells(): SyllabusCell[] {
+	return [
+		{ text: 'No.', x: 40, y: 555 },
+		{ text: 'Passengers’ left', x: 280, y: 555 },
+		{ text: 'Supplementary information', x: 460, y: 555 },
+		{ text: 'Passengers’ right', x: 660, y: 555 },
+	];
+}
+
 /**
  * A forged Syllabus whose numbered items match the forged Brief's three Topics
  * after normalisation (lowercase, a plural, a hyphen), one per commentary column
@@ -236,10 +264,7 @@ async function drawSyllabusPage(cells: SyllabusCell[]): Promise<Uint8Array> {
  */
 function syllabusForgedCells(): SyllabusCell[] {
 	return [
-		{ text: 'No.', x: 40, y: 555 },
-		{ text: 'Passengers’ left', x: 280, y: 555 },
-		{ text: 'Supplementary information', x: 460, y: 555 },
-		{ text: 'Passengers’ right', x: 660, y: 555 },
+		...syllabusHeaderCells(),
 		// Section 1: a left item (lowercase) and a supplementary item (plural).
 		{ text: '1', x: 40, y: 500 },
 		{ text: '1.', x: 226, y: 500 },
@@ -258,6 +283,16 @@ function syllabusForgedCells(): SyllabusCell[] {
 	];
 }
 
+/** A Syllabus row numbered beyond the old 25-Section cap, still inside the generic bound. */
+function syllabusBeyondTwentyFiveCells(): SyllabusCell[] {
+	return [
+		...syllabusHeaderCells(),
+		{ text: '101', x: 40, y: 500 },
+		{ text: '1.', x: 226, y: 500 },
+		{ text: 'Beyond-Bound Landmark', x: 244, y: 500 },
+	];
+}
+
 async function main(): Promise<void> {
 	mkdirSync(OUT_DIR, { recursive: true });
 	const fixtures: Array<[string, Line[]]> = [
@@ -270,15 +305,25 @@ async function main(): Promise<void> {
 		['brief-duplicate-section.pdf', briefDuplicateSection()],
 		['brief-multiline-topic.pdf', briefMultilineTopic()],
 		['brief-no-sections.pdf', briefNoSections()],
+		['brief-beyond-25.pdf', briefBeyondTwentyFive()],
+		['brief-3-sections.pdf', briefCompactSections(3)],
+		['brief-23-sections.pdf', briefCompactSections(23)],
+		['brief-25-sections.pdf', briefCompactSections(25)],
 	];
 	for (const [name, lines] of fixtures) {
 		const bytes = await drawPage(lines);
 		writeFileSync(join(OUT_DIR, name), bytes);
 		console.log(`Wrote ${join(OUT_DIR, name)}`);
 	}
-	const syllabus = await drawSyllabusPage(syllabusForgedCells());
-	writeFileSync(join(OUT_DIR, 'syllabus-forged.pdf'), syllabus);
-	console.log(`Wrote ${join(OUT_DIR, 'syllabus-forged.pdf')}`);
+	const syllabi: Array<[string, SyllabusCell[]]> = [
+		['syllabus-forged.pdf', syllabusForgedCells()],
+		['syllabus-beyond-25.pdf', syllabusBeyondTwentyFiveCells()]
+	];
+	for (const [name, cells] of syllabi) {
+		const bytes = await drawSyllabusPage(cells);
+		writeFileSync(join(OUT_DIR, name), bytes);
+		console.log(`Wrote ${join(OUT_DIR, name)}`);
+	}
 }
 
 void main();

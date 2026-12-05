@@ -134,6 +134,20 @@ describe('Extraction detection edge cases on forged fixtures', () => {
 		expect(prompts[0]).toContain('One Topic with a joined name, not two.');
 	});
 
+	it('detects a Section numbered above 25 within the generic bound', async () => {
+		const { status, stdout, out } = await runFixture('brief-beyond-25.pdf', [
+			sixFieldReply('A fictional landmark above the old cap.')
+		]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Extracted 1 sections and 1 topics.');
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.sections.map((section) => [section.number, section.name])).toEqual([
+			[101, 'Example Centenary']
+		]);
+		expect(content.sections[0].topics.map((topic) => topic.name)).toEqual(['Beyond-Bound Landmark']);
+	});
+
 	it('warns and writes an empty file when the Brief has no Sections at all', async () => {
 		const { status, stderr, out } = await runFixture('brief-no-sections.pdf', []);
 

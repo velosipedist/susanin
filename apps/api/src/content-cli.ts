@@ -13,11 +13,6 @@ export const DEFAULT_CONTENT_FILE = fileURLToPath(
 	new URL('../../../_local/content.yaml', import.meta.url)
 );
 
-/** The instance vocabulary, shared by every content CLI's usage text. */
-export const INSTANCE_USAGE = `Instances (exactly one is required):
-  --dev              Local dev database: data/susanin-dev.db under apps/api
-  --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db`;
-
 export const FILE_OPTION_USAGE =
 	'  --file <path>      YAML content file (default: _local/content.yaml at the repo root)';
 
@@ -26,6 +21,11 @@ export type ContentCliOptions = {
 	filePath: string;
 	/** The caller's own boolean flags that were present, e.g. --reset-progress. */
 	flags: ReadonlySet<string>;
+};
+
+export type ContentCliParseOptions = {
+	/** When true, --file is required instead of defaulting to _local/content.yaml. */
+	requireFile?: boolean;
 };
 
 /**
@@ -38,7 +38,8 @@ export type ContentCliOptions = {
 export function parseContentCliArgs(
 	argv: string[],
 	usage: string,
-	booleanFlags: readonly string[] = []
+	booleanFlags: readonly string[] = [],
+	options: ContentCliParseOptions = {}
 ): ContentCliOptions | null {
 	if (argv.includes('--help')) {
 		console.log(usage);
@@ -51,7 +52,7 @@ export function parseContentCliArgs(
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
 
-		let filePath = DEFAULT_CONTENT_FILE;
+		let filePath: string | null = options.requireFile ? null : DEFAULT_CONTENT_FILE;
 		const flags = new Set<string>();
 
 		for (let index = 0; index < argv.length; index += 1) {
@@ -71,14 +72,30 @@ export function parseContentCliArgs(
 			throw new Error(`Unknown argument: ${argument}`);
 		}
 
+		if (filePath === null) {
+			throw new Error('A Content file path is required: pass --file <yaml>.');
+		}
+
 		return { instance, filePath, flags };
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(usage);
-		process.exitCode = 1;
+		reportUsageError(error, usage);
 		return null;
 	}
+}
+
+/** Reports an argument error with the command's usage text and a failing exit code. */
+export function reportUsageError(error: unknown, usage: string): void {
+	console.error(error instanceof Error ? error.message : String(error));
+	console.error('');
+	console.error(usage);
+	process.exitCode = 1;
+}
+
+/** Reports an invalid Content file, naming its path and the offending lines. */
+export function reportInvalidContent(filePath: string, error: ContentFormatError): void {
+	console.error(`Invalid content file ${filePath}:`);
+	console.error(error.message);
+	process.exitCode = 1;
 }
 
 export type ContentLoadResult =
@@ -108,10 +125,44 @@ export function loadContentFile(filePath: string): ContentLoadResult {
 		return { status: 'loaded', content: parseContent(text) };
 	} catch (error) {
 		if (error instanceof ContentFormatError) {
-			console.error(`Invalid content file ${filePath}:`);
-			console.error(error.message);
-			process.exitCode = 1;
+			reportInvalidContent(filePath, error);
 			return { status: 'invalid' };
+		}
+		throw error;
+	}
+}
+
+/**
+ * Reads and validates the Content file for a command that cannot proceed
+ * without it. A missing or invalid file names the path, sets a failing exit
+ * code and points at tour:parse:topics; the caller touches nothing.
+ */
+export function loadRequiredContentFile(filePath: string): ContentFile | null {
+	let text: string;
+	try {
+		text = readFileSync(filePath, 'utf8');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			console.error(`Content file not found at ${filePath}.`);
+			console.error(
+				'Run pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> first, or pass an existing --file.'
+			);
+			process.exitCode = 1;
+			return null;
+		}
+		throw error;
+	}
+
+	try {
+		return parseContent(text);
+	} catch (error) {
+		if (error instanceof ContentFormatError) {
+			reportInvalidContent(filePath, error);
+			console.error(
+				'Fix the file or regenerate it with pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>.'
+			);
+			process.exitCode = 1;
+			return null;
 		}
 		throw error;
 	}

@@ -10,7 +10,11 @@
 		"test": "vitest run",
 		"import:content": "node --env-file-if-exists=../../.env --import tsx src/import/cli.ts",
 		"extract:content": "node --env-file-if-exists=../../.env --import tsx src/extract/cli.ts",
+		"db:init": "node --env-file-if-exists=../../.env --import tsx src/init/cli.ts",
 		"db:reset": "node --env-file-if-exists=../../.env --import tsx src/reset/cli.ts",
+		"tour:parse:sides": "node --env-file-if-exists=../../.env --import tsx src/sides/cli.ts",
+		"tour:parse:topics": "node --env-file-if-exists=../../.env --import tsx src/topics/cli.ts",
+		"tour:persist": "node --env-file-if-exists=../../.env --import tsx src/persist/cli.ts",
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {

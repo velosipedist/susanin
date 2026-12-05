@@ -116,6 +116,36 @@ describe('provisioning content from the YAML fixture', () => {
 		close();
 	});
 
+	it('accepts a Section number above 25 at the generic upper bound', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		const file = join(cwd, 'beyond.yaml');
+		writeFileSync(
+			file,
+			[
+				'sections:',
+				'  - number: 999',
+				'    name: Example Centenary',
+				'    group: A',
+				'    topics:',
+				'      - name: Beyond-Bound Landmark',
+				'        fields:',
+				'          what:',
+				'            text: A fictional landmark above the old cap.',
+				''
+			].join('\n')
+		);
+
+		const { status, stdout } = runImport(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Imported 1 sections and 1 topics.');
+		const { db, close } = openDatabase(devFile(cwd));
+		expect(db.select().from(sections).all()).toEqual([{ number: 999, name: 'Example Centenary' }]);
+		expect(db.select().from(groupSections).all()).toEqual([{ groupName: 'A', sectionNumber: 999 }]);
+		close();
+	});
+
 	it('re-import overwrites admin edits: the file is the source of truth', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
@@ -315,6 +345,26 @@ describe('invalid content files leave the database untouched', () => {
 			name: 'an unknown field key',
 			yaml: 'sections:\n  - number: 1\n    name: S\n    topics:\n      - name: T\n        fields:\n          whatt:\n            text: typo\n',
 			message: /whatt/
+		},
+		{
+			name: 'a zero section number',
+			yaml: 'sections:\n  - number: 0\n    name: S\n',
+			message: /sections\.0\.number/
+		},
+		{
+			name: 'a negative section number',
+			yaml: 'sections:\n  - number: -1\n    name: S\n',
+			message: /sections\.0\.number/
+		},
+		{
+			name: 'a non-integer section number',
+			yaml: 'sections:\n  - number: 1.5\n    name: S\n',
+			message: /sections\.0\.number/
+		},
+		{
+			name: 'a section number above the generic bound',
+			yaml: 'sections:\n  - number: 1000\n    name: S\n',
+			message: /sections\.0\.number/
 		},
 		{
 			name: 'a duplicate section number',
