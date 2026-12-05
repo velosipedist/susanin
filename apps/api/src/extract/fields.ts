@@ -1,5 +1,5 @@
 import { FIELD_KEYS, type FieldKey } from '@susanin/shared';
-import type { ContentField } from '../import/content';
+import type { ContentField } from '../content';
 
 /** The model's answer was not usable Field JSON; nothing may be written for it. */
 export class ExtractionError extends Error {

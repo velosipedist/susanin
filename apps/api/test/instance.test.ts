@@ -206,35 +206,3 @@ describe('the API process boundary', () => {
 		expect(stderr).toMatch(/SUSANIN_INSTANCE must be dev or prod/);
 	});
 });
-
-describe('the import CLI process boundary', () => {
-	it('exits nonzero with usage when no instance is supplied', () => {
-		const { status, stderr } = runApiScript('src/import/cli.ts', []);
-
-		expect(status).toBe(1);
-		expect(stderr).toMatch(/instance is required.*--dev or --prod/);
-		expect(stderr).toMatch(/Usage: pnpm import:content --dev\|--prod/);
-	});
-
-	it('rejects doubled and conflicting instance flags', () => {
-		for (const args of [['--dev', '--dev'], ['--dev', '--prod']]) {
-			const { status, stderr } = runApiScript('src/import/cli.ts', args);
-			expect(status).toBe(1);
-			expect(stderr).toMatch(/exactly one of --dev or --prod/);
-		}
-	});
-
-	it('no longer accepts a --db override; the instance owns the database', () => {
-		const { status, stderr } = runApiScript('src/import/cli.ts', ['--dev', '--db', 'x.db']);
-
-		expect(status).toBe(1);
-		expect(stderr).toMatch(/Unknown argument: --db/);
-	});
-
-	it('shows the instance vocabulary in --help', () => {
-		const { status, stdout } = runApiScript('src/import/cli.ts', ['--help']);
-
-		expect(status).toBe(0);
-		expect(stdout).toMatch(/--dev\|--prod/);
-	});
-});

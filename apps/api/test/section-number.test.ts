@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SECTION_NUMBER, parseSectionNumber } from '../src/import/content';
+import { MAX_SECTION_NUMBER, parseSectionNumber } from '../src/content';
 
 describe('the shared Section-number parser', () => {
 	it('accepts integers from 1 through the generic bound', () => {

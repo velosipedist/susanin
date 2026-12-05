@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Group } from '@susanin/shared';
 import { contentReport, type ContentReport } from '../content-report';
-import type { ContentSection, ContentTopic } from '../import/content';
+import type { ContentSection, ContentTopic } from '../content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
 import {

@@ -9,8 +9,8 @@ import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import { ensureGroups } from '../src/db/groups';
 import { topicFields, topics } from '../src/db/schema';
-import { parseContent, type ContentFile } from '../src/import/content';
-import { importContent } from '../src/import/import-content';
+import { parseContent, type ContentFile } from '../src/content';
+import { persistContent } from '../src/persist/persist';
 import { expectGroupsOnly, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
@@ -50,7 +50,7 @@ export function createTestApi(
 	ensureGroups(db);
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
-		importContent({ db, content, resetProgress: false });
+		persistContent({ db, content });
 	}
 	const config = testConfig(overrides);
 	const app = createApp({ db, config, oidc: deps.oidc });

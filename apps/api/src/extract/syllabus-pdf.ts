@@ -1,5 +1,5 @@
 import type { Side } from '@susanin/shared';
-import { parseSectionNumber } from '../import/content';
+import { parseSectionNumber } from '../content';
 import { filledPathBoxes } from './pdf-geometry';
 import {
 	clusterByBaseline,

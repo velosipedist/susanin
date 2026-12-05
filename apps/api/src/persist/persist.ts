@@ -6,7 +6,7 @@ import { insertSectionTopics, upsertSection, type ContentWriter } from '../db/co
 import { countRows, fieldStateCounts, type FieldStateCounts } from '../db/counts';
 import { missingGroups } from '../db/groups';
 import { fieldStates, groupSections, sections, topicFields, topics } from '../db/schema';
-import type { ContentFile, ContentSection } from '../import/content';
+import type { ContentFile, ContentSection } from '../content';
 
 export class PersistGroupsMissingError extends Error {
 	constructor(missing: readonly Group[]) {

@@ -51,5 +51,5 @@ every stored section.
 Consequences: manual maintenance between full reinstalls happens in the admin
 app, and those edits are overwritten by the next persist; carrying them forward
 would need a database-to-content-file export/merge. The old `db:reset`,
-`import:content`, `extract:content` and `--syllabus` paths are retired. Tests
-keep synthetic fixtures; they are not tour data.
+`import:content`, `extract:content` and combined `extract:content --syllabus`
+paths are retired. Tests keep synthetic fixtures; they are not tour data.

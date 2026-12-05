@@ -1,5 +1,5 @@
 import { FIELD_KEYS } from '@susanin/shared';
-import type { ContentFile } from './import/content';
+import type { ContentFile } from './content';
 
 /** The Section, Topic and Field counts every content command reports. */
 export type ContentReport = {
@@ -39,7 +39,7 @@ export function contentReport(content: ContentFile): ContentReport {
 }
 
 /** The past-tense verb a content command prefixes its report with. */
-export type ContentReportVerb = 'Imported' | 'Extracted' | 'Parsed' | 'Persisted';
+export type ContentReportVerb = 'Parsed' | 'Persisted';
 
 /** The two report lines every content command shares, prefixed by its verb. */
 export function formatContentReport(report: ContentReport, verb: ContentReportVerb): string {

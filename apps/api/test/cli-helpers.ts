@@ -19,9 +19,9 @@ import {
 	topicFields,
 	topics
 } from '../src/db/schema';
-import { parseContent } from '../src/import/content';
-import { importContent } from '../src/import/import-content';
+import { parseContent } from '../src/content';
 import { INSTANCE_ENV } from '../src/instance';
+import { persistContent } from '../src/persist/persist';
 import { writeTopicFieldStates } from '../src/store/field-states';
 
 const require = createRequire(import.meta.url);
@@ -168,15 +168,15 @@ export function provisionGroups(cwd: string, file: string = devFile(cwd)): void 
 }
 
 /**
- * Provisions a fresh database the way db:reset does: ensure the five Groups,
- * then import the committed YAML fixture through the real import path.
+ * Provisions a fresh database the way the four-step pipeline does: ensure the
+ * five Groups, then persist the committed YAML fixture through the real write path.
  */
 export function provisionFixtureContent(db: SusaninDatabase): void {
 	ensureGroups(db);
-	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
+	persistContent({ db, content: parseContent(fixtureText) });
 }
 
-/** Provisions Groups plus the committed fixture through the real import path. */
+/** Provisions Groups plus the committed fixture through the real persist path. */
 export function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
 	const { db, close } = openDatabase(file);
 	provisionFixtureContent(db);

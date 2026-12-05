@@ -309,7 +309,7 @@ export type AdminDashboardResponse = {
 	totalSections: number;
 };
 
-/** How many sections a group currently holds. Other than five is a visible mistake, not a block. */
+/** How many sections a group currently holds; the split is bootstrapped, not assumed. */
 export type AdminGroupSectionCount = {
 	group: Group;
 	sectionCount: number;

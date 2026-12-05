@@ -100,7 +100,7 @@ async function showGroupChoice(chatId: number, state: ChatState, intro: string):
 	await sendPanel(
 		chatId,
 		state,
-		`${intro}\n\nPick the group whose five sections you study.`,
+		`${intro}\n\nPick the group whose sections you study.`,
 		groupKeyboard(state.group)
 	);
 }

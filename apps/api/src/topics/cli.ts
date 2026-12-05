@@ -9,7 +9,7 @@ import {
 import { formatContentReport } from '../content-report';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
-import { ContentFormatError } from '../import/content';
+import { ContentFormatError } from '../content';
 import { formatPipelineChecklist, PipelinePrerequisiteError } from '../pipeline/checklist';
 import { parseTopics } from './parse-topics';
 

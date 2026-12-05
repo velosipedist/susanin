@@ -1,23 +1,24 @@
 # Susanin
 
-Susanin drills the facts of a fixed Hong Kong Island coach tour: learners train
-the six Fields of every Topic in their Group's Sections through a Telegram Mini
-App, while admins correct the shared content in a desktop app.
+Susanin drills the facts of a fixed coach tour: learners train the six Fields of
+every Topic in their Group's Sections through a Telegram Mini App, while admins
+correct the shared content in a desktop app.
 
 The repository holds the full V1 study loop (issues #3–#12), the dev runner
 and SSH tunnel (issues #14–#17), and the explicit-state rework (PRD #20,
 issues #21–#24): a real API over SQLite, Telegram Onboarding that remembers
 accounts, a signed session cookie for the Mini App, the B-layout learner home
 reading from the database, topic cards that write a complete card atomically,
-Learn new / Repeat gaps runs, the no-pagination 25-Section list, and an admin
+Learn new / Repeat gaps runs, the no-pagination Section list, and an admin
 dashboard behind Telegram OIDC sign-in with a section and topic editor whose
 save-time Keep/Reset choice protects graded progress — plus two named database
-instances (`--dev` / `--prod`), one-command provisioning (`pnpm db:reset`),
-single-file YAML content import, and no browser demo mode.
-[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) records those
-decisions. A new maintainer can provision and walk the whole product from this
-README alone: start with [Provisioning with db:reset](#provisioning-with-dbreset)
-and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
+instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
+browser demo mode.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) and
+[ADR 0009](docs/adr/0009-four-step-tour-installation.md) record those decisions.
+A new maintainer can install and walk the whole product from this README alone:
+start with [Installing the Tour](#installing-the-tour) and the
+[Manual E2E walkthrough](#manual-e2e-walkthrough).
 
 ## What works
 
@@ -31,8 +32,8 @@ and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
   reads the account, its group and the group's sections from `GET /api/home`.
 - The home layout is the B layout from the prototype: the Telegram first name
   (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the in-scope stops with bars and percentages, and the
-  pinned **All 25 sections** footer.
+  **Repeat gaps**, the in-scope stops with bars and percentages, and the pinned
+  **All N sections** footer, where N is the filled-Section count (hidden at zero).
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
   reveal control, Next and Back. A complete card is written atomically; a partial
@@ -44,22 +45,23 @@ and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
   boundaries, and exhausting a run returns home to a green, dismissible
   run-finished note under the overall progress bar. Repeat with no gaps stays home
   with a nothing-to-repeat message.
-- **All 25 sections** opens the full list without pagination or a "My five" tab.
+- **All N sections** opens the full list of filled Sections without pagination.
   Every row shows its number, name, progress bar and counts, marks whether it is
-  in the learner's group, and starts the same single-section run when tapped. A
-  section with no authored content says so and cannot be trained.
-- Content is provisioned explicitly: `pnpm db:reset` wipes to the five Groups
-  and imports the YAML content file, and `pnpm import:content` replaces content
-  from the file. The API itself seeds nothing; admins correct content in the
-  editor between imports.
+  in the learner's group, and starts the same single-section run when tapped.
+  Sections with no authored content are not shown to learners.
+- Content is installed explicitly through the four-step pipeline: `db:init`
+  provisions structure, `tour:parse:sides` and `tour:parse:topics` build the
+  Content file, and `tour:persist` replaces the database's tour content from it.
+  The API itself seeds nothing; admins correct content in the editor between
+  persist runs.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
 - Every `/api/admin/*` data route checks `ADMIN_IDS` (or the stored admin flag)
   on the request itself, so a signed-in non-admin gets 403 even on a direct call.
-- The dashboard lists all 25 sections in one table with topic count, authored /
-  not-applicable / empty field counts, and a status that marks a section with no
-  authored content.
+- The dashboard lists every stored section in one table with topic count,
+  authored / not-applicable / empty field counts, and a status that marks a
+  section with no authored content.
 - Selecting a section name opens the editor: the section name, each topic's name
   and side, and its six field texts are editable, and any field can be marked not
   applicable or unmarked. **Review save** shows the changed section name, topics
@@ -78,8 +80,8 @@ and the [Manual E2E walkthrough](#manual-e2e-walkthrough).
   any learner has graded first asks Keep or Reset, and the topic and its states
   are removed either way.
 - The cohort map assigns each section to at most one group A–E, or leaves it
-  unassigned. Each group shows its section count; a count other than five is
-  highlighted but never blocks the change.
+  unassigned. Each group shows its section count; the split is bootstrapped at
+  installation and the counts never block a change.
 - The people list shows every account's Telegram id, display name, group and the
   number of sections touched (at least one field state in that section). An admin
   moves a learner between groups without touching progress, and grants or revokes
@@ -266,10 +268,10 @@ pnpm api --dev
 Like the full-stack runner, the standalone API requires `--dev` or `--prod`
 (or `SUSANIN_INSTANCE=dev|prod` in the environment, for a service manager).
 It only opens the instance's database file, applies the committed Drizzle
-migrations and listens on `API_PORT`; it seeds nothing. Provision the database
-with `pnpm db:reset --dev|--prod` (see
-[Provisioning with db:reset](#provisioning-with-dbreset)). The startup log names
-the instance and the database file it opened.
+migrations and listens on `API_PORT`; it seeds nothing. Initialize the database
+with `pnpm db:init --dev|--prod` and install the Tour with the pipeline (see
+[Installing the Tour](#installing-the-tour)). The startup log names the instance
+and the database file it opened.
 
 ## 5. Serve the Mini App
 
@@ -330,11 +332,12 @@ The whole lifecycle is walked by hand with real Telegram — the browser demo
 mode is gone, so there is no fake-account shortcut
 ([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
 
-1. **Provision.** `pnpm db:reset --dev` wipes the dev instance down to the five
-   Groups and imports the YAML content file
-   ([shape](docs/content-format.md)). With `_local/content.yaml` (or
-   `--file <path>`) present, one command yields a walkthrough-ready database;
-   without it the Groups-only database is still runnable — Onboarding
+1. **Install.** Run the four-step pipeline against the dev instance
+   ([details](#installing-the-tour)): `pnpm db:init --dev`, then
+   `pnpm tour:parse:sides`, `pnpm tour:parse:topics` and
+   `pnpm tour:persist --dev --file <content.yaml>`
+   ([shape](docs/content-format.md)). With a Content file the result is
+   walkthrough-ready; a Groups-only database is still runnable — Onboarding
    completes, Scope is empty, no cards.
 2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
    `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` set (see
@@ -352,11 +355,11 @@ mode is gone, so there is no fake-account shortcut
    and verify the dashboard counts and the people list's touched-Section
    counts.
 
-To rehearse first open again, re-run `pnpm db:reset --dev`: every Account,
+To rehearse first open again, run `pnpm db:init --wipe --dev`: every Account,
 Field State and Group membership is wiped, so the bot asks for the Invite Code
-again. To refresh content for learners who stay onboarded, use
-`pnpm import:content --dev --reset-progress` instead — Accounts and memberships
-survive, verdicts do not.
+again. To refresh content for learners who stay onboarded, re-run
+`pnpm tour:persist --dev --file <content.yaml>` — Accounts and memberships
+survive, verdicts are reset.
 
 ## Data model
 
@@ -373,31 +376,118 @@ with committed migrations in `apps/api/drizzle/`:
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived.
 
-## Provisioning with db:reset
+## Installing the Tour
 
-`db:reset` is the one-command provisioning path. It creates the database and
-applies migrations if missing, wipes every Account (cascading Field States and
-Group memberships), invite attempt, Section, Topic, Field and group→section
-assignment, keeps and ensures the five Groups A–E, then runs the YAML content
-import:
+Four commands are the only installation path, and every file argument is
+required — no command reads or writes a `_local` default. The two parse steps run
+locally, never open a database and take no instance flag; `db:init` and
+`tour:persist` each target exactly one instance. The file shapes and every
+rerun rule are specified in [docs/content-format.md](docs/content-format.md).
+
+### 1. Provision structure: `db:init`
 
 ```sh
-pnpm db:reset --dev
-# prod shows the exact destruction counts and requires typing "prod":
-pnpm db:reset --prod
+pnpm db:init --dev
+pnpm db:init --prod
 ```
 
-- The instance flag is required, exactly as for the API and the importer; dev
-  is the fixed local file, prod honours `DATABASE_FILE`.
-- Dev never prompts, and reset proceeds whether or not the stack is running.
-- A missing content file is a console warning with a successful exit code: the
-  Groups-only database is still runnable — Onboarding completes, Scope is
-  empty, no cards.
-- On prod, the prompt shows Accounts (learners/admins), Group memberships,
-  Field States (learned/unlearned), Sections and Topics. A wrong answer or EOF
-  aborts with a nonzero exit and nothing changed.
-- This is one of three distinct "resets" — see
-  [The three resets, kept distinct](#the-three-resets-kept-distinct).
+This creates the database if missing, applies every committed migration and
+ensures the five Groups A–E. It installs no tour content: no Sections, Topics,
+Fields, group map or tour identity lives in code or a seed. Rerunning is additive
+and idempotent, and a Groups-only database is runnable — Onboarding completes,
+Scope is empty, no cards. The API only opens and migrates; `db:init` is the sole
+provisioning path.
+
+`db:init --wipe` is the explicit destructive rebuild: it drops every user table
+including the migration journal, re-runs the migrations and recreates only the
+five Groups. Dev never prompts; on prod it shows exact destruction counts and
+requires typing `prod`. A wrong answer or EOF aborts nonzero with nothing
+touched and never creates the file.
+
+### 2. Parse the Syllabus: `tour:parse:sides`
+
+```sh
+pnpm tour:parse:sides --syllabus path/to/syllabus.pdf --out path/to/sides.json
+```
+
+The Syllabus table gives each Topic its Side. The row number is the Section, the
+vertical rulings give the column boundaries, and each numbered commentary item is
+assigned left, supplementary or right by its x-position; sub-bullets and
+continuation lines are excluded. The flat cache (`<section>.<item>` → side or
+null) is hand-editable. An existing cache is left untouched unless `--force` is
+passed, so corrections survive an accidental rerun.
+
+### 3. Parse the Brief: `tour:parse:topics`
+
+```sh
+pnpm tour:parse:topics \
+  --brief path/to/brief.pdf \
+  --sides path/to/sides.json \
+  --out path/to/content.yaml
+```
+
+This performs Extraction. It detects Sections from standalone `Section N – name`
+lines and Topics from underlined headings, takes every Side from the Sides cache,
+authors the six Fields per new Topic with one sequential DeepSeek call each, and
+writes the Content file — the durable Field cache and the only persist input.
+Existing Topics under the same Section number and name are skipped verbatim, so
+a rerun spends no model calls; `--force-regenerate-fields` re-authors them. Every
+Side is re-derived from the cache on every run. The file is merged, never
+replaced: Sections and Topics the Brief does not detect survive, and the first
+run splits all detected Sections evenly across A–E in number order, extras to
+earlier Groups, writing the initial `group:` values. Reruns preserve every
+assignment, including an explicit null, and fill only Sections with no key. The
+file is written through a temporary file and atomic rename after each completed
+Topic, so a crash keeps every finished Topic and loses at most the in-flight one.
+
+Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`);
+`DEEPSEEK_API_BASE` defaults to the provider's public endpoint. Per-Topic
+progress goes to stderr and the final report to stdout. A long run retries HTTP
+errors, connection failures and timeouts per Topic with 2s/4s/8s backoff,
+honouring `Retry-After`; the fourth error on one Topic crashes the run. Malformed
+or whitespace-only model JSON, and any Field answer over the 500-character hard
+limit, get exactly one re-attempt; a second failure crashes immediately. On a
+crash the completed work is preserved, a stderr summary names what is missing and
+the exit code is nonzero, so a rerun picks up where it stopped.
+
+Detection handles the Brief's layout: table-of-contents leaders never become
+Sections, wrapped Section names join, front and back matter are ignored,
+multi-line underlined headings join into one Topic name, and PDF artifacts such
+as split superscripts are cleaned. A Topic the Syllabus does not name keeps its
+Side unset — distinct from supplementary — and is listed in a stderr warning so
+an admin can fix the cache. The copyrighted Brief/Syllabus PDFs stay gitignored;
+only synthetic and forged fixtures are committed under
+`apps/api/test/fixtures/pdf/`.
+
+### 4. Persist the Content file: `tour:persist`
+
+```sh
+pnpm tour:persist --dev --file path/to/content.yaml
+pnpm tour:persist --prod --file path/to/content.yaml
+```
+
+Persist is deterministic: no model, no network. In one transaction it resets
+every Field State, deletes Sections the file does not name with their Topics,
+assignments and verdicts, upserts the file's Sections, and replaces their Topics,
+Fields and Sides. A present `group` replaces the stored assignment, an explicit
+`group: null` clears it, and an absent key preserves it. Accounts, Group
+memberships and invite attempts are kept. The file is the whole truth: a partial
+file produces a partial Tour, and persist overwrites admin content edits made
+since the previous persist. Groups A–E must already exist; otherwise persist
+refuses and points at `db:init`.
+
+Dev never prompts. On prod, persist shows the exact progress and content counts
+it will destroy or replace and requires typing `prod`; any other answer or EOF
+aborts nonzero with nothing written. Each command prints the four-step checklist
+with its completed and missing steps.
+
+### The destructive paths stay distinct
+
+| Operation | What it destroys | What it keeps |
+| --- | --- | --- |
+| `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure — the five Groups A–E |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
 ### First boot on the VPS
 
@@ -410,19 +500,19 @@ an intentional provisioning step. Once, on the VPS, in the deployed checkout
 with `DATABASE_FILE` pointing at the production file:
 
 ```sh
-DATABASE_FILE=/var/lib/susanin/susanin.db pnpm db:reset --prod
+DATABASE_FILE=/var/lib/susanin/susanin.db pnpm db:init --prod
+DATABASE_FILE=/var/lib/susanin/susanin.db pnpm tour:persist --prod --file /path/to/content.yaml
 ```
 
-The prompt shows the exact destruction counts (all zero on a fresh file) and
-requires typing `prod`; an aborted confirmation changes nothing and never even
-creates the file. Bring the extracted YAML to the VPS and pass
-`--file /path/to/content.yaml` to provision content in the same command;
-without a content file the database is Groups-only and Onboarding still
-completes. The systemd unit supplies `SUSANIN_INSTANCE=prod` and the same
-`DATABASE_FILE`, so the running API opens exactly the provisioned file.
-Deploys never touch the database; later content refreshes use
-`pnpm import:content --prod` with the same `DATABASE_FILE` (and
-`--reset-progress` once learners have graded anything).
+Parse the documents locally, upload only the Content file, and keep the Sides
+cache off the server. The persist prompt shows the exact counts and requires
+typing `prod`; an aborted confirmation changes nothing. Without a Content file
+the database stays Groups-only and Onboarding still completes. The systemd unit
+supplies `SUSANIN_INSTANCE=prod` and the same `DATABASE_FILE`, so the running API
+opens exactly the provisioned file. Deploys never touch the database; later
+content refreshes upload a new Content file and re-run `tour:persist` (accounts
+survive, progress resets). A full rebuild including accounts is
+`db:init --wipe --prod` followed by a new persist.
 
 ## Temporary deploy: isusanin.konev.hk (Piku)
 
@@ -454,7 +544,7 @@ One-time prerequisites:
 | --- | --- |
 | `pnpm deploy:tmp:setup` | One-time: install secrets on the VPS, first push, nginx site + certbot, provision, health checks |
 | `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, reload nginx, health checks |
-| `bash scripts/deploy-isusanin.sh provision` | Copy `_local/content.yaml` up and re-run `db:reset --prod` (typed `prod` confirmation) |
+| `bash scripts/deploy-isusanin.sh provision` | Run `db:init --prod`, copy `_local/content.yaml` up and run `tour:persist --prod` (typed `prod` confirmation) |
 | `bash scripts/deploy-isusanin.sh logs [web\|bot]` | Tail the VPS logs |
 | `bash scripts/deploy-isusanin.sh status` | Piku process counts and the public health check |
 | `bash scripts/deploy-isusanin.sh bot-off` / `bot-on` | Scale the VPS bot to 0 / 1 |
@@ -474,119 +564,6 @@ conf directory, so each deploy's generated vhost is enabled automatically
 and the script only reloads nginx. Secrets are never committed: they live in
 `~piku/.piku/envs/isusanin/ENV` (piku-owned, mode 600), installed by setup.
 
-## Extracting content from the Brief PDF
-
-`pnpm extract:content` performs Extraction: it turns a Brief PDF into the content
-YAML that `import:content` consumes, so an admin does not transcribe the Tour by
-hand. It detects Sections from standalone `Section N – name` lines and Topics from
-underlined headings, authors the six Fields per Topic with one sequential DeepSeek
-call each (the Brief is authoritative; the web fills askable gaps only), and
-validates the result against the import schema before writing.
-
-```sh
-pnpm extract:content path/to/brief.pdf
-# or with an explicit output file:
-pnpm extract:content path/to/brief.pdf --out _local/content.yaml
-# assign Sides from the Syllabus table:
-pnpm extract:content path/to/brief.pdf --syllabus path/to/syllabus.pdf
-# reprocess Topics already in the output file:
-pnpm extract:content path/to/brief.pdf --overwrite-existing-topics
-```
-
-Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`); `DEEPSEEK_API_BASE`
-defaults to the provider's public endpoint. `--out` defaults to
-`_local/content.yaml` at the repo root. Extraction never opens the database, so it
-needs no instance flag. Per-Topic progress goes to stderr and the final report to
-stdout.
-
-Re-runs are safe: a Topic already present under the same Section number and name
-is skipped verbatim — keeping its authored Fields, Unwritten Fields and stored
-Side — and makes no model call. The output is always merged, never replaced:
-existing Group assignments, Sections absent from this Brief, and existing Topics
-the parser failed to detect (appended after the detected ones, with a warning) all
-survive. New Sections are left unassigned. When the output file exists and stdin
-is a real TTY, the run asks before any API spend — "N existing topics will be
-skipped, M will be processed. Overwrite existing topics? [y/N]" — and yes is
-equivalent to `--overwrite-existing-topics`. Piped (non-TTY) runs never prompt and
-default to skipping, so automation never overwrites silently.
-
-A long run survives transient blips and surfaces broken Topics instead of burning
-budget silently. HTTP error codes, connection failures and timeouts are retried per
-Topic with 2s/4s/8s backoff, honoring `Retry-After`; the counter resets for each new
-Topic and the fourth error on one Topic crashes the run. Malformed or whitespace-only
-model JSON, and any Field answer over the 500-character hard limit, get exactly one
-re-attempt; a second failure crashes immediately. On any crash the YAML of all
-completed Topics is written (merged with existing content), a stderr summary lists
-what is missing, and the exit code is non-zero — so a re-run picks up where the crash
-left off.
-
-Detection handles the Brief's layout: table-of-contents leaders never become
-Sections, wrapped Section names join, front and back matter are ignored,
-multi-line underlined headings join into one Topic name, and PDF artifacts such
-as split superscripts are cleaned so the Brief text reads clean English. The
-copyrighted Brief/Syllabus PDFs stay gitignored; the user-cleared test samples and
-the forged unhappy-path fixtures are committed under `apps/api/test/fixtures/pdf/`.
-
-Sides come only from the Syllabus, their one legitimate source. `--syllabus` parses
-the table PDF — the row number is the Section number, the vertical rulings give the
-column boundaries, and each numbered commentary item is assigned left,
-supplementary or right by its x-position (sub-bullets and continuation lines are
-excluded) — into a local `syllabus-cache.json` beside the output YAML. Passing the
-flag always rebuilds the cache so corrections propagate; a run without the flag
-reuses an existing cache; no cache and no flag leaves every Side unset. Each new
-Topic's Side is its normalized-exact match in the cache (case, punctuation,
-diacritics and simple plurals ignored). A name the Syllabus does not match stays
-null — distinct from supplementary — and is listed in a stderr warning so the admin
-can fix the mismatch by hand; a null Side is omitted from the YAML, never invented.
-Skipped Topics keep their stored Side regardless of the cache.
-
-## Importing content from YAML
-
-The content importer provisions the Tour from a single YAML file: sections with
-their group assignment, topics in route order with their side, and all six field
-answers per topic, with per-field Marked not applicable distinct from unwritten
-text. The shape is specified in [docs/content-format.md](docs/content-format.md),
-with a committed example fixture at
-[`apps/api/test/fixtures/content.yaml`](apps/api/test/fixtures/content.yaml)
-(invented content, not verified Tour facts).
-
-The copyrighted PDFs stay out of the repository: extract them locally into the
-gitignored `_local/` directory, then run:
-
-```sh
-pnpm import:content --dev
-# or with an explicit file, against the prod instance:
-pnpm import:content --prod --file /path/to/content.yaml
-```
-
-The instance flag is required and selects the database exactly as for the API:
-dev is the fixed local file, prod honours `DATABASE_FILE`. There is no separate
-database-path flag. `--file` defaults to `_local/content.yaml` at the repo root.
-
-- The file is the source of truth: import transactionally replaces sections,
-  topics, sides, field texts and not-applicable flags, and the file's group
-  assignment per section wins over the stored cohort map. Re-import overwrites
-  admin UI edits.
-- Import never creates Groups; they are structure, owned by provisioning. When
-  they are absent it refuses and points at `db:reset`.
-- A missing content file is a console warning with a successful exit code;
-  nothing is touched.
-- The importer refuses to run while any Field State exists. `--reset-progress`
-  wipes every learner verdict first while keeping Accounts and Group
-  memberships. On prod it shows the exact progress counts and requires typing
-  `prod`; a wrong answer or EOF aborts with nothing changed.
-
-## The three resets, kept distinct
-
-Three different operations are called "reset"; they are not interchangeable
-([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
-
-| Operation | What it wipes | What it keeps |
-| --- | --- | --- |
-| `pnpm db:reset --dev\|--prod` | All data: Accounts, Field States, Group memberships, invite attempts, Sections, Topics, Fields and group→section assignments | The structure — the five Groups A–E — then imports content from the YAML file |
-| `pnpm import:content --dev\|--prod --reset-progress` | Every Field State | Accounts and Group memberships; content is replaced from the file |
-| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
-
 ## Tests
 
 ```sh
@@ -594,54 +571,58 @@ pnpm test
 ```
 
 The API tests boot the Hono app in-process against a fresh in-memory SQLite
-database per test, provisioned through ensure-Groups plus importing the committed
-YAML fixture — the same import path `db:reset` uses. They cover onboarding over
-HTTP (including a Groups-only database with empty Scope), the invite-code failure
-limit, persistent membership, `initData` validation, session rejection, the
-group-required rule, the home payload, the section list, single-section
-cards, atomic whole-topic writes, multi-section run construction for Learn new and
-Repeat gaps, the admin OIDC round trip, dashboard counts, non-admin rejection,
-the cohort map with its unique section assignment, the people list and
-touched-section counts, group moves with progress untouched, in-app promotion and
-demotion on the next request, the editor's load and diff rules (content changes
-versus reorder, side and rename), not-applicable fields disappearing from cards
-and progress, invalid drafts, the 409 refusal with its affected topics and learner
-count without writing anything, the Keep/Reset round trip with Reset clearing
-states across several learners and Keep preserving them, the no-prompt path for a
-reorder, side change or rename, appended empty topics producing no card, dragged
-order reaching cards at once, deletion with and without states and its Keep/Reset
-gate, and the YAML content importer at the process boundary against the committed
-example fixture (section and topic order, sides, all six field answers, file-wins
-re-import, the missing-file warning, progress blocking with `--reset-progress`,
-and the prod typed confirmation's accept/reject/abort flows).
-The `db:reset` CLI is tested at the same process boundary in a temporary working
-directory: fresh-checkout provisioning, the wipe down to Groups-only, the
-missing-file warning, the runnable Groups-only state walked through the real
-Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
-flows including an aborted first boot that never creates the file.
-The `extract:content` CLI is tested at the same process boundary against the
-user-cleared Section and Syllabus samples and forged Brief/Syllabus PDF fixtures,
-with a local fake DeepSeek server (injected through `DEEPSEEK_API_BASE`, no live
-API): the stdout report, per-Topic stderr progress, the one-call-per-Topic wire
-contract, citation stripping, unwritten versus not-applicable Fields, the `--out`
-default, the usage and failure exits, and every detection edge case — TOC decoys,
-wrapped Section names, front and back matter, multi-line underlined headings, the
-3–90 character bounds, duplicate Section numbers, zero-topic warnings and cleaned
-PDF artifacts. The Syllabus slice is proven end-to-end with both cleared samples
-together (deliberately unmatched names yield null Sides and the unmatched-names
-warning) and on forged fixtures: left/supplementary/right assignment by x-position,
-normalized-exact matching, sub-bullet exclusion, the cache lifecycle (rebuild on
-`--syllabus`, reuse without it, unset with neither), a cache null omitted from the
-YAML, and skipped Topics keeping their stored Side.
-The OIDC unit tests verify a signed `id_token` against a local test JWKS and
-reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
-observable behaviour, not private helpers or SQL shapes.
+database per test, provisioned through ensure-Groups plus persisting the
+committed YAML fixture — the same write path `tour:persist` uses. They cover
+onboarding over HTTP (including a Groups-only database with empty Scope), the
+invite-code failure limit, persistent membership, `initData` validation, session
+rejection, the group-required rule, the home payload, the filled-section list,
+single-section cards, atomic whole-topic writes, multi-section run construction
+for Learn new and Repeat gaps, the admin OIDC round trip, dashboard counts,
+non-admin rejection, the cohort map with its unique section assignment, the
+people list and touched-section counts, group moves with progress untouched,
+in-app promotion and demotion on the next request, the editor's load and diff
+rules (content changes versus reorder, side and rename), not-applicable fields
+disappearing from cards and progress, invalid drafts, the 409 refusal with its
+affected topics and learner count without writing anything, the Keep/Reset round
+trip with Reset clearing states across several learners and Keep preserving them,
+the no-prompt path for a reorder, side change or rename, appended empty topics
+producing no card, dragged order reaching cards at once, and deletion with and
+without states and its Keep/Reset gate.
+
+The four command entry points are tested as real subprocesses in temporary
+working directories:
+
+- `db:init`: first dev and prod init, additive reruns over an installed database,
+  `--wipe` down to Groups-only, the runnable Groups-only state walked through the
+  real Onboarding routes, and the prod typed confirmation's accept/reject/abort
+  flows including an aborted first boot that never creates the file.
+- `tour:parse:sides`: cache written, overwrite refused without `--force` and
+  rewritten with it, missing or unreadable PDFs fail without writing, and no
+  database file is touched.
+- `tour:parse:topics`: required arguments, missing or invalid cache, the
+  one-call-per-new-Topic DeepSeek wire contract with citation stripping, existing
+  Topics skipped and re-derived Sides, `--force-regenerate-fields`, the A–E group
+  bootstrap for 25/23/3/0 Sections, crash-safe completed work, the retry budgets,
+  and every detection edge case — TOC decoys, wrapped Section names, front and
+  back matter, multi-line underlined headings, the 3–90 character bounds,
+  duplicate Section numbers, zero-topic warnings and cleaned PDF artifacts.
+- `tour:persist`: full, partial and empty replacement, deletion of absent
+  Sections, progress reset with accounts and memberships kept, present/absent/null
+  Group values, missing Groups, invalid Content files, dev without a prompt, and
+  the prod typed confirmation's accept/reject/abort flows.
+
+A shared pipeline test asserts each command's checklist and prerequisite errors,
+and a retirement test asserts the old scripts and CLI entry points are gone while
+the four new scripts are exposed. The OIDC unit tests verify a signed `id_token`
+against a local test JWKS and reject a wrong issuer, wrong audience, expiry and a
+bad signature. All tests assert observable behaviour, not private helpers or SQL
+shapes.
 
 ## Deliberately not in this build
 
 - Verified Tour content: the committed example fixture is invented, and real
-  facts arrive later via extraction into the YAML file. The importer has not
-  been run against real extracted content in this build.
+  facts arrive through the parse pipeline. The operator verifies real deployment
+  execution, command run-throughs and file uploads manually.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: production deployment is manual per ADR 0004 (build off
   the VPS, rsync, Caddy + systemd). The temporary Piku instance at
@@ -666,8 +647,9 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm deploy:tmp:setup` | One-time setup of the temporary Piku instance (ADR 0008) |
 | `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
-| `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
-| `pnpm extract:content <brief.pdf>` | Extraction: author content YAML from a Brief PDF with DeepSeek |
-| `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
+| `pnpm db:init --dev\|--prod [--wipe]` | Provision structure: schema, migrations and Groups A–E; `--wipe` rebuilds from scratch |
+| `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable Sides cache |
+| `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

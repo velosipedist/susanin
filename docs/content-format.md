@@ -1,28 +1,63 @@
 # Content format
 
-The Tour's content is provisioned from a single YAML file: Sections with their
-Group assignment, Topics in route order with their Side, and all six Field
-answers per Topic. The file is the source of truth — re-import overwrites admin
-UI edits — and import follows the existing Group structure rather than owning it.
+The Tour's content is carried by a single YAML file: Sections with their Group
+assignment, Topics in route order with their Side, and all six Field answers per
+Topic. `tour:parse:topics` creates and updates the file; `tour:persist` installs
+it into one database. The file is the source of truth — persist overwrites admin
+UI edits — and it follows the existing Group structure rather than owning it.
 
 The committed example fixture is
 [`apps/api/test/fixtures/content.yaml`](../apps/api/test/fixtures/content.yaml).
 Every name and fact in it is invented; none of it is verified Tour material. Real
-content is extracted from the copyrighted PDFs into the gitignored `_local/`
-directory (see `pnpm extract:content`) and is never committed.
+content is parsed from the copyrighted PDFs into the gitignored `_local/`
+directory and is never committed.
 
-## Running the import
+## The four-step pipeline
+
+Every path argument is required; no command reads or writes a `_local` default.
 
 ```sh
-pnpm import:content --dev
-# or with an explicit file, against the prod instance:
-pnpm import:content --prod --file /path/to/content.yaml
+# 1. Structure only: schema, migrations and Groups A–E.
+pnpm db:init --dev|--prod
+
+# 2. Syllabus PDF -> hand-editable Sides cache.
+pnpm tour:parse:sides --syllabus path/to/syllabus.pdf --out path/to/sides.json
+
+# 3. Brief PDF + Sides cache -> Content file (the durable Field cache).
+pnpm tour:parse:topics \
+  --brief path/to/brief.pdf \
+  --sides path/to/sides.json \
+  --out path/to/content.yaml
+
+# 4. Content file -> one database instance.
+pnpm tour:persist --dev|--prod --file path/to/content.yaml
 ```
 
-The instance flag is required and selects the database exactly as for the API:
-dev is the fixed local file, prod honours `DATABASE_FILE`. There is no separate
-database-path flag. `--file` takes a single path (relative paths resolve against
-the working directory); its default is `_local/content.yaml` at the repo root.
+The parse steps run locally and never open a database, so they take no instance
+flag. Only `db:init` and `tour:persist` target an instance and require exactly
+one of `--dev` or `--prod`. Dev is the fixed local file; prod honours
+`DATABASE_FILE` and otherwise uses `data/susanin-prod.db`.
+
+Every step is rerunnable:
+
+- `db:init` is additive and idempotent. It never destroys content or accounts.
+  `--wipe` is the explicit destructive rebuild (see below).
+- `tour:parse:sides` refuses to overwrite an existing cache without `--force`,
+  so hand edits survive an accidental rerun.
+- `tour:parse:topics` skips Topics already present under the same Section number
+  and name, spending no model calls and preserving their authored Fields. It
+  always re-derives every Side from the cache and writes the merged file through
+  a temporary file and atomic rename after each completed Topic. A crash keeps
+  every finished Topic and loses at most the in-flight one.
+  `--force-regenerate-fields` re-authors existing Topics' Fields.
+- `tour:persist` is deterministic and rerunnable: it calls no model and uses no
+  network. Re-running it installs the file again and resets progress again.
+
+On the first `tour:parse:topics` run, all detected Sections are split evenly
+across Groups A–E as contiguous chunks in number order, extras to earlier
+Groups, and the initial `group:` values are written into the file. Reruns
+preserve every existing assignment, including an explicit `group: null`, and
+only fill Sections with no group key. Neither parse command opens the database.
 
 ## The YAML shape
 
@@ -61,8 +96,9 @@ sections:
   The same generic bound applies to Section numbers detected in the Brief and
   Syllabus documents.
 - `name` is required, non-empty after trimming, at most 200 characters.
-- `group` is the Group assignment: one of A–E, or null/omitted to leave the
-  section unassigned. The file wins over the stored cohort map (see below).
+- `group` is the Group assignment: one of A–E, or null/omitted to preserve the
+  stored assignment. The key distinction for persist is absent versus explicit
+  null (see below).
 - `topics` is the ordered list of the section's Topics; it may be omitted or
   empty for a section with no content yet.
 
@@ -97,62 +133,59 @@ Unknown keys are refused anywhere in the file, so a typo (`whatt`,
 `notApplicable:` with a non-boolean value, an unknown side) is an error naming the
 offending path rather than a silent default.
 
-## What import writes
+## What tour:persist writes
 
-Import replaces content in one transaction:
+Persist replaces content in one transaction:
 
-1. Sections are upserted by `number` (the file's `name` wins).
-2. Every stored Topic is deleted — cascading its six Fields and every verdict —
-   and the file's Topics are inserted in array order with their Side.
-3. All six Field texts and per-field Marked not applicable flags are written for
+1. Every Field State is deleted, so all learner progress is reset.
+2. Sections the file does not name are deleted with their Topics, assignments
+   and verdicts.
+3. Sections are upserted by `number` (the file's `name` wins).
+4. Every remaining stored Topic is deleted — cascading its six Fields and every
+   verdict — and the file's Topics are inserted in array order with their Side.
+5. All six Field texts and per-field Marked not applicable flags are written for
    every inserted Topic; the database triggers keep exactly six rows per Topic.
-4. The Group assignment per Section in the file wins over the stored map: the
-   stored assignment for each named Section is replaced, and a Section the file
-   leaves unassigned loses its stored assignment. The existing unique index
-   keeps the one-Group-per-Section invariant.
+6. The `group` key per Section is applied: a present Group replaces the stored
+   assignment, an explicit `null` clears it, and an absent key preserves it. The
+   unique index keeps the one-Group-per-Section invariant.
 
-Sections the file does not name keep their row and their stored assignment, but
-their Topics are still replaced — import always rebuilds the Topic set from the
-file alone.
+A partial file therefore produces a partial Tour: the file is the whole truth,
+and small fixes between reinstallations belong in the admin app. Because the
+file is the source of truth, persist overwrites admin UI edits to names, sides,
+field texts, flags and assignments. The Fact check workflow (admin corrections
+between persists) is unaffected.
 
-Because the file is the source of truth, re-import overwrites admin UI edits to
-names, sides, field texts, flags and assignments. The Fact check workflow (admin
-corrections between imports) is unaffected.
+## What tour:persist never touches
 
-## What import never touches
+- **Groups.** Persist never creates or deletes Groups; they are structure, owned
+  by provisioning. When any of A–E is missing, persist refuses with an error
+  pointing at `db:init` — run the provisioning command first.
+- **Accounts, Group memberships and invite attempts.** Learners stay onboarded
+  across a content replacement; only their Field States are wiped.
 
-- **Groups.** Import never creates or deletes Groups; they are structure, owned
-  by provisioning. When any of A–E is missing, import refuses with an error
-  pointing at `db:reset` — run the provisioning command first.
-- **Accounts and Group memberships.** Learners stay onboarded across a content
-  refresh; only their Field States can be wiped, and only deliberately.
+## Destructive operations, kept distinct
 
-## Learner progress
+Three different operations destroy data; they are not interchangeable (ADR 0007
+and ADR 0009):
 
-Replacing Topics destroys every Field State that references them, so import
-refuses to run while any Field State exists unless `--reset-progress` is passed;
-the refusal names the flag.
+| Operation | What it destroys | What it keeps |
+| --- | --- | --- |
+| `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure: the five Groups A–E |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts; content and progress come from the file |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
-`--reset-progress` wipes all Field States while keeping Accounts and Group
-memberships, then proceeds. On prod it first shows the exact progress counts —
-Field States split learned/unlearned and the number of accounts — and requires
-the operator to type `prod`. A wrong answer or EOF aborts with a nonzero exit and
-nothing touched. Dev never prompts.
-
-This is one of three distinct "resets", which must not be confused:
-
-- `db:reset` wipes all data down to the five Groups (structure survives) and then
-  runs content import — the provisioning path.
-- `import:content --reset-progress` wipes Field States only, keeps Accounts and
-  memberships, and replaces content from the file.
-- The admin edit-time Keep/Reset prompt (ADR 0003) returns per-Topic verdicts to
-  Untouched when a confirmed edit affects graded content.
+On prod both `db:init --wipe` and `tour:persist` first show exact destruction
+counts and require the operator to type `prod`. A wrong answer or EOF aborts with
+a nonzero exit and nothing touched. Dev never prompts.
 
 ## Warnings and errors
 
-- A missing content file is a console warning with a successful exit code;
-  nothing is touched. Reset succeeds even before the YAML exists.
-- Invalid YAML or a schema violation exits nonzero naming the file and the
-  offending path; nothing is written.
-- Missing Groups and existing Field States without `--reset-progress` exit
-  nonzero with the exact remedy (`db:reset`, `--reset-progress`).
+- A missing or invalid Content file makes `tour:persist` exit nonzero, name the
+  problem and point at `tour:parse:topics`; nothing is written.
+- A missing or invalid Sides cache makes `tour:parse:topics` exit nonzero and
+  point at `tour:parse:sides`; no model call is made and nothing is written.
+- An uninitialised database or missing Groups make `tour:persist` exit nonzero
+  and point at `db:init`; the database file is not created or migrated.
+- A missing Brief or Syllabus PDF fails before any output is written.
+- Each command prints the four-step checklist with the completed and missing
+  steps, so the next command is always explicit.

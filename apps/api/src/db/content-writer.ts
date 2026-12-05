@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { FIELD_KEYS } from '@susanin/shared';
-import type { ContentSection } from '../import/content';
+import type { ContentSection } from '../content';
 import type { SusaninDatabase } from './index';
 import { sections, topicFields, topics } from './schema';
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseContent } from '../src/import/content';
+import { parseContent } from '../src/content';
 import { runCliAsync, tempDir } from './cli-helpers';
 import {
 	deepSeekEnv,
@@ -173,6 +173,75 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(content.sections[0].topics[1].fields.what.text).toBe('First-run clock fact.');
 		expect(content.sections[1].topics[0].fields.what.text).toBe('First-run market fact.');
 		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
+	});
+
+	it('makes one sequential DeepSeek call per new Topic with the documented wire contract', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		fake = await startFakeDeepSeek(firstRunReplies());
+
+		const { status } = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', join(cwd, 'content.yaml')],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(status).toBe(0);
+		expect(fake.requests).toHaveLength(3);
+
+		const [first, second, third] = fake.requests;
+		expect(first.method).toBe('POST');
+		expect(first.url).toBe('/chat/completions');
+		expect(first.headers.authorization).toBe('Bearer test-key');
+
+		const body = first.body as Record<string, unknown>;
+		expect(body.model).toBe('deepseek-flash');
+		expect(body.thinking).toEqual({ type: 'enabled' });
+		expect(body.response_format).toEqual({ type: 'text' });
+		expect(body.tools).toEqual([{ type: 'deepseek_web_search', name: 'deepseek_web_search' }]);
+		expect(body).not.toHaveProperty('reasoning_effort');
+
+		const messages = body.messages as Array<{ role: string; content: string }>;
+		const system = messages.find((message) => message.role === 'system')?.content ?? '';
+		const user = messages.find((message) => message.role === 'user')?.content ?? '';
+		expect(system).toContain('json');
+		expect(system).toContain('"what"');
+		expect(system).toContain('"how"');
+		expect(user).toContain('Sample Ferry Pier');
+		expect(user).toContain('A fictional pier where the example ferry docks.');
+		expect(user).toContain('Built in the invented year 1901.');
+
+		// Sequential, one per Topic, in route order.
+		expect(JSON.stringify(second.body)).toContain('Fictional Clock Tower');
+		expect(JSON.stringify(third.body)).toContain('Made-up Market');
+	});
+
+	it('strips search citations from Field text', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		const replies = firstRunReplies();
+		replies[0] = {
+			content: JSON.stringify({
+				what: { text: 'A fictional pier【1】 where the ferry docks[2].' },
+				when: {},
+				where: {},
+				why: { notApplicable: true },
+				who: { notApplicable: true },
+				how: {}
+			})
+		};
+		fake = await startFakeDeepSeek(replies);
+		const out = join(cwd, 'content.yaml');
+
+		const { status } = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', out],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(status).toBe(0);
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.sections[0].topics[0].fields.what.text).toBe(
+			'A fictional pier where the ferry docks.'
+		);
 	});
 
 	it('reruns skip existing Topics, preserve their Fields and group, and refresh their Sides', async () => {

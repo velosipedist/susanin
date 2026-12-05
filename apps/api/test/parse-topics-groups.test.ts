@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Group } from '@susanin/shared';
-import { parseContent } from '../src/import/content';
+import { parseContent } from '../src/content';
 import { runCliAsync, tempDir } from './cli-helpers';
 import {
 	deepSeekEnv,

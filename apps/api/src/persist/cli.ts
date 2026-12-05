@@ -36,7 +36,7 @@ with nothing written. Real content stays in gitignored _local/; the YAML shape
 is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	const options = parseContentCliArgs(argv, USAGE, { requireFile: true });
+	const options = parseContentCliArgs(argv, USAGE);
 	if (!options) return;
 
 	const file = databaseFileFor(options.instance, process.env);

@@ -9,8 +9,8 @@
 #                  certbot, provision the database, health checks
 #   deploy         push HEAD; Piku installs, builds and restarts on the VPS;
 #                  reload nginx; health checks
-#   provision      copy _local/content.yaml up and run db:reset --prod
-#                  (interactive: type "prod" at the confirmation prompt)
+#   provision      run db:init --prod, copy _local/content.yaml up and run
+#                  tour:persist --prod (interactive: type "prod" at the prompt)
 #   logs [proc]    tail VPS logs, optionally one process (web or bot)
 #   status         Piku process counts and the public health check
 #   bot-off        scale the VPS bot to 0 — run this BEFORE any local bot or
@@ -192,17 +192,23 @@ cmd_deploy() {
 
 cmd_provision() {
 	local file=${1:-$ROOT/_local/content.yaml}
+	local has_content=false
 	if [ -f "$file" ]; then
+		has_content=true
 		say "copying the content file to $DATA_DIR/content.yaml"
 		root_ssh "install -d -o piku -g piku -m 700 '$DATA_DIR'"
 		cat "$file" | ssh "$VPS_ROOT" "umask 077 && cat > '$DATA_DIR/content.yaml.new' &&
 			chown piku:piku '$DATA_DIR/content.yaml.new' &&
 			mv '$DATA_DIR/content.yaml.new' '$DATA_DIR/content.yaml'"
 	else
-		say "warning: $file not found; provisioning a Groups-only database (onboarding works, no cards)"
+		say "warning: $file not found; provisioning only the structure (onboarding works, no cards)"
 	fi
-	say "running db:reset --prod on the VPS (type 'prod' at the confirmation prompt)"
-	piku_ssh run "$APP" -- pnpm db:reset --prod --file "$DATA_DIR/content.yaml"
+	say "running db:init --prod on the VPS"
+	piku_ssh run "$APP" -- pnpm db:init --prod
+	if [ "$has_content" = true ]; then
+		say "running tour:persist --prod on the VPS (type 'prod' at the confirmation prompt)"
+		piku_ssh run "$APP" -- pnpm tour:persist --prod --file "$DATA_DIR/content.yaml"
+	fi
 	piku_ssh restart "$APP"
 }
 
@@ -247,7 +253,7 @@ Usage: scripts/deploy-isusanin.sh <command>
 
   setup          one-time: secrets, first push, nginx + certbot, provision, checks
   deploy         push HEAD; Piku rebuilds and restarts; reload nginx; checks
-  provision      copy _local/content.yaml up and run db:reset --prod (type "prod")
+  provision      run db:init --prod, copy _local/content.yaml up, run tour:persist (type "prod")
   logs [proc]    tail VPS logs (optionally one process: web or bot)
   status         Piku process counts and the public health check
   bot-off        scale the VPS bot to 0 before running a local bot

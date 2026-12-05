@@ -24,7 +24,7 @@ export function insertMissingGroups(db: Pick<SusaninDatabase, 'insert'>): void {
 /**
  * Ensures the five Groups A–E exist, creating any that are missing and leaving
  * existing ones untouched. Groups are structure: provisioning owns them, and
- * content import follows them rather than creating them.
+ * tour:persist follows them rather than creating them.
  */
 export function ensureGroups(db: SusaninDatabase): void {
 	db.transaction((tx) => insertMissingGroups(tx));
