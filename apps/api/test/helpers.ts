@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { expect } from 'vitest';
 import type { Group } from '@susanin/shared';
 import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
@@ -10,7 +11,7 @@ import { ensureGroups } from '../src/db/groups';
 import { topics } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/import/content';
 import { importContent } from '../src/import/import-content';
-import { fixtureText } from './cli-helpers';
+import { expectGroupsOnly, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -169,6 +170,42 @@ export async function signIn(
 
 export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 	return api.app.request('/api/home', { headers: { cookie } });
+}
+
+/**
+ * Asserts a Groups-only database is runnable through the real HTTP seam:
+ * Onboarding completes, home returns an empty Scope and a run serves no cards.
+ */
+export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<void> {
+	const { db, close } = openDatabase(file);
+	try {
+		expectGroupsOnly(db);
+		const config = testConfig({ databaseFile: file });
+		const app = createApp({ db, config });
+		const api = { app, db, config, close };
+
+		const joined = await onboardLearner(api, {
+			telegramId: 6201,
+			firstName: 'Mei',
+			group: 'A'
+		});
+		expect(joined.ok).toBe(true);
+
+		const { cookie } = await signIn(api, { telegramId: 6201, firstName: 'Mei' });
+		const home = await getHome(api, cookie);
+		expect(home.ok).toBe(true);
+		expect(await home.json()).toEqual({
+			account: { firstName: 'Mei', group: 'A' },
+			sections: [],
+			totalSections: 0
+		});
+
+		const run = await app.request('/api/runs/learn-new', { headers: { cookie } });
+		expect(run.ok).toBe(true);
+		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+	} finally {
+		close();
+	}
 }
 
 /** Onboards one learner and returns their signed session cookie. */

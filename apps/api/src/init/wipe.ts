@@ -1,10 +1,15 @@
-import { isNotNull, sql } from 'drizzle-orm';
-import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
 import type { SusaninDatabase } from '../db';
 import { applyMigrations } from '../db';
 import {
-	accounts,
-	fieldStates,
+	accountCounts,
+	countRows,
+	fieldStateCounts,
+	membershipCount,
+	type AccountCounts,
+	type FieldStateCounts
+} from '../db/counts';
+import {
 	groupSections,
 	groups,
 	inviteAttempts,
@@ -15,9 +20,9 @@ import {
 
 /** Everything an explicit wipe destroys, for the prod confirmation prompt. */
 export type WipeCounts = {
-	accounts: { total: number; learners: number; admins: number };
+	accounts: AccountCounts;
 	memberships: number;
-	fieldStates: { total: number; learned: number; unlearned: number };
+	fieldStates: FieldStateCounts;
 	inviteAttempts: number;
 	groups: number;
 	sections: number;
@@ -26,43 +31,18 @@ export type WipeCounts = {
 	assignments: number;
 };
 
-function countOf(db: SusaninDatabase, table: SQLiteTable): number {
-	const row = db.select({ count: sql<number>`count(*)` }).from(table).get();
-	return row?.count ?? 0;
-}
-
 /** The exact rows a wipe would destroy, read before anything is touched. */
 export function wipeCounts(db: SusaninDatabase): WipeCounts {
-	const accountRows = db
-		.select({ isAdmin: accounts.isAdmin, count: sql<number>`count(*)` })
-		.from(accounts)
-		.groupBy(accounts.isAdmin)
-		.all();
-	const admins = accountRows.find((row) => row.isAdmin)?.count ?? 0;
-	const totalAccounts = accountRows.reduce((sum, row) => sum + row.count, 0);
-	const memberships = db
-		.select({ count: sql<number>`count(*)` })
-		.from(accounts)
-		.where(isNotNull(accounts.groupName))
-		.get();
-	const progressRows = db
-		.select({ value: fieldStates.value, count: sql<number>`count(*)` })
-		.from(fieldStates)
-		.groupBy(fieldStates.value)
-		.all();
-	const learned = progressRows.find((row) => row.value === 'learned')?.count ?? 0;
-	const unlearned = progressRows.find((row) => row.value === 'unlearned')?.count ?? 0;
-
 	return {
-		accounts: { total: totalAccounts, learners: totalAccounts - admins, admins },
-		memberships: memberships?.count ?? 0,
-		fieldStates: { total: learned + unlearned, learned, unlearned },
-		inviteAttempts: countOf(db, inviteAttempts),
-		groups: countOf(db, groups),
-		sections: countOf(db, sections),
-		topics: countOf(db, topics),
-		fields: countOf(db, topicFields),
-		assignments: countOf(db, groupSections)
+		accounts: accountCounts(db),
+		memberships: membershipCount(db),
+		fieldStates: fieldStateCounts(db),
+		inviteAttempts: countRows(db, inviteAttempts),
+		groups: countRows(db, groups),
+		sections: countRows(db, sections),
+		topics: countRows(db, topics),
+		fields: countRows(db, topicFields),
+		assignments: countRows(db, groupSections)
 	};
 }
 

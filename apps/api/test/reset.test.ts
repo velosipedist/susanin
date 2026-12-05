@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { GROUPS } from '@susanin/shared';
-import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
 import {
 	accounts,
@@ -16,18 +15,17 @@ import {
 	topics
 } from '../src/db/schema';
 import {
-	addLearnerWithStates,
 	devFile,
 	expectGroupsOnly,
 	FIXTURE,
 	prodEnv,
 	prodFile,
-	provisionFixture,
+	provisionWalkedState,
 	runCli,
 	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
-import { getHome, onboardLearner, signIn, testConfig } from './helpers';
+import { expectGroupsOnlyStateIsRunnable } from './helpers';
 
 const CLI = fileURLToPath(new URL('../src/reset/cli.ts', import.meta.url));
 
@@ -42,25 +40,6 @@ function runReset(
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ) {
 	return runCli(CLI, cwd, args, options);
-}
-
-/**
- * A walked-through database: two learners with verdicts, one grouped admin, one
- * account still choosing its group, and a failed invite attempt.
- */
-function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
-	provisionFixture(cwd, file);
-	const { db, close } = openDatabase(file);
-	addLearnerWithStates(db, { telegramId: 9100, group: 'A', learned: true });
-	addLearnerWithStates(db, { telegramId: 9200, group: 'B', learned: false });
-	db.insert(accounts)
-		.values({ telegramId: 9300, displayName: 'Admin', groupName: 'C', isAdmin: true, createdAt: 1 })
-		.run();
-	db.insert(accounts)
-		.values({ telegramId: 9400, displayName: 'Awaiting group', groupName: null, createdAt: 1 })
-		.run();
-	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
-	close();
 }
 
 describe('the reset flag contract', () => {
@@ -194,29 +173,7 @@ describe('the Groups-only state is runnable', () => {
 		expect(stderr).toMatch(/not found/);
 		expect(stderr).toMatch(/nothing was imported/);
 
-		const { db, close } = openDatabase(devFile(cwd));
-		expectGroupsOnly(db);
-
-		// The real HTTP seam: Onboarding completes, Scope is empty, no cards.
-		const config = testConfig({ databaseFile: devFile(cwd) });
-		const app = createApp({ db, config });
-		const api = { app, db, config, close };
-		const joined = await onboardLearner(api, { telegramId: 501, firstName: 'Mei', group: 'A' });
-		expect(joined.ok).toBe(true);
-
-		const { cookie } = await signIn(api, { telegramId: 501, firstName: 'Mei' });
-		const home = await getHome(api, cookie);
-		expect(home.ok).toBe(true);
-		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei', group: 'A' },
-			sections: [],
-			totalSections: 0
-		});
-
-		const run = await app.request('/api/runs/learn-new', { headers: { cookie } });
-		expect(run.ok).toBe(true);
-		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
-		close();
+		await expectGroupsOnlyStateIsRunnable(devFile(cwd));
 	});
 });
 

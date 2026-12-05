@@ -209,6 +209,25 @@ export function addLearnerWithStates(
 	});
 }
 
+/**
+ * A walked-through database: two learners with verdicts, one grouped admin, one
+ * account still choosing its group, and a failed invite attempt.
+ */
+export function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
+	provisionFixture(cwd, file);
+	const { db, close } = openDatabase(file);
+	addLearnerWithStates(db, { telegramId: 9100, group: 'A', learned: true });
+	addLearnerWithStates(db, { telegramId: 9200, group: 'B', learned: false });
+	db.insert(accounts)
+		.values({ telegramId: 9300, displayName: 'Admin', groupName: 'C', isAdmin: true, createdAt: 1 })
+		.run();
+	db.insert(accounts)
+		.values({ telegramId: 9400, displayName: 'Awaiting group', groupName: null, createdAt: 1 })
+		.run();
+	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
+	close();
+}
+
 /** Asserts the database holds exactly the five Groups and no content or identity rows. */
 export function expectGroupsOnly(db: SusaninDatabase): void {
 	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
