@@ -53,7 +53,8 @@ Rules:
 - Answer each Field as concisely as possible: aim for at most 200 characters per Field.
 - An askable Field you cannot find an answer for stays unwritten: {}.
 - A Field that is unaskable for this Topic (it makes no sense to ask) is marked not applicable: {"notApplicable": true}.
-- When the Topic is a person, who describes that person, not the author, builder or owner of a place.
+- When the Topic is a person, "who" describes that person, not the author, builder or owner of a place. "where" is about person's settelment and activity locations; "when" is a life span and bio milestones; "what" is about major deeds with dates; "why" is about the person's major motivations; "how" describes the person's character and how people perceived the person;
+- When the Topic is a geosocial/historical subject (like sports in city), not a building or person, list concise facts in respond to the questions: "who" lists remarkable persons and their achievements; "when" marks range of the subject being effective and major milestones; "why" motivates the subject existence in historical context; "where" lists remarkable locations and events connected; "when" lists major milestones with dates, it is okay to intersect them with "where" dates; "how" is about what special there is about the topic in the exact city/location;
 - Strip search citations from every answer; return plain facts only.
 - Return exactly the six keys what, when, where, why, who, how. Example json shape:
 {"what":{"text":"A concise fact."},"when":{"text":"A concise date."},"where":{},"why":{"notApplicable":true},"who":{"notApplicable":true},"how":{"text":"A concise method."}}`;
