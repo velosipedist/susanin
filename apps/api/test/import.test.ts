@@ -116,7 +116,7 @@ describe('provisioning content from the YAML fixture', () => {
 		close();
 	});
 
-	it('accepts a Section number above 25 within the generic bound', () => {
+	it('accepts a Section number above 25 at the generic upper bound', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd);
 		const file = join(cwd, 'beyond.yaml');
@@ -124,7 +124,7 @@ describe('provisioning content from the YAML fixture', () => {
 			file,
 			[
 				'sections:',
-				'  - number: 101',
+				'  - number: 999',
 				'    name: Example Centenary',
 				'    group: A',
 				'    topics:',
@@ -141,8 +141,8 @@ describe('provisioning content from the YAML fixture', () => {
 		expect(status).toBe(0);
 		expect(stdout).toContain('Imported 1 sections and 1 topics.');
 		const { db, close } = openDatabase(devFile(cwd));
-		expect(db.select().from(sections).all()).toEqual([{ number: 101, name: 'Example Centenary' }]);
-		expect(db.select().from(groupSections).all()).toEqual([{ groupName: 'A', sectionNumber: 101 }]);
+		expect(db.select().from(sections).all()).toEqual([{ number: 999, name: 'Example Centenary' }]);
+		expect(db.select().from(groupSections).all()).toEqual([{ groupName: 'A', sectionNumber: 999 }]);
 		close();
 	});
 
@@ -359,6 +359,11 @@ describe('invalid content files leave the database untouched', () => {
 		{
 			name: 'a non-integer section number',
 			yaml: 'sections:\n  - number: 1.5\n    name: S\n',
+			message: /sections\.0\.number/
+		},
+		{
+			name: 'a section number above the generic bound',
+			yaml: 'sections:\n  - number: 1000\n    name: S\n',
 			message: /sections\.0\.number/
 		},
 		{

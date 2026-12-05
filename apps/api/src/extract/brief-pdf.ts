@@ -218,7 +218,7 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 	return [...sections.values()].sort((left, right) => left.number - right.number);
 }
 
-/** Recognises a standalone `Section N – name` line within the shared generic number range. */
+/** Recognises a standalone `Section N – name` line whose number is within the shared bound. */
 function readSectionHeading(text: string): { number: number; name: string } | null {
 	if (text.length > MAX_SECTION_HEADING_LENGTH || TOC_LEADER.test(text)) return null;
 	const match = SECTION_HEADING.exec(text);

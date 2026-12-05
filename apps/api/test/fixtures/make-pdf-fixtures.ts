@@ -200,7 +200,7 @@ function briefNoSections(): Line[] {
 	];
 }
 
-/** A Section numbered beyond the retired 25-section tour, still inside the generic bound. */
+/** A Section numbered beyond the old 25-Section cap, still inside the generic bound. */
 function briefBeyondTwentyFive(): Line[] {
 	return [
 		heading('Section 101 – Example Centenary'),
@@ -237,6 +237,16 @@ async function drawSyllabusPage(cells: SyllabusCell[]): Promise<Uint8Array> {
 	return doc.save();
 }
 
+/** The Syllabus table's header row, shared by every forged Syllabus fixture. */
+function syllabusHeaderCells(): SyllabusCell[] {
+	return [
+		{ text: 'No.', x: 40, y: 555 },
+		{ text: 'Passengers’ left', x: 280, y: 555 },
+		{ text: 'Supplementary information', x: 460, y: 555 },
+		{ text: 'Passengers’ right', x: 660, y: 555 },
+	];
+}
+
 /**
  * A forged Syllabus whose numbered items match the forged Brief's three Topics
  * after normalisation (lowercase, a plural, a hyphen), one per commentary column
@@ -245,10 +255,7 @@ async function drawSyllabusPage(cells: SyllabusCell[]): Promise<Uint8Array> {
  */
 function syllabusForgedCells(): SyllabusCell[] {
 	return [
-		{ text: 'No.', x: 40, y: 555 },
-		{ text: 'Passengers’ left', x: 280, y: 555 },
-		{ text: 'Supplementary information', x: 460, y: 555 },
-		{ text: 'Passengers’ right', x: 660, y: 555 },
+		...syllabusHeaderCells(),
 		// Section 1: a left item (lowercase) and a supplementary item (plural).
 		{ text: '1', x: 40, y: 500 },
 		{ text: '1.', x: 226, y: 500 },
@@ -267,13 +274,10 @@ function syllabusForgedCells(): SyllabusCell[] {
 	];
 }
 
-/** A Syllabus row numbered beyond the retired 25-section tour, still inside the generic bound. */
+/** A Syllabus row numbered beyond the old 25-Section cap, still inside the generic bound. */
 function syllabusBeyondTwentyFiveCells(): SyllabusCell[] {
 	return [
-		{ text: 'No.', x: 40, y: 555 },
-		{ text: 'Passengers’ left', x: 280, y: 555 },
-		{ text: 'Supplementary information', x: 460, y: 555 },
-		{ text: 'Passengers’ right', x: 660, y: 555 },
+		...syllabusHeaderCells(),
 		{ text: '101', x: 40, y: 500 },
 		{ text: '1.', x: 226, y: 500 },
 		{ text: 'Beyond-Bound Landmark', x: 244, y: 500 },
