@@ -17,6 +17,7 @@
     "import:content": "pnpm --filter @susanin/api import:content",
     "extract:content": "pnpm --filter @susanin/api extract:content",
     "db:reset": "pnpm --filter @susanin/api db:reset",
+    "tour:parse:sides": "pnpm --filter @susanin/api tour:parse:sides",
     "build": "pnpm --filter @susanin/learn build && pnpm --filter @susanin/admin build",
     "build:learn": "pnpm --filter @susanin/learn build",
     "build:admin": "pnpm --filter @susanin/admin build",

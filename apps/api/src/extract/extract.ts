@@ -19,6 +19,7 @@ import {
 	type DeepSeekConfig
 } from './deepseek';
 import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
+import { readPdfFile } from './pdf-text';
 import { matchSide, readSyllabusCache, syllabusCachePath, writeSyllabusCache } from './syllabus';
 import { parseSyllabusPdf, type SyllabusCache } from './syllabus-pdf';
 
@@ -74,7 +75,7 @@ type SectionEntry = { number: number; name: string; group?: Group; topics: Topic
  * Never opens the database.
  */
 export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
-	const sections = await parseBriefPdf(readPdf(input.briefPath, 'Brief PDF'));
+	const sections = await parseBriefPdf(readPdfFile(input.briefPath, 'Brief PDF'));
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
 	}
@@ -84,7 +85,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	const cachePath = syllabusCachePath(input.outPath);
 	let cache: SyllabusCache | null;
 	if (input.syllabusPath) {
-		cache = await parseSyllabusPdf(readPdf(input.syllabusPath, 'Syllabus PDF'));
+		cache = await parseSyllabusPdf(readPdfFile(input.syllabusPath, 'Syllabus PDF'));
 		writeSyllabusCache(cachePath, cache);
 	} else {
 		cache = readSyllabusCache(cachePath);
@@ -284,18 +285,6 @@ function missingTopics(
 		}
 	}
 	return missing;
-}
-
-/** Reads a source PDF, naming a missing file as a typed Extraction error. */
-function readPdf(path: string, label: string): Uint8Array {
-	try {
-		return new Uint8Array(readFileSync(path));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			throw new ExtractionError(`${label} not found at ${path}.`);
-		}
-		throw error;
-	}
 }
 
 /**

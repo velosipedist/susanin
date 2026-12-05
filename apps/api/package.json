@@ -11,6 +11,7 @@
 		"import:content": "node --env-file-if-exists=../../.env --import tsx src/import/cli.ts",
 		"extract:content": "node --env-file-if-exists=../../.env --import tsx src/extract/cli.ts",
 		"db:reset": "node --env-file-if-exists=../../.env --import tsx src/reset/cli.ts",
+		"tour:parse:sides": "node --env-file-if-exists=../../.env --import tsx src/sides/cli.ts",
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
