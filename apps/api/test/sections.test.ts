@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { SectionListResponse } from '@susanin/shared';
 import { accounts, topicFields, topics } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
+import {
+	clearAllFields,
+	clearSectionFields,
+	cookieForLearner,
+	createTestApi,
+	topicIn,
+	type TestApi
+} from './helpers';
 
 async function listFor(api: TestApi, cookie: string): Promise<SectionListResponse> {
 	const response = await api.app.request('/api/sections', { headers: { cookie } });
@@ -12,7 +19,7 @@ async function listFor(api: TestApi, cookie: string): Promise<SectionListRespons
 }
 
 describe('all sections list over HTTP', () => {
-	it('lists every imported section in number order and marks only the group in scope', async () => {
+	it('lists every filled section in number order and marks only the group in scope', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8201);
 
@@ -58,19 +65,7 @@ describe('all sections list over HTTP', () => {
 	it('omits a section with no authored content from the filled list', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8203);
-
-		const topicIds = api.db
-			.select({ id: topics.id })
-			.from(topics)
-			.where(eq(topics.sectionNumber, 5))
-			.all()
-			.map((topic) => topic.id);
-
-		api.db
-			.update(topicFields)
-			.set({ text: '', notApplicable: false })
-			.where(inArray(topicFields.topicId, topicIds))
-			.run();
+		clearSectionFields(api, 5);
 
 		const list = await listFor(api, cookie);
 
@@ -110,7 +105,7 @@ describe('all sections list over HTTP', () => {
 	it('reports a zero filled count when every section is empty', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8205);
-		api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
+		clearAllFields(api);
 
 		const list = await listFor(api, cookie);
 

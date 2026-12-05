@@ -1,31 +1,19 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Group, HomeResponse } from '@susanin/shared';
 import { accounts, topics, topicFields } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { createTestApi, getHome, onboardLearner, signIn, type TestApi } from './helpers';
+import {
+	clearAllFields,
+	clearSectionFields,
+	createTestApi,
+	getHome,
+	onboardLearner,
+	signIn,
+	type TestApi
+} from './helpers';
 
-/** Empties every field in one section, making it unfilled without deleting it. */
-function clearSectionFields(api: TestApi, sectionNumber: number): void {
-	const topicIds = api.db
-		.select({ id: topics.id })
-		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
-		.all()
-		.map((topic) => topic.id);
-
-	api.db
-		.update(topicFields)
-		.set({ text: '', notApplicable: false })
-		.where(inArray(topicFields.topicId, topicIds))
-		.run();
-}
-
-async function homeFor(
-	api: ReturnType<typeof createTestApi>,
-	telegramId: number,
-	group: Group
-): Promise<HomeResponse> {
+async function homeFor(api: TestApi, telegramId: number, group: Group): Promise<HomeResponse> {
 	await onboardLearner(api, { telegramId, firstName: 'Mei', group });
 	const { cookie } = await signIn(api, { telegramId, firstName: 'Mei' });
 	const response = await getHome(api, cookie);
@@ -59,7 +47,7 @@ describe('home over HTTP', () => {
 
 	it('reports a zero filled count when no section has authored content', async () => {
 		const api = createTestApi();
-		api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
+		clearAllFields(api);
 
 		const home = await homeFor(api, 7006, 'B');
 

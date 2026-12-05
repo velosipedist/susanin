@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { Group } from '@susanin/shared';
 import { createApp } from '../src/app';
@@ -7,7 +7,7 @@ import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import { ensureGroups } from '../src/db/groups';
-import { topics } from '../src/db/schema';
+import { topicFields, topics } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/import/content';
 import { importContent } from '../src/import/import-content';
 import { fixtureText } from './cli-helpers';
@@ -197,4 +197,25 @@ export function topicIn(api: TestApi, sectionNumber: number, position: number) {
 	}
 
 	return topic;
+}
+
+/** Empties every field in one section, making it unfilled without deleting it. */
+export function clearSectionFields(api: TestApi, sectionNumber: number): void {
+	const topicIds = api.db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(eq(topics.sectionNumber, sectionNumber))
+		.all()
+		.map((topic) => topic.id);
+
+	api.db
+		.update(topicFields)
+		.set({ text: '', notApplicable: false })
+		.where(inArray(topicFields.topicId, topicIds))
+		.run();
+}
+
+/** Empties every field in the fixture, making every section unfilled. */
+export function clearAllFields(api: TestApi): void {
+	api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
 }
