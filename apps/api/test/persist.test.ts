@@ -19,6 +19,8 @@ import {
 import {
 	devFile,
 	FIXTURE,
+	prodEnv,
+	prodFile,
 	provisionFixture,
 	provisionWalkedState,
 	runCli,
@@ -264,6 +266,113 @@ describe('tour:persist at the CLI process boundary', () => {
 			{ groupName: 'A', sectionNumber: 5 }
 		]);
 		close();
+	});
+});
+
+describe('tour:persist prod safety', () => {
+	/** A two-topic file whose counts differ from the walked-through database. */
+	function replacementContent(cwd: string): string {
+		return writeContent(cwd, {
+			sections: [
+				{
+					number: 1,
+					name: 'Only Imaginary Bay',
+					group: 'E',
+					topics: [
+						{
+							name: 'Only Sample Beach',
+							side: 'left',
+							fields: {
+								what: { text: 'A replacement fictional beach.' },
+								why: { notApplicable: true }
+							}
+						},
+						{ name: 'Second Sample Tower' }
+					]
+				}
+			]
+		});
+	}
+
+	it('shows exact database and Content-file counts and proceeds on the typed word prod', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		const before = snapshotOf(prodFile(cwd));
+		const file = replacementContent(cwd);
+
+		const { status, stdout } = runPersist(cwd, ['--prod', '--file', file], {
+			stdin: 'prod\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(0);
+		expect(stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
+		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
+		expect(stdout).toMatch(/Topics stored and replaced: 8/);
+		expect(stdout).toMatch(/Fields stored and replaced: 48/);
+		expect(stdout).toMatch(/Group→section assignments stored: 5/);
+		expect(stdout).toMatch(
+			/Content file: Sections 1, Topics 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
+		);
+		expect(stdout).toMatch(/Type "prod" to proceed/);
+
+		const { db, close } = openDatabase(prodFile(cwd));
+		expect(db.select().from(sections).all()).toEqual([
+			{ number: 1, name: 'Only Imaginary Bay' }
+		]);
+		expect(db.select().from(topics).all()).toHaveLength(2);
+		expect(db.select().from(fieldStates).all()).toEqual([]);
+		expect(db.select().from(accounts).all()).toEqual(before.accounts);
+		close();
+	});
+
+	it('a wrong answer aborts nonzero with nothing written', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		const before = snapshotOf(prodFile(cwd));
+		const file = replacementContent(cwd);
+
+		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+			stdin: 'yes\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(1);
+		expect(stdout).toMatch(/Type "prod" to proceed/);
+		expect(stderr).toMatch(/[Aa]borted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+	});
+
+	it('EOF on stdin aborts nonzero with nothing written', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		const before = snapshotOf(prodFile(cwd));
+		const file = replacementContent(cwd);
+
+		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+			stdin: '',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(1);
+		expect(stdout).toMatch(/Field States to destroy: 4/);
+		expect(stdout).toMatch(/Type "prod" to proceed/);
+		expect(stderr).toMatch(/[Aa]borted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+	});
+
+	it('dev never prompts or shows the destruction summary', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		const before = snapshotOf(devFile(cwd));
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE], { stdin: '' });
+
+		expect(status).toBe(0);
+		expect(stdout).not.toContain('Type "prod" to proceed');
+		expect(stdout).not.toContain('Field States to destroy');
+		expect(snapshotOf(devFile(cwd)).states).toEqual([]);
+		expect(snapshotOf(devFile(cwd)).accounts).toEqual(before.accounts);
 	});
 });
 

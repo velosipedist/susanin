@@ -1,14 +1,17 @@
+import { confirmTypedProd } from '../confirm';
 import {
 	parseContentCliArgs,
 	readContentFile,
 	reportInvalidContent
 } from '../content-cli';
-import { databaseReadiness, openDatabase } from '../db';
+import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
 import { formatPipelineChecklist } from '../pipeline/checklist';
 import {
 	formatPersistReport,
+	formatPersistSummary,
 	persistContent,
+	persistCounts,
 	PersistGroupsMissingError
 } from './persist';
 
@@ -27,8 +30,10 @@ Topics, Fields and Sides. An absent group key preserves the stored assignment,
 an explicit group: null clears it and a present Group replaces it. Accounts,
 Group memberships and invite attempts are kept. Groups A–E must already exist.
 The command is deterministic: it calls no model and needs no network. Dev never
-prompts. Real content stays in gitignored _local/; the YAML shape is specified
-in docs/content-format.md.`;
+prompts. On prod it shows the exact progress and content counts it will destroy
+or replace and requires typing "prod"; any other answer or EOF aborts nonzero
+with nothing written. Real content stays in gitignored _local/; the YAML shape
+is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseContentCliArgs(argv, USAGE, { requireFile: true });
@@ -72,6 +77,18 @@ async function main(argv: string[]): Promise<void> {
 		);
 		process.exitCode = 1;
 		return;
+	}
+
+	if (options.instance === 'prod') {
+		const counts = withExistingDatabase(file, (db) => persistCounts(db, loaded.content));
+		const confirmed = await confirmTypedProd(
+			formatPersistSummary(counts, loaded.content)
+		);
+		if (!confirmed) {
+			console.error('Aborted: nothing was changed.');
+			process.exitCode = 1;
+			return;
+		}
 	}
 
 	const { db, close } = openDatabase(file);
