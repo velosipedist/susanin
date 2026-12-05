@@ -95,7 +95,7 @@ export function formatPipelineChecklist(checklist: PipelineChecklist = {}): stri
 
 	for (const [index, step] of PIPELINE_STEPS.entries()) {
 		const status = statusOf(step.id, index, completed, frontierIndex, checklist);
-		const command = checklist.commands?.[step.id] ?? step.command;
+		const command = commandFor(step.id, checklist.commands);
 		const detail =
 			status === 'missing' && checklist.missing ? `: ${checklist.missing.detail}` : '';
 		lines.push(
@@ -105,12 +105,9 @@ export function formatPipelineChecklist(checklist: PipelineChecklist = {}): stri
 	}
 
 	if (checklist.missing) {
-		const command =
-			checklist.commands?.[checklist.missing.step] ?? commandFor(checklist.missing.step);
-		lines.push(`Run ${command} first.`);
+		lines.push(`Run ${commandFor(checklist.missing.step, checklist.commands)} first.`);
 	} else if (checklist.next) {
-		const command = checklist.commands?.[checklist.next] ?? commandFor(checklist.next);
-		lines.push(`Next: ${command}`);
+		lines.push(`Next: ${commandFor(checklist.next, checklist.commands)}`);
 	}
 
 	return lines.join('\n');
@@ -131,6 +128,11 @@ function statusOf(
 	return 'pending';
 }
 
-function commandFor(step: PipelineStep): string {
+function commandFor(
+	step: PipelineStep,
+	overrides?: Partial<Record<PipelineStep, string>>
+): string {
+	const override = overrides?.[step];
+	if (override !== undefined) return override;
 	return PIPELINE_STEPS.find((candidate) => candidate.id === step)?.command ?? step;
 }

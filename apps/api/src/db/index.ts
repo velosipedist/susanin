@@ -80,6 +80,11 @@ export type DatabaseReadiness =
 	| { status: 'missing' }
 	| { status: 'uninitialized'; reason: string };
 
+/** The names a read-only query returns in its single `name` column. */
+function readNameSet(sqlite: Database.Database, query: string): Set<string> {
+	return new Set(sqlite.prepare(query).all().map((row) => (row as { name: string }).name));
+}
+
 /**
  * Reads a database file read-only to prove the schema and Groups exist before
  * a command opens a write handle. A missing file stays missing; an empty or
@@ -100,11 +105,9 @@ export function databaseReadiness(file: string): DatabaseReadiness {
 	}
 
 	try {
-		const tables = new Set(
-			sqlite
-				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-				.all()
-				.map((row) => (row as { name: string }).name)
+		const tables = readNameSet(
+			sqlite,
+			"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
 		);
 		const missingTables = REQUIRED_TABLES.filter((table) => !tables.has(table));
 		if (missingTables.length > 0) {
@@ -114,12 +117,7 @@ export function databaseReadiness(file: string): DatabaseReadiness {
 			};
 		}
 
-		const storedGroups = new Set(
-			sqlite
-				.prepare('SELECT name FROM groups')
-				.all()
-				.map((row) => (row as { name: string }).name)
-		);
+		const storedGroups = readNameSet(sqlite, 'SELECT name FROM groups');
 		const missingGroups = GROUPS.filter((group) => !storedGroups.has(group));
 		if (missingGroups.length > 0) {
 			return {

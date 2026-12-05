@@ -38,8 +38,11 @@ export function contentReport(content: ContentFile): ContentReport {
 	};
 }
 
+/** The past-tense verb a content command prefixes its report with. */
+export type ContentReportVerb = 'Imported' | 'Extracted' | 'Parsed' | 'Persisted';
+
 /** The two report lines every content command shares, prefixed by its verb. */
-export function formatContentReport(report: ContentReport, verb: string): string {
+export function formatContentReport(report: ContentReport, verb: ContentReportVerb): string {
 	return [
 		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`

@@ -17,6 +17,7 @@ import {
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { matchSide, readSyllabusCache } from '../extract/syllabus';
+import type { SyllabusCache } from '../extract/syllabus-pdf';
 import { PipelinePrerequisiteError } from '../pipeline/checklist';
 import { bootstrapGroupMap } from './groups';
 
@@ -44,21 +45,7 @@ export type ParseTopicsInput = {
  * Brief does not detect are preserved. Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
-	let sidesCache: ReturnType<typeof readSyllabusCache>;
-	try {
-		sidesCache = readSyllabusCache(input.sidesPath);
-	} catch (error) {
-		if (error instanceof ExtractionError) {
-			throw new PipelinePrerequisiteError('parse-sides', error.message);
-		}
-		throw error;
-	}
-	if (sidesCache === null) {
-		throw new PipelinePrerequisiteError(
-			'parse-sides',
-			`The Sides cache was not found at ${input.sidesPath}.`
-		);
-	}
+	const sidesCache = readSidesCache(input.sidesPath);
 
 	// Read the existing Content file before any model spend: an invalid file must
 	// fail without being overwritten.
@@ -152,6 +139,29 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 
 	writeAtomically(input.outPath, output.text);
 	return contentReport(output.content);
+}
+
+/**
+ * Reads the Sides cache, turning a missing file or a corrupt cache into a
+ * prerequisite error that names the parse-sides step.
+ */
+function readSidesCache(path: string): SyllabusCache {
+	let cache: SyllabusCache | null;
+	try {
+		cache = readSyllabusCache(path);
+	} catch (error) {
+		if (error instanceof ExtractionError) {
+			throw new PipelinePrerequisiteError('parse-sides', error.message);
+		}
+		throw error;
+	}
+	if (cache === null) {
+		throw new PipelinePrerequisiteError(
+			'parse-sides',
+			`The Sides cache was not found at ${path}.`
+		);
+	}
+	return cache;
 }
 
 /** Writes the current merged Content file atomically after one completed Topic. */

@@ -1,5 +1,11 @@
 import { resolve } from 'node:path';
-import { nextValue, reportInvalidContent, reportUsageError } from '../content-cli';
+import {
+	exitOnHelp,
+	nextValue,
+	rejectUnexpectedArgument,
+	reportInvalidContent,
+	reportUsageError
+} from '../content-cli';
 import { formatContentReport } from '../content-report';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
@@ -35,10 +41,7 @@ type Options = {
 
 /** Hand-rolled flags: --brief, --sides, --out, --force-regenerate-fields, --help. */
 function parseArgs(argv: string[]): Options | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		let briefPath: string | null = null;
@@ -63,8 +66,7 @@ function parseArgs(argv: string[]): Options | null {
 				forceRegenerateFields = true;
 				continue;
 			}
-			if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
-			throw new Error(`Unexpected extra argument: ${argument}`);
+			rejectUnexpectedArgument(argument);
 		}
 		if (!briefPath) throw new Error('A Brief PDF path is required.');
 		if (!sidesPath) throw new Error('A Sides cache path is required.');

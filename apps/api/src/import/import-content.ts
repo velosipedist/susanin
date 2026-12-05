@@ -3,7 +3,7 @@ import type { Group } from '@susanin/shared';
 import { contentReport, type ContentReport } from '../content-report';
 import type { SusaninDatabase } from '../db';
 import { insertSectionTopics, upsertSection } from '../db/content-writer';
-import { countRows, fieldStateCounts } from '../db/counts';
+import { countRows, fieldStateCounts, type FieldStateCounts } from '../db/counts';
 import { missingGroups } from '../db/groups';
 import { fieldStates, groupSections, topics } from '../db/schema';
 import type { ContentFile } from './content';
@@ -32,10 +32,7 @@ export class GroupsMissingError extends Error {
 	}
 }
 
-export type ProgressCounts = {
-	total: number;
-	learned: number;
-	unlearned: number;
+export type ProgressCounts = FieldStateCounts & {
 	accounts: number;
 };
 

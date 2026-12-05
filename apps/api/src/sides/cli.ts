@@ -1,6 +1,11 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { nextValue, reportUsageError } from '../content-cli';
+import {
+	exitOnHelp,
+	nextValue,
+	rejectUnexpectedArgument,
+	reportUsageError
+} from '../content-cli';
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { writeSyllabusCache } from '../extract/syllabus';
@@ -27,10 +32,7 @@ type Options = {
 
 /** Hand-rolled flags: --syllabus, --out, --force, --help; anything else is unknown. */
 function parseArgs(argv: string[]): Options | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		let syllabusPath: string | null = null;
@@ -50,8 +52,7 @@ function parseArgs(argv: string[]): Options | null {
 				force = true;
 				continue;
 			}
-			if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
-			throw new Error(`Unexpected extra argument: ${argument}`);
+			rejectUnexpectedArgument(argument);
 		}
 		if (!syllabusPath) throw new Error('A Syllabus PDF path is required.');
 		if (!outPath) throw new Error('An output path is required.');

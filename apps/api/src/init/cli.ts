@@ -1,5 +1,5 @@
 import { confirmTypedProd } from '../confirm';
-import { reportUsageError } from '../content-cli';
+import { exitOnHelp, reportUsageError } from '../content-cli';
 import { openDatabase, withExistingDatabase } from '../db';
 import { ensureGroups } from '../db/groups';
 import {
@@ -33,10 +33,7 @@ type InitOptions = { instance: Instance; wipe: boolean };
 
 /** Reads exactly one instance flag and an optional --wipe; --help prints usage. */
 function parseInitArgs(argv: string[]): InitOptions | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		const instance = instanceFromArgv(argv);

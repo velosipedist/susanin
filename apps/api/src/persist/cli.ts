@@ -66,9 +66,7 @@ async function main(argv: string[]): Promise<void> {
 				current: 'persist',
 				missing: {
 					step: 'parse-topics',
-					detail: `the Content file at ${options.filePath} is ${
-						loaded.status === 'missing' ? 'missing' : 'invalid'
-					}`
+					detail: `the Content file at ${options.filePath} is ${loaded.status}`
 				}
 			})
 		);

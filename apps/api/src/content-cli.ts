@@ -32,10 +32,10 @@ export type ContentCliParseOptions = {
 
 /**
  * Parses the arguments every content CLI shares: exactly one instance flag,
- * --file, --help, and the caller's own boolean flags. Anything else is an
- * unknown argument. A parse error prints the message and the usage text, sets
- * a failing exit code and returns null; the caller then returns without
- * touching anything.
+ * --file (defaulted unless `requireFile` is set), --help, and the caller's own
+ * boolean flags. Anything else is an unknown argument. A parse error prints the
+ * message and the usage text, sets a failing exit code and returns null; the
+ * caller then returns without touching anything.
  */
 export function parseContentCliArgs(
 	argv: string[],
@@ -43,10 +43,7 @@ export function parseContentCliArgs(
 	options: ContentCliParseOptions = {}
 ): ContentCliOptions | null {
 	const { booleanFlags = [], requireFile = false } = options;
-	if (argv.includes('--help')) {
-		console.log(usage);
-		process.exit(0);
-	}
+	exitOnHelp(argv, usage);
 
 	try {
 		const instance = instanceFromArgv(argv);
@@ -83,6 +80,19 @@ export function parseContentCliArgs(
 		reportUsageError(error, usage);
 		return null;
 	}
+}
+
+/** Prints the command's usage and exits zero when --help was passed. */
+export function exitOnHelp(argv: readonly string[], usage: string): void {
+	if (!argv.includes('--help')) return;
+	console.log(usage);
+	process.exit(0);
+}
+
+/** Rejects an argument no flag consumed: an unknown flag or an unexpected bare word. */
+export function rejectUnexpectedArgument(argument: string): never {
+	if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
+	throw new Error(`Unexpected extra argument: ${argument}`);
 }
 
 /** Reports an argument error with the command's usage text and a failing exit code. */

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { DEFAULT_CONTENT_FILE, nextValue, reportUsageError } from '../content-cli';
+import { DEFAULT_CONTENT_FILE, exitOnHelp, nextValue, reportUsageError } from '../content-cli';
 import { formatContentReport } from '../content-report';
 import { ContentFormatError } from '../import/content';
 import { deepSeekConfigFromEnv, DeepSeekError } from './deepseek';
@@ -35,10 +35,7 @@ type Options = {
 
 /** Hand-rolled flags: one Brief PDF positional, --syllabus, --out, --overwrite-existing-topics, --help; anything else is unknown. */
 function parseArgs(argv: string[]): Options | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		let briefPath: string | null = null;
