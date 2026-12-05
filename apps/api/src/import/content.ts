@@ -61,8 +61,20 @@ const topicSchema = z.strictObject({
 	fields: fieldsSchema.optional()
 });
 
-/** The Tour's Section numbers run 1–25; the Brief and Syllabus parsers detect the same range. */
-export const MAX_SECTION_NUMBER = 25;
+/** The generic Section-number bound shared by the Content file, Brief and Syllabus parsers. */
+export const MAX_SECTION_NUMBER = 999;
+
+/**
+ * Parses a Section number written in a Brief heading or Syllabus row, applying
+ * the Content file's bound so every document accepts the same range. Returns
+ * null for anything that is not an integer from 1 through MAX_SECTION_NUMBER.
+ */
+export function parseSectionNumber(token: string): number | null {
+	const trimmed = token.trim();
+	if (!/^\d+$/.test(trimmed)) return null;
+	const number = Number(trimmed);
+	return Number.isInteger(number) && number >= 1 && number <= MAX_SECTION_NUMBER ? number : null;
+}
 
 const sectionSchema = z.strictObject({
 	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),

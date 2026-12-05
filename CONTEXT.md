@@ -29,7 +29,7 @@ The single document that defines a Tour's sections, group assignments, topics, s
 _Avoid_: export, seed file, fixture
 
 **Section**:
-A numbered block of the tour (1–25) with a name and an ordered list of topics. It is the unit a learner selects, trains, and sees progress for.
+A numbered block of the tour with a name and an ordered list of topics. It is the unit a learner selects, trains, and sees progress for.
 _Avoid_: chapter, lesson, group, deck
 
 **Topic**:

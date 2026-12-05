@@ -10,6 +10,8 @@ import { deepSeekEnv, sixFieldReply, startFakeDeepSeek, type FakeDeepSeek } from
 const CLI = fileURLToPath(new URL('../src/extract/cli.ts', import.meta.url));
 const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
 const SYLLABUS = fileURLToPath(new URL('./fixtures/pdf/syllabus-forged.pdf', import.meta.url));
+const BEYOND_BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-beyond-25.pdf', import.meta.url));
+const BEYOND_SYLLABUS = fileURLToPath(new URL('./fixtures/pdf/syllabus-beyond-25.pdf', import.meta.url));
 
 let fake: FakeDeepSeek | null = null;
 afterEach(async () => {
@@ -57,6 +59,28 @@ describe('Syllabus Sides at the CLI process boundary', () => {
 			'1.Fictional Clock Towers': 'supplementary',
 			'2.Made-up Market': 'right'
 		});
+	});
+
+	it('maps a Section numbered above 25 from the Syllabus into the cache', async () => {
+		const cwd = tempDir('susanin-extract-syllabus-');
+		fake = await startFakeDeepSeek([sixFieldReply('A fictional landmark above the old cap.')]);
+		const out = join(cwd, 'content.yaml');
+
+		const { status, stderr } = await runCliAsync(
+			CLI,
+			cwd,
+			[BEYOND_BRIEF, '--syllabus', BEYOND_SYLLABUS, '--out', out],
+			{ env: deepSeekEnv(fake.apiBase) }
+		);
+
+		expect(status).toBe(0);
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.sections.map((section) => [section.number, section.name])).toEqual([
+			[101, 'Example Centenary']
+		]);
+		expect(content.sections[0].topics[0].side).toBe('left');
+		expect(readCache(cwd)).toEqual({ '101.Beyond-Bound Landmark': 'left' });
+		expect(stderr).not.toContain('No Syllabus match');
 	});
 
 	it('a run without --syllabus reuses an existing cache verbatim, never rebuilding it', async () => {

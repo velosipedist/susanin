@@ -200,6 +200,15 @@ function briefNoSections(): Line[] {
 	];
 }
 
+/** A Section numbered beyond the retired 25-section tour, still inside the generic bound. */
+function briefBeyondTwentyFive(): Line[] {
+	return [
+		heading('Section 101 – Example Centenary'),
+		topic('Beyond-Bound Landmark'),
+		prose('A fictional landmark under a Section number above the old cap.'),
+	];
+}
+
 /** A positioned text fragment on a forged Syllabus table page. */
 type SyllabusCell = { text: string; x: number; y: number };
 
@@ -258,6 +267,19 @@ function syllabusForgedCells(): SyllabusCell[] {
 	];
 }
 
+/** A Syllabus row numbered beyond the retired 25-section tour, still inside the generic bound. */
+function syllabusBeyondTwentyFiveCells(): SyllabusCell[] {
+	return [
+		{ text: 'No.', x: 40, y: 555 },
+		{ text: 'Passengers’ left', x: 280, y: 555 },
+		{ text: 'Supplementary information', x: 460, y: 555 },
+		{ text: 'Passengers’ right', x: 660, y: 555 },
+		{ text: '101', x: 40, y: 500 },
+		{ text: '1.', x: 226, y: 500 },
+		{ text: 'Beyond-Bound Landmark', x: 244, y: 500 },
+	];
+}
+
 async function main(): Promise<void> {
 	mkdirSync(OUT_DIR, { recursive: true });
 	const fixtures: Array<[string, Line[]]> = [
@@ -270,15 +292,22 @@ async function main(): Promise<void> {
 		['brief-duplicate-section.pdf', briefDuplicateSection()],
 		['brief-multiline-topic.pdf', briefMultilineTopic()],
 		['brief-no-sections.pdf', briefNoSections()],
+		['brief-beyond-25.pdf', briefBeyondTwentyFive()],
 	];
 	for (const [name, lines] of fixtures) {
 		const bytes = await drawPage(lines);
 		writeFileSync(join(OUT_DIR, name), bytes);
 		console.log(`Wrote ${join(OUT_DIR, name)}`);
 	}
-	const syllabus = await drawSyllabusPage(syllabusForgedCells());
-	writeFileSync(join(OUT_DIR, 'syllabus-forged.pdf'), syllabus);
-	console.log(`Wrote ${join(OUT_DIR, 'syllabus-forged.pdf')}`);
+	const syllabi: Array<[string, SyllabusCell[]]> = [
+		['syllabus-forged.pdf', syllabusForgedCells()],
+		['syllabus-beyond-25.pdf', syllabusBeyondTwentyFiveCells()]
+	];
+	for (const [name, cells] of syllabi) {
+		const bytes = await drawSyllabusPage(cells);
+		writeFileSync(join(OUT_DIR, name), bytes);
+		console.log(`Wrote ${join(OUT_DIR, name)}`);
+	}
 }
 
 void main();
