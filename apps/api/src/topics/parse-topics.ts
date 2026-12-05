@@ -1,16 +1,16 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { stringify } from 'yaml';
-import { parseContent, type ContentSection } from '../import/content';
+import type { ContentSection, ContentTopic } from '../import/content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
 import {
 	authorFields,
-	buildOutput,
 	fieldEntries,
+	findStoredTopic,
 	missingTopics,
 	readExisting,
 	reportOf,
+	serializeContent,
 	type ExtractionReport,
 	type TopicEntry
 } from '../extract/extract';
@@ -22,7 +22,7 @@ export type ParseTopicsInput = {
 	briefPath: string;
 	sidesPath: string;
 	outPath: string;
-	/** Resolved on the first new Topic, so an all-skipped rerun needs no API key. */
+	/** Called only when a new Topic needs authoring, so an all-skipped rerun needs no API key. */
 	config: () => DeepSeekConfig;
 	onProgress?: (message: string) => void;
 	onWarning?: (message: string) => void;
@@ -38,8 +38,8 @@ export type ParseTopicsInput = {
  * and Topics the Brief does not detect are preserved. Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionReport> {
-	const cache = readSyllabusCache(input.sidesPath);
-	if (cache === null) {
+	const sidesCache = readSyllabusCache(input.sidesPath);
+	if (sidesCache === null) {
 		throw new ExtractionError(
 			`The Sides cache was not found at ${input.sidesPath}. Run pnpm tour:parse:sides --syllabus <pdf> --out ${input.sidesPath}.`
 		);
@@ -60,10 +60,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 	const totalToProcess = sections.reduce((count, section) => {
 		const stored = storedSections.get(section.number);
 		return (
-			count +
-			section.topics.filter(
-				(topic) => !stored?.topics.some((storedTopic) => storedTopic.name === topic.name)
-			).length
+			count + section.topics.filter((topic) => !findStoredTopic(stored, topic.name)).length
 		);
 	}, 0);
 
@@ -83,11 +80,11 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 			const completedTopics = new Map<string, TopicEntry>();
 			completed.set(section.number, completedTopics);
 			for (const topic of section.topics) {
-				const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
-				const match = matchSide(cache, section.number, topic.name);
+				const previous = findStoredTopic(stored, topic.name);
+				const match = matchSide(sidesCache, section.number, topic.name);
 				if (!match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
 
-				let fields;
+				let fields: ContentTopic['fields'];
 				if (previous) {
 					fields = previous.fields;
 				} else {
@@ -114,13 +111,13 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 		);
 	}
 
-	const yamlText = serialize(sections, storedSections, completed, input.onWarning);
+	const output = serializeContent(sections, storedSections, completed, input.onWarning);
 
 	if (crash) {
 		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
 		// Preserve every completed Topic (and any existing content), but never
 		// create a file when a first run finished nothing.
-		if (completedCount > 0 || existing) writeAtomically(input.outPath, yamlText);
+		if (completedCount > 0 || existing) writeAtomically(input.outPath, output.text);
 		const missing = missingTopics(sections, completed);
 		input.onWarning?.(
 			`Crashed after ${completedCount} completed topics; ${missing.length} missing: ${missing.join('; ')}.`
@@ -128,8 +125,8 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 		throw crash.error;
 	}
 
-	writeAtomically(input.outPath, yamlText);
-	return reportOf(parseContent(yamlText));
+	writeAtomically(input.outPath, output.text);
+	return reportOf(output.content);
 }
 
 /** Writes the current merged Content file atomically after one completed Topic. */
@@ -139,19 +136,8 @@ function writeCompleted(
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>
 ): void {
-	writeAtomically(outPath, serialize(sections, storedSections, completed));
-}
-
-/** Serialises and validates the merge before anything reaches disk. */
-function serialize(
-	sections: ExtractedSection[],
-	storedSections: Map<number, ContentSection>,
-	completed: Map<number, Map<string, TopicEntry>>,
-	onWarning?: (message: string) => void
-): string {
-	const text = stringify({ sections: buildOutput(sections, storedSections, completed, onWarning) });
-	parseContent(text);
-	return text;
+	const { text } = serializeContent(sections, storedSections, completed);
+	writeAtomically(outPath, text);
 }
 
 /** Writes through a sibling temp file, then renames so readers see whole files only. */

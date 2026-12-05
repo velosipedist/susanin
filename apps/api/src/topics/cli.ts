@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { nextValue, reportUsageError } from '../content-cli';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
+import { formatExtractionReport } from '../extract/extract';
 import { ExtractionError } from '../extract/fields';
 import { ContentFormatError } from '../import/content';
 import { parseTopics } from './parse-topics';
@@ -80,10 +81,7 @@ async function main(argv: string[]): Promise<void> {
 			onProgress: (message) => console.error(message),
 			onWarning: (message) => console.error(`Warning: ${message}`)
 		});
-		console.log(`Parsed ${report.sectionCount} sections and ${report.topicCount} topics.`);
-		console.log(
-			`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
-		);
+		console.log(formatExtractionReport(report, 'Parsed'));
 		console.log(`Content written to ${options.outPath}.`);
 	} catch (error) {
 		if (error instanceof ContentFormatError) {

@@ -126,7 +126,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 			const completedTopics = new Map<string, TopicEntry>();
 			completed.set(section.number, completedTopics);
 			for (const topic of section.topics) {
-				const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+				const previous = findStoredTopic(stored, topic.name);
 				if (previous && skipExisting) {
 					completedTopics.set(topic.name, storedTopicEntry(previous));
 					continue;
@@ -157,10 +157,13 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		);
 	}
 
-	const out = buildOutput(sections, storedSections, completed, input.onWarning);
-	const yamlText = stringify({ sections: out });
 	// The import's schema is the contract: validate before anything is written.
-	const validated = parseContent(yamlText);
+	const { text: yamlText, content: validated } = serializeContent(
+		sections,
+		storedSections,
+		completed,
+		input.onWarning
+	);
 
 	if (crash) {
 		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
@@ -222,6 +225,14 @@ export async function authorFields(
 	}
 }
 
+/** The stored Topic with the given name under a Section, if present. */
+export function findStoredTopic(
+	stored: ContentSection | undefined,
+	name: string
+): ContentTopic | undefined {
+	return stored?.topics.find((topic) => topic.name === name);
+}
+
 /**
  * Builds the merged YAML sections from completed work. On a successful run every
  * detected Topic is completed; on a crash an incomplete Topic keeps its stored
@@ -246,7 +257,7 @@ export function buildOutput(
 				topics.push(entry);
 				continue;
 			}
-			const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+			const previous = findStoredTopic(stored, topic.name);
 			if (previous) topics.push(storedTopicEntry(previous));
 		}
 		// A parser regression must never delete authored content: existing Topics
@@ -270,6 +281,17 @@ export function buildOutput(
 	}
 	out.sort((left, right) => left.number - right.number);
 	return out;
+}
+
+/** Serialises the merged Sections and validates them through the import's schema. */
+export function serializeContent(
+	sections: ExtractedSection[],
+	storedSections: Map<number, ContentSection>,
+	completed: Map<number, Map<string, TopicEntry>>,
+	onWarning?: (message: string) => void
+): { text: string; content: ContentFile } {
+	const text = stringify({ sections: buildOutput(sections, storedSections, completed, onWarning) });
+	return { text, content: parseContent(text) };
 }
 
 /** Detected Topics not completed before a crash, named for the stderr summary. */
@@ -386,10 +408,13 @@ export function reportOf(content: ContentFile): ExtractionReport {
 	};
 }
 
-/** Human-readable summary of what one Extraction run wrote. */
-export function formatExtractionReport(report: ExtractionReport): string {
+/** Human-readable summary of what one content-authoring run wrote. */
+export function formatExtractionReport(
+	report: ExtractionReport,
+	verb: 'Extracted' | 'Parsed' = 'Extracted'
+): string {
 	return [
-		`Extracted ${report.sectionCount} sections and ${report.topicCount} topics.`,
+		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
 	].join('\n');
 }

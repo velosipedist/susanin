@@ -66,8 +66,9 @@ function parseArgs(argv: string[]): Options | null {
 }
 
 /**
- * Reads and parses the Syllabus PDF, turning any read or parse failure into an
- * Extraction error naming the path.
+ * Parses the Syllabus PDF, turning pdfjs's invalid-document error into an
+ * Extraction error naming the path. A missing file is already typed by
+ * readPdfFile.
  */
 async function parseSyllabusFile(path: string): Promise<SyllabusCache> {
 	const data = readPdfFile(path, 'Syllabus PDF');
