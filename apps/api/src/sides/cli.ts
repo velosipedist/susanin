@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { nextValue } from '../content-cli';
+import { nextValue, reportUsageError } from '../content-cli';
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { writeSyllabusCache } from '../extract/syllabus';
@@ -60,16 +60,16 @@ function parseArgs(argv: string[]): Options | null {
 			force
 		};
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
+		reportUsageError(error, USAGE);
 		return null;
 	}
 }
 
-/** Parses the Syllabus, turning pdfjs's invalid-document errors into a clear message. */
-async function readCache(path: string): Promise<SyllabusCache> {
+/**
+ * Reads and parses the Syllabus PDF, turning any read or parse failure into an
+ * Extraction error naming the path.
+ */
+async function parseSyllabusFile(path: string): Promise<SyllabusCache> {
 	const data = readPdfFile(path, 'Syllabus PDF');
 	try {
 		return await parseSyllabusPdf(data);
@@ -92,7 +92,7 @@ async function main(argv: string[]): Promise<void> {
 	}
 
 	try {
-		const cache = await readCache(options.syllabusPath);
+		const cache = await parseSyllabusFile(options.syllabusPath);
 		writeSyllabusCache(options.outPath, cache);
 		console.log(`Sides cache written to ${options.outPath}.`);
 	} catch (error) {

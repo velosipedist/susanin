@@ -13,6 +13,15 @@ const EXPECTED_CACHE = {
 };
 
 describe('tour:parse:sides at the CLI process boundary', () => {
+	it('--help prints usage and exits zero', () => {
+		const { status, stdout } = runCli(CLI, tempDir('susanin-parse-sides-'), ['--help']);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain(
+			'Usage: pnpm tour:parse:sides --syllabus <pdf> --out <json> [--force]'
+		);
+	});
+
 	it('writes the flat Sides cache and never opens a database', () => {
 		const cwd = tempDir('susanin-parse-sides-');
 		const out = join(cwd, 'sides', 'syllabus-cache.json');
@@ -35,10 +44,19 @@ describe('tour:parse:sides at the CLI process boundary', () => {
 		const missingSyllabus = runCli(CLI, cwd, ['--out', out]);
 		expect(missingSyllabus.status).toBe(1);
 		expect(missingSyllabus.stderr).toContain('A Syllabus PDF path is required.');
+		expect(missingSyllabus.stderr).toContain('Usage: pnpm tour:parse:sides');
 
 		const missingOut = runCli(CLI, cwd, ['--syllabus', SYLLABUS]);
 		expect(missingOut.status).toBe(1);
 		expect(missingOut.stderr).toContain('An output path is required.');
+	});
+
+	it('rejects an unknown argument with usage', () => {
+		const { status, stderr } = runCli(CLI, tempDir('susanin-parse-sides-'), ['--bogus']);
+
+		expect(status).toBe(1);
+		expect(stderr).toContain('Unknown argument: --bogus');
+		expect(stderr).toContain('Usage: pnpm tour:parse:sides');
 	});
 
 	it('refuses to overwrite an existing cache without --force', () => {

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { DEFAULT_CONTENT_FILE, nextValue } from '../content-cli';
+import { DEFAULT_CONTENT_FILE, nextValue, reportUsageError } from '../content-cli';
 import { ContentFormatError } from '../import/content';
 import { deepSeekConfigFromEnv, DeepSeekError } from './deepseek';
 import { extractContent, formatExtractionReport } from './extract';
@@ -70,10 +70,7 @@ function parseArgs(argv: string[]): Options | null {
 			overwriteExistingTopics
 		};
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
+		reportUsageError(error, USAGE);
 		return null;
 	}
 }
