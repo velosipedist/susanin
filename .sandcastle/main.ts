@@ -30,15 +30,15 @@ import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
 
 // Maximum number of implement→review cycles to run before stopping.
 // Each cycle works on one issue. Raise this to process more issues per run.
-const MAX_ITERATIONS = 8;
+const MAX_ITERATIONS = 20;
 const MODELS = {
   coding: {
-    name: "alibaba-token-plan/qwen4-max",
-    effort: "xhigh",
+    name: "deepseek/deepseek-flash",
+    effort: "max",
   },
   review: {
-    name: "alibaba-token-plan/qwen4-max",
-    effort: "xhigh",
+    name: "deepseek/deepseek-flash",
+    effort: "max",
   },
 } as const;
 
