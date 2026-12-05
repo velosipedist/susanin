@@ -13,11 +13,6 @@ export const DEFAULT_CONTENT_FILE = fileURLToPath(
 	new URL('../../../_local/content.yaml', import.meta.url)
 );
 
-/** The instance vocabulary, shared by every content CLI's usage text. */
-export const INSTANCE_USAGE = `Instances (exactly one is required):
-  --dev              Local dev database: data/susanin-dev.db under apps/api
-  --prod             Prod database: DATABASE_FILE, or data/susanin-prod.db`;
-
 export const FILE_OPTION_USAGE =
 	'  --file <path>      YAML content file (default: _local/content.yaml at the repo root)';
 
