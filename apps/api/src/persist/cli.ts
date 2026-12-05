@@ -5,7 +5,7 @@ import {
 	reportInvalidContent
 } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
-import { databaseFileFor, INSTANCE_USAGE } from '../instance';
+import { databaseFileFor, INSTANCE_USAGE, type Instance } from '../instance';
 import { formatPipelineChecklist } from '../pipeline/checklist';
 import {
 	formatPersistReport,
@@ -46,14 +46,7 @@ async function main(argv: string[]): Promise<void> {
 			readiness.status === 'missing'
 				? `The ${options.instance} database does not exist at ${file}.`
 				: `The ${options.instance} database is not initialized: ${readiness.reason}.`;
-		console.error(
-			formatPipelineChecklist({
-				current: 'persist',
-				missing: { step: 'db-init', detail },
-				commands: { 'db-init': `pnpm db:init --${options.instance}` }
-			})
-		);
-		process.exitCode = 1;
+		reportDbInitRequired(options.instance, detail);
 		return;
 	}
 
@@ -101,20 +94,25 @@ async function main(argv: string[]): Promise<void> {
 		);
 	} catch (error) {
 		if (error instanceof PersistGroupsMissingError) {
-			console.error(
-				formatPipelineChecklist({
-					current: 'persist',
-					missing: { step: 'db-init', detail: error.message },
-					commands: { 'db-init': `pnpm db:init --${options.instance}` }
-				})
-			);
-			process.exitCode = 1;
+			reportDbInitRequired(options.instance, error.message);
 			return;
 		}
 		throw error;
 	} finally {
 		close();
 	}
+}
+
+/** Marks db:init as the missing prerequisite and points at the instance-specific command. */
+function reportDbInitRequired(instance: Instance, detail: string): void {
+	console.error(
+		formatPipelineChecklist({
+			current: 'persist',
+			missing: { step: 'db-init', detail },
+			commands: { 'db-init': `pnpm db:init --${instance}` }
+		})
+	);
+	process.exitCode = 1;
 }
 
 void main(process.argv.slice(2));

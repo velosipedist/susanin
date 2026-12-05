@@ -3,8 +3,9 @@ import { createInterface } from 'node:readline';
 /**
  * Prints a destruction summary and requires the operator to type `prod`.
  * Any other answer, or EOF on stdin, returns false: the caller must leave the
- * database completely untouched and exit nonzero. Shared by every prod wipe
- * (import --reset-progress, and db:reset).
+ * database completely untouched and exit nonzero. Shared by every destructive
+ * prod command: import --reset-progress, db:reset, db:init --wipe and
+ * tour:persist.
  */
 export async function confirmTypedProd(summary: string): Promise<boolean> {
 	const answer = await askOneLine(`${summary}\nType "prod" to proceed: `);

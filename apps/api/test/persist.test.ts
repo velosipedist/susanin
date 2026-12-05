@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
@@ -228,6 +228,28 @@ describe('tour:persist at the CLI process boundary', () => {
 		close();
 	});
 
+	it('an empty Content file removes every Section, Topic, Field and assignment', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		const before = snapshotOf(devFile(cwd));
+		const file = writeContent(cwd, { sections: [] });
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Persisted 0 sections and 0 topics.');
+		const { db, close } = openDatabase(devFile(cwd));
+		expect(db.select().from(sections).all()).toEqual([]);
+		expect(db.select().from(topics).all()).toEqual([]);
+		expect(db.select().from(topicFields).all()).toEqual([]);
+		expect(db.select().from(groupSections).all()).toEqual([]);
+		expect(db.select().from(fieldStates).all()).toEqual([]);
+		expect(db.select().from(accounts).all()).toEqual(before.accounts);
+		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
+		expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(before.groups);
+		close();
+	});
+
 	it('resets every Field State while keeping accounts and memberships', () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd);
@@ -434,5 +456,20 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('db:init');
 		expect(existsSync(devFile(cwd))).toBe(false);
+	});
+
+	it('an existing empty database file fails without being migrated', () => {
+		const cwd = tempDir();
+		mkdirSync(join(cwd, 'data'), { recursive: true });
+		writeFileSync(devFile(cwd), '');
+		const before = readFileSync(devFile(cwd));
+		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One', group: 'A' }] });
+
+		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(1);
+		expect(stderr).toContain('schema is incomplete');
+		expect(stderr).toContain('db:init');
+		expect(readFileSync(devFile(cwd))).toEqual(before);
 	});
 });
