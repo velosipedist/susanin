@@ -34,12 +34,13 @@ export type ParseTopicsInput = {
 /**
  * Authors the Content file from the Brief and the Sides cache. Existing Topics
  * under the same Section number and name keep their authored Fields unless
- * forceRegenerateFields is set, and every Section keeps its stored group
- * assignment; every Topic's Side is re-derived from the cache on every run. New
- * Topics get all six Fields authored by the model. The file is validated and
- * written through a temp file and atomic rename after each completed Topic, so a
- * crash keeps every finished Topic and loses at most the in-flight one. Sections
- * and Topics the Brief does not detect are preserved. Never opens the database.
+ * forceRegenerateFields is set. Every Topic's Side is re-derived from the cache
+ * on every run. Existing group assignments survive, including an explicit null;
+ * newly detected Sections receive the bootstrap A–E split. New Topics get all
+ * six Fields authored by the model. The file is validated and written through a
+ * temp file and atomic rename after each completed Topic, so a crash keeps every
+ * finished Topic and loses at most the in-flight one. Sections and Topics the
+ * Brief does not detect are preserved. Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
 	const sidesCache = readSyllabusCache(input.sidesPath);

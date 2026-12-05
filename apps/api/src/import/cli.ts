@@ -25,7 +25,9 @@ type "prod" before wiping verdicts. Real content stays in gitignored _local/.
 The YAML shape is specified in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	const options = parseContentCliArgs(argv, USAGE, ['--reset-progress']);
+	const options = parseContentCliArgs(argv, USAGE, {
+		booleanFlags: ['--reset-progress']
+	});
 	if (!options) return;
 	const resetProgress = options.flags.has('--reset-progress');
 

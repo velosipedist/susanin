@@ -27,7 +27,7 @@ prompts. Real content stays in gitignored _local/; the YAML shape is specified
 in docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
-	const options = parseContentCliArgs(argv, USAGE, [], { requireFile: true });
+	const options = parseContentCliArgs(argv, USAGE, { requireFile: true });
 	if (!options) return;
 
 	const content = loadRequiredContentFile(options.filePath);

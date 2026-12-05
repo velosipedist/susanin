@@ -24,6 +24,8 @@ export type ContentCliOptions = {
 };
 
 export type ContentCliParseOptions = {
+	/** The caller's own boolean flags that are accepted, e.g. --reset-progress. */
+	booleanFlags?: readonly string[];
 	/** When true, --file is required instead of defaulting to _local/content.yaml. */
 	requireFile?: boolean;
 };
@@ -38,9 +40,9 @@ export type ContentCliParseOptions = {
 export function parseContentCliArgs(
 	argv: string[],
 	usage: string,
-	booleanFlags: readonly string[] = [],
 	options: ContentCliParseOptions = {}
 ): ContentCliOptions | null {
+	const { booleanFlags = [], requireFile = false } = options;
 	if (argv.includes('--help')) {
 		console.log(usage);
 		process.exit(0);
@@ -52,7 +54,7 @@ export function parseContentCliArgs(
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
 
-		let filePath: string | null = options.requireFile ? null : DEFAULT_CONTENT_FILE;
+		let filePath: string | null = requireFile ? null : DEFAULT_CONTENT_FILE;
 		const flags = new Set<string>();
 
 		for (let index = 0; index < argv.length; index += 1) {
@@ -122,7 +124,7 @@ function readContentFile(filePath: string): ContentLoadResult {
 }
 
 /**
- * Reads and validates the content file with the reporting both content CLIs
+ * Reads and validates the content file with the reporting the content commands
  * share: a missing file is a warning and keeps a successful exit, an invalid
  * file names the path and the offending lines and sets a failing exit code.
  * The caller proceeds only on 'loaded'. Any other error propagates.

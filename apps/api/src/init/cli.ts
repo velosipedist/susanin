@@ -77,13 +77,12 @@ async function main(argv: string[]): Promise<void> {
 		if (options.wipe) {
 			wipeDatabase(db);
 			console.log(`Wiped the ${options.instance} database and re-ran every committed migration.`);
-		}
-		ensureGroups(db);
-		if (options.wipe) {
+			ensureGroups(db);
 			console.log(
 				'Recreated the schema with only Groups A–E; no content, accounts or progress remains.'
 			);
 		} else {
+			ensureGroups(db);
 			console.log(`Initialized the ${options.instance} database: ${file}`);
 			console.log(
 				'Applied every committed migration and ensured Groups A–E; no content was installed.'

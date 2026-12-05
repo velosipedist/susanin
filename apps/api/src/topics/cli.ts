@@ -18,11 +18,12 @@ Options:
 Parses the Brief into the Content file, authors every new Topic's six Fields with
 DeepSeek, and takes every Side from the Sides cache (unmatched Topics stay unset
 with a warning). Existing Topics under the same Section number and name keep
-their Fields, and every Section keeps its stored group assignment, so they spend
-no model calls unless --force-regenerate-fields is passed. The file is written
-through an atomic rename after each completed Topic. No path has a default and
-the command never opens a database, so it needs no --dev/--prod flag. Set
-DEEPSEEK_API_KEY (and optionally DEEPSEEK_API_BASE) in the root .env.`;
+their Fields, existing Sections keep their group assignment, and newly detected
+Sections are split evenly across Groups A–E. A rerun therefore spends no model
+calls unless --force-regenerate-fields is passed. The file is written through an
+atomic rename after each completed Topic. No path has a default and the command
+never opens a database, so it needs no --dev/--prod flag. Set DEEPSEEK_API_KEY
+(and optionally DEEPSEEK_API_BASE) in the root .env.`;
 
 type Options = {
 	briefPath: string;
