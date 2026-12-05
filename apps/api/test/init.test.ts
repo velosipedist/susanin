@@ -1,22 +1,13 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { GROUPS } from '@susanin/shared';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
-import {
-	accounts,
-	fieldStates,
-	groupSections,
-	groups,
-	inviteAttempts,
-	sections,
-	topicFields,
-	topics
-} from '../src/db/schema';
+import { accounts, inviteAttempts } from '../src/db/schema';
 import {
 	addLearnerWithStates,
 	devFile,
+	expectGroupsOnly,
 	prodEnv,
 	prodFile,
 	provisionFixture,
@@ -33,25 +24,8 @@ function tempDir(): string {
 }
 
 /** Runs the init CLI as a real subprocess in an isolated working directory. */
-function runInit(
-	cwd: string,
-	args: string[],
-	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
-) {
+function runInit(cwd: string, args: string[], options: { env?: NodeJS.ProcessEnv } = {}) {
 	return runCli(CLI, cwd, args, options);
-}
-
-function expectGroupsOnly(db: ReturnType<typeof openDatabase>['db']): void {
-	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
-		GROUPS.map((name) => ({ name }))
-	);
-	expect(db.select().from(accounts).all()).toEqual([]);
-	expect(db.select().from(fieldStates).all()).toEqual([]);
-	expect(db.select().from(inviteAttempts).all()).toEqual([]);
-	expect(db.select().from(sections).all()).toEqual([]);
-	expect(db.select().from(topics).all()).toEqual([]);
-	expect(db.select().from(topicFields).all()).toEqual([]);
-	expect(db.select().from(groupSections).all()).toEqual([]);
 }
 
 describe('the init flag contract', () => {
@@ -106,7 +80,9 @@ describe('the init flag contract', () => {
 
 		expect(status).toBe(0);
 		expect(stdout).toMatch(/Usage: pnpm db:init --dev\|--prod/);
-		expect(stdout).toMatch(/--dev\/--prod|--dev or --prod|--dev\|--prod/);
+		expect(stdout).toMatch(/Instances \(exactly one is required\):/);
+		expect(stdout).toMatch(/--dev\s+Local dev database/);
+		expect(stdout).toMatch(/--prod\s+Prod database/);
 	});
 });
 

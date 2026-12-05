@@ -30,17 +30,13 @@ function parseInitArgs(argv: string[]): Instance | null {
 
 	try {
 		const instance = instanceFromArgv(argv);
+		const unknown = argv.find((argument) => !INSTANCE_FLAGS.includes(argument));
+		if (unknown) {
+			throw new Error(`Unknown argument: ${unknown}`);
+		}
 		if (!instance) {
-			const unknown = argv.find((argument) => !INSTANCE_FLAGS.includes(argument));
-			throw new Error(unknown ? `Unknown argument: ${unknown}` : INSTANCE_REQUIRED_MESSAGE);
+			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
-
-		for (const argument of argv) {
-			if (!INSTANCE_FLAGS.includes(argument)) {
-				throw new Error(`Unknown argument: ${argument}`);
-			}
-		}
-
 		return instance;
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
@@ -60,7 +56,9 @@ function main(argv: string[]): void {
 	try {
 		ensureGroups(db);
 		console.log(`Initialized the ${instance} database: ${file}`);
-		console.log('Applied every committed migration and ensured Groups A–E; no content was installed.');
+		console.log(
+			'Applied every committed migration and ensured Groups A–E; no content was installed.'
+		);
 	} finally {
 		close();
 	}

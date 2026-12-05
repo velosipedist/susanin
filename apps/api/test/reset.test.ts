@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { GROUPS } from '@susanin/shared';
 import { createApp } from '../src/app';
-import { openDatabase, type SusaninDatabase } from '../src/db';
+import { openDatabase } from '../src/db';
 import {
 	accounts,
 	fieldStates,
@@ -13,12 +13,12 @@ import {
 	groups,
 	inviteAttempts,
 	sections,
-	topicFields,
 	topics
 } from '../src/db/schema';
 import {
 	addLearnerWithStates,
 	devFile,
+	expectGroupsOnly,
 	FIXTURE,
 	prodEnv,
 	prodFile,
@@ -61,19 +61,6 @@ function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
 		.run();
 	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
 	close();
-}
-
-function expectGroupsOnly(db: SusaninDatabase): void {
-	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
-		GROUPS.map((name) => ({ name }))
-	);
-	expect(db.select().from(accounts).all()).toEqual([]);
-	expect(db.select().from(fieldStates).all()).toEqual([]);
-	expect(db.select().from(inviteAttempts).all()).toEqual([]);
-	expect(db.select().from(sections).all()).toEqual([]);
-	expect(db.select().from(topics).all()).toEqual([]);
-	expect(db.select().from(topicFields).all()).toEqual([]);
-	expect(db.select().from(groupSections).all()).toEqual([]);
 }
 
 describe('the reset flag contract', () => {

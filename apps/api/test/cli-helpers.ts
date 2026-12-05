@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { eq } from 'drizzle-orm';
-import type { Group } from '@susanin/shared';
+import { expect } from 'vitest';
+import { GROUPS, type Group } from '@susanin/shared';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import { ensureGroups } from '../src/db/groups';
 import {
@@ -206,6 +207,20 @@ export function addLearnerWithStates(
 		gradedAt: 2,
 		states: { what: verdict, when: verdict }
 	});
+}
+
+/** Asserts the database holds exactly the five Groups and no content or identity rows. */
+export function expectGroupsOnly(db: SusaninDatabase): void {
+	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
+		GROUPS.map((name) => ({ name }))
+	);
+	expect(db.select().from(accounts).all()).toEqual([]);
+	expect(db.select().from(fieldStates).all()).toEqual([]);
+	expect(db.select().from(inviteAttempts).all()).toEqual([]);
+	expect(db.select().from(sections).all()).toEqual([]);
+	expect(db.select().from(topics).all()).toEqual([]);
+	expect(db.select().from(topicFields).all()).toEqual([]);
+	expect(db.select().from(groupSections).all()).toEqual([]);
 }
 
 /** Every content and identity row, for asserting a database is untouched. */
