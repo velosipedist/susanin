@@ -51,8 +51,8 @@ type FieldEntry = { text?: string; notApplicable?: true };
 /** One Topic as written to YAML; an absent Side stays omitted, never invented. */
 export type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
 
-/** One Section as written to YAML; an absent Group stays omitted, never invented. */
-type SectionEntry = { number: number; name: string; group?: Group; topics: TopicEntry[] };
+/** One Section as written to YAML; an absent Group stays omitted, an explicit null stays null. */
+type SectionEntry = { number: number; name: string; group?: Group | null; topics: TopicEntry[] };
 
 /**
  * Extraction's happy path: parse the Brief PDF, author the six Fields for every
@@ -162,7 +162,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		sections,
 		storedSections,
 		completed,
-		input.onWarning
+		{ onWarning: input.onWarning }
 	);
 
 	if (crash) {
@@ -233,18 +233,27 @@ export function findStoredTopic(
 	return stored?.topics.find((topic) => topic.name === name);
 }
 
+export type ContentWriteOptions = {
+	onWarning?: (message: string) => void;
+	/** Initial Group per detected Section that has no stored group key. */
+	bootstrapGroups?: ReadonlyMap<number, Group>;
+};
+
 /**
  * Builds the merged YAML sections from completed work. On a successful run every
  * detected Topic is completed; on a crash an incomplete Topic keeps its stored
  * entry if present (never deleting authored content) or is omitted if new.
  * Undetected existing Topics and Sections absent from the Brief are preserved.
+ * A stored group key always wins, including an explicit null; only a missing key
+ * falls back to the bootstrap map.
  */
 export function buildOutput(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
-	onWarning?: (message: string) => void
+	options: ContentWriteOptions = {}
 ): SectionEntry[] {
+	const { onWarning, bootstrapGroups } = options;
 	const out: SectionEntry[] = [];
 	for (const section of sections) {
 		const stored = storedSections.get(section.number);
@@ -269,7 +278,9 @@ export function buildOutput(
 			);
 			topics.push(...undetected.map(storedTopicEntry));
 		}
-		out.push(sectionEntry(section.number, section.name, stored?.group ?? null, topics));
+		const group =
+			stored?.group !== undefined ? stored.group : bootstrapGroups?.get(section.number);
+		out.push(sectionEntry(section.number, section.name, group, topics));
 	}
 
 	// Sections absent from this Brief survive verbatim, Groups included.
@@ -288,9 +299,9 @@ export function serializeContent(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
-	onWarning?: (message: string) => void
+	options: ContentWriteOptions = {}
 ): { text: string; content: ContentFile } {
-	const text = stringify({ sections: buildOutput(sections, storedSections, completed, onWarning) });
+	const text = stringify({ sections: buildOutput(sections, storedSections, completed, options) });
 	return { text, content: parseContent(text) };
 }
 
@@ -351,14 +362,14 @@ function storedTopicEntry(topic: ContentTopic): TopicEntry {
 	};
 }
 
-/** One Section as YAML; an absent Group stays omitted, never invented. */
+/** One Section as YAML; an absent Group stays omitted, an explicit null is written. */
 function sectionEntry(
 	number: number,
 	name: string,
-	group: Group | null,
+	group: Group | null | undefined,
 	topics: TopicEntry[]
 ): SectionEntry {
-	return { number, name, ...(group ? { group } : {}), topics };
+	return { number, name, ...(group === undefined ? {} : { group }), topics };
 }
 
 /** All six Fields as YAML entries, in the canonical key order. */

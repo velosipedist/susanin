@@ -17,7 +17,8 @@ export type ContentTopic = {
 export type ContentSection = {
 	number: number;
 	name: string;
-	group: Group | null;
+	/** Absent when the file has no group key; null when it explicitly clears it. */
+	group?: Group | null;
 	topics: ContentTopic[];
 };
 
@@ -131,12 +132,12 @@ export function parseContent(text: string): ContentFile {
 	return { sections: result.data.sections.map(toContentSection) };
 }
 
-/** Normalises one validated section; an absent group or topics list defaults. */
+/** Normalises one validated section; an absent group stays absent, not null. */
 function toContentSection(section: z.infer<typeof sectionSchema>): ContentSection {
 	return {
 		number: section.number,
 		name: section.name,
-		group: section.group ?? null,
+		...(section.group === undefined ? {} : { group: section.group }),
 		topics: (section.topics ?? []).map(toContentTopic)
 	};
 }

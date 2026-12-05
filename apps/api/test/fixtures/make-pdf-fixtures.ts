@@ -209,6 +209,15 @@ function briefBeyondTwentyFive(): Line[] {
 	];
 }
 
+/** Exactly `count` compact Section headings and no Topics, for group-split tests. */
+function briefCompactSections(count: number): Line[] {
+	return Array.from({ length: count }, (_, index) => ({
+		text: `Section ${index + 1} – Example Section ${index + 1}`,
+		size: HEADING_SIZE,
+		gapBefore: index === 0 ? 0 : 8,
+	}));
+}
+
 /** A positioned text fragment on a forged Syllabus table page. */
 type SyllabusCell = { text: string; x: number; y: number };
 
@@ -297,6 +306,9 @@ async function main(): Promise<void> {
 		['brief-multiline-topic.pdf', briefMultilineTopic()],
 		['brief-no-sections.pdf', briefNoSections()],
 		['brief-beyond-25.pdf', briefBeyondTwentyFive()],
+		['brief-3-sections.pdf', briefCompactSections(3)],
+		['brief-23-sections.pdf', briefCompactSections(23)],
+		['brief-25-sections.pdf', briefCompactSections(25)],
 	];
 	for (const [name, lines] of fixtures) {
 		const bytes = await drawPage(lines);

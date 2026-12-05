@@ -170,7 +170,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(content.sections[0].topics[0].fields.what.text).toBe('First-run pier fact.');
 		expect(content.sections[0].topics[1].fields.what.text).toBe('First-run clock fact.');
 		expect(content.sections[1].topics[0].fields.what.text).toBe('First-run market fact.');
-		expect(content.sections.every((section) => section.group === null)).toBe(true);
+		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
 	});
 
 	it('reruns skip existing Topics, preserve their Fields and group, and refresh their Sides', async () => {
@@ -303,6 +303,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(existsSync(out)).toBe(true);
 		const content = parseContent(readFileSync(out, 'utf8'));
 		expect(content.sections.map((section) => section.number)).toEqual([1, 2]);
+		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
 		expect(content.sections[0].topics.map((topic) => topic.name)).toEqual(['Sample Ferry Pier']);
 		expect(content.sections[0].topics[0].fields.what.text).toBe('Completed pier fact.');
 		expect(content.sections[1].topics).toHaveLength(0);

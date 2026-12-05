@@ -203,7 +203,7 @@ describe('Extraction re-runs at the CLI process boundary', () => {
 		expect(waterfront.topics[2].fields.what.text).toBe('An authored fact the parser must never delete.');
 		expect(waterfront.topics[2].side).toBe('right');
 		// New Sections stay unassigned; Group decisions belong to the admin.
-		expect(oldTown.group).toBeNull();
+		expect(oldTown.group).toBeUndefined();
 		expect(oldTown.topics[0].fields.what.text).toBe('Fresh market fact.');
 		expect(absent.group).toBe('C');
 		expect(absent.name).toBe('Absent Section');

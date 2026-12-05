@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { Group } from '@susanin/shared';
 import type { ContentSection, ContentTopic } from '../import/content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
@@ -17,6 +18,7 @@ import {
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { matchSide, readSyllabusCache } from '../extract/syllabus';
+import { bootstrapGroupMap } from './groups';
 
 export type ParseTopicsInput = {
 	briefPath: string;
@@ -56,6 +58,9 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
 	}
+	// The split spans every detected Section before any authoring starts, so a
+	// crash or a Topic failure never leaves a later Section without its Group.
+	const bootstrapGroups = bootstrapGroupMap(sections);
 
 	const totalToProcess = sections.reduce((count, section) => {
 		const stored = storedSections.get(section.number);
@@ -98,7 +103,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 					...(match.side ? { side: match.side } : {}),
 					fields: fieldEntries(fields)
 				});
-				writeCompleted(input.outPath, sections, storedSections, completed);
+				writeCompleted(input.outPath, sections, storedSections, completed, bootstrapGroups);
 			}
 		}
 	} catch (error) {
@@ -111,7 +116,10 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 		);
 	}
 
-	const output = serializeContent(sections, storedSections, completed, input.onWarning);
+	const output = serializeContent(sections, storedSections, completed, {
+		onWarning: input.onWarning,
+		bootstrapGroups
+	});
 
 	if (crash) {
 		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
@@ -134,9 +142,10 @@ function writeCompleted(
 	outPath: string,
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
-	completed: Map<number, Map<string, TopicEntry>>
+	completed: Map<number, Map<string, TopicEntry>>,
+	bootstrapGroups: ReadonlyMap<number, Group>
 ): void {
-	const { text } = serializeContent(sections, storedSections, completed);
+	const { text } = serializeContent(sections, storedSections, completed, { bootstrapGroups });
 	writeAtomically(outPath, text);
 }
 
