@@ -106,7 +106,7 @@ export type ContentLoadResult =
 	| { status: 'invalid'; error: ContentFormatError };
 
 /** Reads a Content file once; a missing or invalid file is a status, not a throw. */
-function readContentFile(filePath: string): ContentLoadResult {
+export function readContentFile(filePath: string): ContentLoadResult {
 	let text: string;
 	try {
 		text = readFileSync(filePath, 'utf8');
@@ -137,30 +137,6 @@ export function loadContentFile(filePath: string): ContentLoadResult {
 		reportInvalidContent(filePath, read.error);
 	}
 	return read;
-}
-
-/**
- * Reads and validates the Content file for a command that cannot proceed
- * without it. A missing or invalid file names the path, sets a failing exit
- * code and points at tour:parse:topics; the caller touches nothing.
- */
-export function loadRequiredContentFile(filePath: string): ContentFile | null {
-	const read = readContentFile(filePath);
-	if (read.status === 'loaded') return read.content;
-
-	if (read.status === 'missing') {
-		console.error(`Content file not found at ${filePath}.`);
-		console.error(
-			'Run pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> first, or pass an existing --file.'
-		);
-	} else {
-		reportInvalidContent(filePath, read.error);
-		console.error(
-			'Fix the file or regenerate it with pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>.'
-		);
-	}
-	process.exitCode = 1;
-	return null;
 }
 
 /** The value following a path flag; a missing value or another flag is an error. */

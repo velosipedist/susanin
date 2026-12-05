@@ -17,6 +17,7 @@ import {
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { matchSide, readSyllabusCache } from '../extract/syllabus';
+import { PipelinePrerequisiteError } from '../pipeline/checklist';
 import { bootstrapGroupMap } from './groups';
 
 export type ParseTopicsInput = {
@@ -43,10 +44,19 @@ export type ParseTopicsInput = {
  * Brief does not detect are preserved. Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
-	const sidesCache = readSyllabusCache(input.sidesPath);
+	let sidesCache: ReturnType<typeof readSyllabusCache>;
+	try {
+		sidesCache = readSyllabusCache(input.sidesPath);
+	} catch (error) {
+		if (error instanceof ExtractionError) {
+			throw new PipelinePrerequisiteError('parse-sides', error.message);
+		}
+		throw error;
+	}
 	if (sidesCache === null) {
-		throw new ExtractionError(
-			`The Sides cache was not found at ${input.sidesPath}. Run pnpm tour:parse:sides --syllabus <pdf> --out ${input.sidesPath}.`
+		throw new PipelinePrerequisiteError(
+			'parse-sides',
+			`The Sides cache was not found at ${input.sidesPath}.`
 		);
 	}
 

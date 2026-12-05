@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GROUPS } from '@susanin/shared';
 import Database from 'better-sqlite3';
+import { getTableName, is } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import * as schema from './schema';
 
 export type SusaninDatabase = BetterSQLite3Database<typeof schema>;
@@ -65,4 +68,77 @@ export function withExistingDatabase<T>(
 	} finally {
 		close();
 	}
+}
+
+/** The tables a fully migrated database has; no tour data is implied. */
+const REQUIRED_TABLES = Object.values(schema)
+	.filter((value) => is(value, SQLiteTable))
+	.map((table) => getTableName(table));
+
+export type DatabaseReadiness =
+	| { status: 'ready' }
+	| { status: 'missing' }
+	| { status: 'uninitialized'; reason: string };
+
+/**
+ * Reads a database file read-only to prove the schema and Groups exist before
+ * a command opens a write handle. A missing file stays missing; an empty or
+ * partially initialized file stays untouched instead of being migrated by the
+ * readiness check itself. Readiness is recomputed on every call, never stored.
+ */
+export function databaseReadiness(file: string): DatabaseReadiness {
+	if (!existsSync(file)) return { status: 'missing' };
+
+	let sqlite: Database.Database;
+	try {
+		sqlite = new Database(file, { readonly: true, fileMustExist: true });
+	} catch (error) {
+		return {
+			status: 'uninitialized',
+			reason: `the database could not be opened (${errorMessage(error)})`
+		};
+	}
+
+	try {
+		const tables = new Set(
+			sqlite
+				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+				.all()
+				.map((row) => (row as { name: string }).name)
+		);
+		const missingTables = REQUIRED_TABLES.filter((table) => !tables.has(table));
+		if (missingTables.length > 0) {
+			return {
+				status: 'uninitialized',
+				reason: `the schema is incomplete (missing ${missingTables.join(', ')})`
+			};
+		}
+
+		const storedGroups = new Set(
+			sqlite
+				.prepare('SELECT name FROM groups')
+				.all()
+				.map((row) => (row as { name: string }).name)
+		);
+		const missingGroups = GROUPS.filter((group) => !storedGroups.has(group));
+		if (missingGroups.length > 0) {
+			return {
+				status: 'uninitialized',
+				reason: `Groups ${missingGroups.join(', ')} are missing`
+			};
+		}
+
+		return { status: 'ready' };
+	} catch (error) {
+		return {
+			status: 'uninitialized',
+			reason: `the database could not be read (${errorMessage(error)})`
+		};
+	} finally {
+		sqlite.close();
+	}
+}
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }

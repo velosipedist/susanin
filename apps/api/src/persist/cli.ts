@@ -1,7 +1,11 @@
-import { existsSync } from 'node:fs';
-import { loadRequiredContentFile, parseContentCliArgs } from '../content-cli';
-import { openDatabase } from '../db';
+import {
+	parseContentCliArgs,
+	readContentFile,
+	reportInvalidContent
+} from '../content-cli';
+import { databaseReadiness, openDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
+import { formatPipelineChecklist } from '../pipeline/checklist';
 import {
 	formatPersistReport,
 	persistContent,
@@ -30,13 +34,43 @@ async function main(argv: string[]): Promise<void> {
 	const options = parseContentCliArgs(argv, USAGE, { requireFile: true });
 	if (!options) return;
 
-	const content = loadRequiredContentFile(options.filePath);
-	if (!content) return;
-
 	const file = databaseFileFor(options.instance, process.env);
-	if (!existsSync(file)) {
+	const readiness = databaseReadiness(file);
+	if (readiness.status !== 'ready') {
+		const detail =
+			readiness.status === 'missing'
+				? `The ${options.instance} database does not exist at ${file}.`
+				: `The ${options.instance} database is not initialized: ${readiness.reason}.`;
 		console.error(
-			`The ${options.instance} database is not initialized. Run pnpm db:init --${options.instance} first.`
+			formatPipelineChecklist({
+				current: 'persist',
+				missing: { step: 'db-init', detail },
+				commands: { 'db-init': `pnpm db:init --${options.instance}` }
+			})
+		);
+		process.exitCode = 1;
+		return;
+	}
+
+	const loaded = readContentFile(options.filePath);
+	if (loaded.status !== 'loaded') {
+		if (loaded.status === 'missing') {
+			console.error(`Content file not found at ${options.filePath}.`);
+		} else {
+			reportInvalidContent(options.filePath, loaded.error);
+		}
+		console.error('');
+		console.error(
+			formatPipelineChecklist({
+				completed: ['db-init'],
+				current: 'persist',
+				missing: {
+					step: 'parse-topics',
+					detail: `the Content file at ${options.filePath} is ${
+						loaded.status === 'missing' ? 'missing' : 'invalid'
+					}`
+				}
+			})
 		);
 		process.exitCode = 1;
 		return;
@@ -44,11 +78,21 @@ async function main(argv: string[]): Promise<void> {
 
 	const { db, close } = openDatabase(file);
 	try {
-		const report = persistContent({ db, content });
+		const report = persistContent({ db, content: loaded.content });
 		console.log(formatPersistReport(report));
+		console.log('');
+		console.log(
+			formatPipelineChecklist({ completed: ['db-init', 'parse-topics', 'persist'] })
+		);
 	} catch (error) {
 		if (error instanceof PersistGroupsMissingError) {
-			console.error(error.message);
+			console.error(
+				formatPipelineChecklist({
+					current: 'persist',
+					missing: { step: 'db-init', detail: error.message },
+					commands: { 'db-init': `pnpm db:init --${options.instance}` }
+				})
+			);
 			process.exitCode = 1;
 			return;
 		}

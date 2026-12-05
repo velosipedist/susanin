@@ -4,6 +4,7 @@ import { formatContentReport } from '../content-report';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
 import { ContentFormatError } from '../import/content';
+import { formatPipelineChecklist, PipelinePrerequisiteError } from '../pipeline/checklist';
 import { parseTopics } from './parse-topics';
 
 const USAGE = `Usage: pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>
@@ -93,7 +94,24 @@ async function main(argv: string[]): Promise<void> {
 		});
 		console.log(formatContentReport(report, 'Parsed'));
 		console.log(`Content written to ${options.outPath}.`);
+		console.log('');
+		console.log(
+			formatPipelineChecklist({
+				completed: ['parse-sides', 'parse-topics'],
+				next: 'persist'
+			})
+		);
 	} catch (error) {
+		if (error instanceof PipelinePrerequisiteError) {
+			console.error(
+				formatPipelineChecklist({
+					current: 'parse-topics',
+					missing: { step: error.pipelineStep, detail: error.message }
+				})
+			);
+			process.exitCode = 1;
+			return;
+		}
 		if (error instanceof ContentFormatError) {
 			reportInvalidContent(options.outPath, error);
 			return;

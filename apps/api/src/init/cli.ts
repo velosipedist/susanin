@@ -10,6 +10,7 @@ import {
 	instanceFromArgv,
 	type Instance
 } from '../instance';
+import { formatPipelineChecklist } from '../pipeline/checklist';
 import { formatWipeSummary, wipeCounts, wipeDatabase } from './wipe';
 
 const USAGE = `Usage: pnpm db:init --dev|--prod [--wipe]
@@ -88,6 +89,8 @@ async function main(argv: string[]): Promise<void> {
 				'Applied every committed migration and ensured Groups A–E; no content was installed.'
 			);
 		}
+		console.log('');
+		console.log(formatPipelineChecklist({ completed: ['db-init'], next: 'parse-sides' }));
 	} finally {
 		close();
 	}

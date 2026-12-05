@@ -5,6 +5,7 @@ import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { writeSyllabusCache } from '../extract/syllabus';
 import { parseSyllabusPdf, type SyllabusCache } from '../extract/syllabus-pdf';
+import { formatPipelineChecklist } from '../pipeline/checklist';
 
 const USAGE = `Usage: pnpm tour:parse:sides --syllabus <pdf> --out <json> [--force]
 
@@ -96,6 +97,8 @@ async function main(argv: string[]): Promise<void> {
 		const cache = await parseSyllabusFile(options.syllabusPath);
 		writeSyllabusCache(options.outPath, cache);
 		console.log(`Sides cache written to ${options.outPath}.`);
+		console.log('');
+		console.log(formatPipelineChecklist({ completed: ['parse-sides'], next: 'parse-topics' }));
 	} catch (error) {
 		if (error instanceof ExtractionError) {
 			console.error(error.message);
