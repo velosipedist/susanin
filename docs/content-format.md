@@ -9,7 +9,7 @@ The committed example fixture is
 [`apps/api/test/fixtures/content.yaml`](../apps/api/test/fixtures/content.yaml).
 Every name and fact in it is invented; none of it is verified Tour material. Real
 content is extracted from the copyrighted PDFs into the gitignored `_local/`
-directory and is never committed.
+directory (see `pnpm extract:content`) and is never committed.
 
 ## Running the import
 

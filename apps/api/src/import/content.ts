@@ -61,8 +61,11 @@ const topicSchema = z.strictObject({
 	fields: fieldsSchema.optional()
 });
 
+/** The Tour's Section numbers run 1–25; the Brief and Syllabus parsers detect the same range. */
+export const MAX_SECTION_NUMBER = 25;
+
 const sectionSchema = z.strictObject({
-	number: z.number().int().min(1).max(25),
+	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),
 	name: z.string().trim().min(1).max(200),
 	group: z.enum(GROUPS).nullable().optional(),
 	topics: z.array(topicSchema).max(500).optional()

@@ -474,6 +474,72 @@ conf directory, so each deploy's generated vhost is enabled automatically
 and the script only reloads nginx. Secrets are never committed: they live in
 `~piku/.piku/envs/isusanin/ENV` (piku-owned, mode 600), installed by setup.
 
+## Extracting content from the Brief PDF
+
+`pnpm extract:content` performs Extraction: it turns a Brief PDF into the content
+YAML that `import:content` consumes, so an admin does not transcribe the Tour by
+hand. It detects Sections from standalone `Section N – name` lines and Topics from
+underlined headings, authors the six Fields per Topic with one sequential DeepSeek
+call each (the Brief is authoritative; the web fills askable gaps only), and
+validates the result against the import schema before writing.
+
+```sh
+pnpm extract:content path/to/brief.pdf
+# or with an explicit output file:
+pnpm extract:content path/to/brief.pdf --out _local/content.yaml
+# assign Sides from the Syllabus table:
+pnpm extract:content path/to/brief.pdf --syllabus path/to/syllabus.pdf
+# reprocess Topics already in the output file:
+pnpm extract:content path/to/brief.pdf --overwrite-existing-topics
+```
+
+Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`); `DEEPSEEK_API_BASE`
+defaults to the provider's public endpoint. `--out` defaults to
+`_local/content.yaml` at the repo root. Extraction never opens the database, so it
+needs no instance flag. Per-Topic progress goes to stderr and the final report to
+stdout.
+
+Re-runs are safe: a Topic already present under the same Section number and name
+is skipped verbatim — keeping its authored Fields, Unwritten Fields and stored
+Side — and makes no model call. The output is always merged, never replaced:
+existing Group assignments, Sections absent from this Brief, and existing Topics
+the parser failed to detect (appended after the detected ones, with a warning) all
+survive. New Sections are left unassigned. When the output file exists and stdin
+is a real TTY, the run asks before any API spend — "N existing topics will be
+skipped, M will be processed. Overwrite existing topics? [y/N]" — and yes is
+equivalent to `--overwrite-existing-topics`. Piped (non-TTY) runs never prompt and
+default to skipping, so automation never overwrites silently.
+
+A long run survives transient blips and surfaces broken Topics instead of burning
+budget silently. HTTP error codes, connection failures and timeouts are retried per
+Topic with 2s/4s/8s backoff, honoring `Retry-After`; the counter resets for each new
+Topic and the fourth error on one Topic crashes the run. Malformed or whitespace-only
+model JSON, and any Field answer over the 500-character hard limit, get exactly one
+re-attempt; a second failure crashes immediately. On any crash the YAML of all
+completed Topics is written (merged with existing content), a stderr summary lists
+what is missing, and the exit code is non-zero — so a re-run picks up where the crash
+left off.
+
+Detection handles the Brief's layout: table-of-contents leaders never become
+Sections, wrapped Section names join, front and back matter are ignored,
+multi-line underlined headings join into one Topic name, and PDF artifacts such
+as split superscripts are cleaned so the Brief text reads clean English. The
+copyrighted Brief/Syllabus PDFs stay gitignored; the user-cleared test samples and
+the forged unhappy-path fixtures are committed under `apps/api/test/fixtures/pdf/`.
+
+Sides come only from the Syllabus, their one legitimate source. `--syllabus` parses
+the table PDF — the row number is the Section number, the vertical rulings give the
+column boundaries, and each numbered commentary item is assigned left,
+supplementary or right by its x-position (sub-bullets and continuation lines are
+excluded) — into a local `syllabus-cache.json` beside the output YAML. Passing the
+flag always rebuilds the cache so corrections propagate; a run without the flag
+reuses an existing cache; no cache and no flag leaves every Side unset. Each new
+Topic's Side is its normalized-exact match in the cache (case, punctuation,
+diacritics and simple plurals ignored). A name the Syllabus does not match stays
+null — distinct from supplementary — and is listed in a stderr warning so the admin
+can fix the mismatch by hand; a null Side is omitted from the YAML, never invented.
+Skipped Topics keep their stored Side regardless of the cache.
+
 ## Importing content from YAML
 
 The content importer provisions the Tour from a single YAML file: sections with
@@ -553,6 +619,20 @@ directory: fresh-checkout provisioning, the wipe down to Groups-only, the
 missing-file warning, the runnable Groups-only state walked through the real
 Onboarding HTTP routes, and the prod typed confirmation's accept/reject/abort
 flows including an aborted first boot that never creates the file.
+The `extract:content` CLI is tested at the same process boundary against the
+user-cleared Section and Syllabus samples and forged Brief/Syllabus PDF fixtures,
+with a local fake DeepSeek server (injected through `DEEPSEEK_API_BASE`, no live
+API): the stdout report, per-Topic stderr progress, the one-call-per-Topic wire
+contract, citation stripping, unwritten versus not-applicable Fields, the `--out`
+default, the usage and failure exits, and every detection edge case — TOC decoys,
+wrapped Section names, front and back matter, multi-line underlined headings, the
+3–90 character bounds, duplicate Section numbers, zero-topic warnings and cleaned
+PDF artifacts. The Syllabus slice is proven end-to-end with both cleared samples
+together (deliberately unmatched names yield null Sides and the unmatched-names
+warning) and on forged fixtures: left/supplementary/right assignment by x-position,
+normalized-exact matching, sub-bullet exclusion, the cache lifecycle (rebuild on
+`--syllabus`, reuse without it, unset with neither), a cache null omitted from the
+YAML, and skipped Topics keeping their stored Side.
 The OIDC unit tests verify a signed `id_token` against a local test JWKS and
 reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
 observable behaviour, not private helpers or SQL shapes.
@@ -562,8 +642,6 @@ observable behaviour, not private helpers or SQL shapes.
 - Verified Tour content: the committed example fixture is invented, and real
   facts arrive later via extraction into the YAML file. The importer has not
   been run against real extracted content in this build.
-- PDF extraction into the YAML file: a separate, later step; this repository
-  only defines the target file shape and the importer.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: production deployment is manual per ADR 0004 (build off
   the VPS, rsync, Caddy + systemd). The temporary Piku instance at
@@ -589,6 +667,7 @@ observable behaviour, not private helpers or SQL shapes.
 | `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:reset --dev\|--prod` | Wipe to the five Groups A–E, then import content (provisioning) |
+| `pnpm extract:content <brief.pdf>` | Extraction: author content YAML from a Brief PDF with DeepSeek |
 | `pnpm import:content --dev\|--prod` | Replace content from a single YAML file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

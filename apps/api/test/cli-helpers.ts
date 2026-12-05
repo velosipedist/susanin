@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -53,6 +53,98 @@ export function runCli(
 		env: { ...env, ...options.env }
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/**
+ * Runs a CLI entry point as a real subprocess without blocking the test's event
+ * loop, so an in-process fake server (e.g. DeepSeek on loopback) can answer the
+ * child's requests while it runs. spawnSync would freeze the loop and starve the
+ * server. Same isolated working directory and controlled env as runCli.
+ *
+ * With tty: true the child runs under a real pseudo-terminal (script(1)), so
+ * interactive branches that require process.stdin.isTTY can be driven. An answer
+ * is written to stdin and the pipe is closed a short moment later: script(1)
+ * discards a pending line if its input EOFs in the same tick, but a delivered
+ * line survives in the pty buffer even if the child reads it late. Without an
+ * answer the pipe EOFs at once, which the child reads as EOF on the prompt.
+ */
+export function runCliAsync(
+	cliPath: string,
+	cwd: string,
+	args: string[],
+	options: { stdin?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; tty?: boolean } = {}
+): Promise<RunResult> {
+	const env = { ...process.env };
+	delete env[INSTANCE_ENV];
+	delete env.DATABASE_FILE;
+	const childEnv = { ...env, ...options.env };
+	return new Promise((resolve, reject) => {
+		const command = [process.execPath, '--import', TSX_LOADER, cliPath, ...args];
+		const child = options.tty
+			? spawnTty(command, cwd, childEnv)
+			: spawn(command[0], command.slice(1), {
+					cwd,
+					env: childEnv,
+					stdio: ['pipe', 'pipe', 'pipe']
+				});
+		let stdout = '';
+		let stderr = '';
+		const timer = setTimeout(() => child.kill('SIGTERM'), options.timeoutMs ?? 20_000);
+		let answerTimer: NodeJS.Timeout | null = null;
+		child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+		child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+		child.on('error', (error) => {
+			clearTimeout(timer);
+			if (answerTimer) clearTimeout(answerTimer);
+			reject(error);
+		});
+		child.on('close', (code) => {
+			clearTimeout(timer);
+			if (answerTimer) clearTimeout(answerTimer);
+			if (!child.stdin.destroyed) child.stdin.end();
+			resolve({ status: code, stdout, stderr });
+		});
+		if (options.stdin) {
+			child.stdin.write(options.stdin);
+			if (options.tty) {
+				// Let the answer reach the pty before EOF, then close so the cat
+				// bridge exits and sh reaps script's status instead of hanging.
+				answerTimer = setTimeout(() => {
+					if (!child.stdin.destroyed) child.stdin.end();
+				}, TTY_ANSWER_DELAY_MS);
+			} else {
+				child.stdin.end();
+			}
+		} else {
+			child.stdin.end();
+		}
+	});
+}
+
+/** Grace period for a TTY answer to reach the pty before stdin EOFs. */
+const TTY_ANSWER_DELAY_MS = 150;
+
+/**
+ * Spawns the command under a pseudo-terminal so the child's stdin is a real TTY.
+ * Node's 'pipe' stdio is a socketpair on macOS, which script(1) rejects with
+ * "tcgetattr/ioctl: Operation not supported on socket"; a cat bridge fed through
+ * sh gives script a real pipe instead. "$@" passes the command without quoting
+ * on macOS; util-linux needs -c with a quoted command and -e for the exit status.
+ */
+function spawnTty(command: string[], cwd: string, env: NodeJS.ProcessEnv) {
+	if (process.platform === 'darwin') {
+		return spawn('/bin/sh', ['-c', 'cat | script -q /dev/null "$@"', 'sh', ...command], {
+			cwd,
+			env,
+			stdio: ['pipe', 'pipe', 'pipe']
+		});
+	}
+	const quoted = command.map((part) => `'${part.replace(/'/g, `'\\''`)}'`).join(' ');
+	return spawn('/bin/sh', ['-c', `cat | script -q -e -c ${quoted} /dev/null`], {
+		cwd,
+		env,
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
 }
 
 export function devFile(cwd: string): string {
