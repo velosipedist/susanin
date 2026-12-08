@@ -14,10 +14,12 @@ dashboard behind Telegram OIDC sign-in with a section and topic editor whose
 save-time Keep/Reset choice protects graded progress — plus two named database
 instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
 browser demo mode. Quizzes (PRD #47) add a root study hub, a global written-test
-list, persisted Blind Runs whose latest completed result is the Quiz's Rating,
-and Feedback practice over exactly the failed Questions.
-[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) and
-[ADR 0009](docs/adr/0009-four-step-tour-installation.md) record those decisions.
+list, persisted Blind Runs whose latest completed result determines the Quiz's
+Rating, and Feedback practice over exactly the failed Questions.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
+[ADR 0009](docs/adr/0009-four-step-tour-installation.md) and
+[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md) record the instance,
+installation and Quiz decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
 [Manual E2E walkthrough](#manual-e2e-walkthrough).
@@ -43,14 +45,16 @@ start with [Installing the Tour](#installing-the-tour) and the
   [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
-  whole-answer Option when it has no Slots; every reply is stored immediately,
-  skipped Questions are revisited, and only finishing every Question makes the
-  run the new Rating. **Learn** then starts or resumes a Feedback pass over
-  exactly the Questions failed in that latest Blind Result, reveals right/wrong
-  per Slot, locks each submitted reply, and never changes the Rating. A Blind
-  retry leaves the old Rating and Feedback pass in place until its first reply;
-  completing the new Blind Run replaces the Rating and clears the stale Feedback
-  practice. The list, run and results behaviour is specified in
+  whole-answer Option when it has no Slots. Every reply is stored immediately,
+  skipped Questions are revisited, and only finishing every Question gives the
+  Quiz a new Rating. Starting a Blind retry leaves the previous Rating and
+  Feedback pass untouched until the retry's first reply; that reply clears the
+  old Rating, and completing the retry sets the new Rating and clears the old
+  Feedback pass.
+- **Learn** starts or resumes a Feedback pass over exactly the Questions failed
+  in the latest completed Blind Run, reveals right/wrong per Slot or for the
+  whole answer, locks each submitted reply, and never changes the Rating. The
+  list, run and results behaviour is specified in
   [docs/quiz-format.md](docs/quiz-format.md#learner-behaviour).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
@@ -381,11 +385,11 @@ mode is gone, so there is no fake-account shortcut
    picks up the Unlearned Fields.
 5. **Rehearse the written test.** Open **Quizzes** from the hub and tap
    **Quiz Run** to start a Blind Run. Answer every Question, use Skip to defer
-   one, edit a reply by rewinding, and finish the last Question to see the
-   counts and the Quiz's Rating. If any Question failed, tap **Learn Failures**
-   to practise exactly those Questions; feedback shows right/wrong per Slot
-   and locks once submitted. Start another Blind Run to replace the Rating
-   when it completes and clear the old Feedback practice.
+   one, edit a reply with Back, and finish the last Question to see the counts
+   and the Quiz's Rating. If any Question failed, tap **Learn Failures** to
+   practise exactly those Questions; feedback shows right/wrong per Slot or for
+   the whole answer and locks once submitted. Completing another Blind Run
+   replaces the Rating and clears the old Feedback practice.
 6. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
    real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
    and verify the dashboard counts and the people list's touched-Section
@@ -410,8 +414,8 @@ with committed migrations in `apps/api/drizzle/`:
   Untouched, and a whole topic's verdicts are written in one transaction
 - quizzes (unique `quiz_code`, display name), quiz questions, Slots, and four
   Options per Slot or per Slot-less Question, with exactly one correct Option
-- Blind Runs with per-Slot reply choices, and Feedback Runs with the failed
-  Questions they snapshot and their write-once replies
+- Blind Runs with one reply choice per Slot or whole answer, and Feedback Runs
+  with the failed Questions they snapshot and their write-once replies
 
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived. A Quiz's
