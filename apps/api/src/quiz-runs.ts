@@ -23,7 +23,7 @@ import {
 } from './db/schema';
 
 type QuizRow = { id: number; code: string; name: string };
-type RunRow = { id: number; quizId: number; status: QuizRunStatus };
+type RunRow = { id: number; status: QuizRunStatus };
 
 type StoredOption = { id: number; text: string; isCorrect: boolean };
 type StoredSlot = { id: number; position: number; options: StoredOption[] };
@@ -34,6 +34,9 @@ type StoredQuestion = {
 	slots: StoredSlot[];
 	wholeOptions: StoredOption[];
 };
+type ResolvedChoice = { slotId: number | null; optionId: number };
+
+type BlindRuns = { incomplete?: RunRow; completed?: RunRow };
 
 export type BlindRunError =
 	| 'quiz-not-found'
@@ -59,6 +62,11 @@ function failure(error: BlindRunError, code: 400 | 404 | 409): BlindRunFailure {
 	return { status: 'error', error, code };
 }
 
+/** The refusal when the learner has no unfinished Blind Run to write to. */
+function missingIncompleteRun(runs: BlindRuns): BlindRunFailure {
+	return runs.completed ? failure('run-completed', 409) : failure('run-not-found', 404);
+}
+
 function findQuiz(db: SusaninDatabase, code: string): QuizRow | undefined {
 	return db
 		.select({ id: quizzes.id, code: quizzes.code, name: quizzes.name })
@@ -68,21 +76,17 @@ function findQuiz(db: SusaninDatabase, code: string): QuizRow | undefined {
 }
 
 /** At most one incomplete and one completed Blind Run exist per learner and Quiz. */
-function findRuns(
-	db: SusaninDatabase,
-	quizId: number,
-	accountId: number
-): { incomplete?: RunRow; completed?: RunRow } {
+function findRuns(db: SusaninDatabase, quizId: number, accountId: number): BlindRuns {
 	const rows = db
-		.select({ id: blindRuns.id, quizId: blindRuns.quizId, status: blindRuns.status })
+		.select({ id: blindRuns.id, status: blindRuns.status })
 		.from(blindRuns)
 		.where(and(eq(blindRuns.quizId, quizId), eq(blindRuns.accountId, accountId)))
 		.all();
 
-	const runs: { incomplete?: RunRow; completed?: RunRow } = {};
+	const runs: BlindRuns = {};
 	for (const row of rows) {
 		if (!isQuizRunStatus(row.status)) continue;
-		const run: RunRow = { id: row.id, quizId: row.quizId, status: row.status };
+		const run: RunRow = { id: row.id, status: row.status };
 		if (run.status === 'incomplete') runs.incomplete = run;
 		else runs.completed = run;
 	}
@@ -131,7 +135,7 @@ export function startBlindRun(
 
 	return {
 		status: 'ok',
-		run: loadPayload(db, quiz, { id: inserted.id, quizId: quiz.id, status: 'incomplete' })
+		run: loadPayload(db, quiz, { id: inserted.id, status: 'incomplete' })
 	};
 }
 
@@ -144,10 +148,11 @@ export function restartBlindRun(
 	if (!quiz) return failure('quiz-not-found', 404);
 
 	const runs = findRuns(db, quiz.id, input.accountId);
-	if (!runs.incomplete) return failure('run-not-found', 404);
+	const current = runs.incomplete;
+	if (!current) return failure('run-not-found', 404);
 
 	const inserted = db.transaction((tx) => {
-		tx.delete(blindRuns).where(eq(blindRuns.id, runs.incomplete!.id)).run();
+		tx.delete(blindRuns).where(eq(blindRuns.id, current.id)).run();
 		return tx
 			.insert(blindRuns)
 			.values({
@@ -161,7 +166,7 @@ export function restartBlindRun(
 	});
 	if (!inserted) throw new Error(`Could not restart a Blind Run for ${input.code}.`);
 
-	const run: RunRow = { id: inserted.id, quizId: quiz.id, status: 'incomplete' };
+	const run: RunRow = { id: inserted.id, status: 'incomplete' };
 	return { status: 'ok', run: loadPayload(db, quiz, run) };
 }
 
@@ -183,9 +188,8 @@ export function writeBlindReply(
 	if (!quiz) return failure('quiz-not-found', 404);
 
 	const runs = findRuns(db, quiz.id, input.accountId);
-	if (!runs.incomplete) {
-		return runs.completed ? failure('run-completed', 409) : failure('run-not-found', 404);
-	}
+	const run = runs.incomplete;
+	if (!run) return missingIncompleteRun(runs);
 
 	const questions = loadStoredQuestions(db, quiz.id);
 	const question = questions.find((candidate) => candidate.number === input.questionNumber);
@@ -201,7 +205,7 @@ export function writeBlindReply(
 		tx.delete(blindReplyChoices)
 			.where(
 				and(
-					eq(blindReplyChoices.runId, runs.incomplete!.id),
+					eq(blindReplyChoices.runId, run.id),
 					eq(blindReplyChoices.questionId, question.id)
 				)
 			)
@@ -210,7 +214,7 @@ export function writeBlindReply(
 		for (const choice of choices) {
 			tx.insert(blindReplyChoices)
 				.values({
-					runId: runs.incomplete!.id,
+					runId: run.id,
 					questionId: question.id,
 					slotId: choice.slotId,
 					optionId: choice.optionId
@@ -219,7 +223,7 @@ export function writeBlindReply(
 		}
 	});
 
-	return { status: 'ok', run: loadPayload(db, quiz, runs.incomplete) };
+	return { status: 'ok', run: loadPayload(db, quiz, run) };
 }
 
 /** Finishes a fully answered run and clears this Quiz's Feedback practice. */
@@ -231,12 +235,11 @@ export function finishBlindRun(
 	if (!quiz) return failure('quiz-not-found', 404);
 
 	const runs = findRuns(db, quiz.id, input.accountId);
-	if (!runs.incomplete) {
-		return runs.completed ? failure('run-completed', 409) : failure('run-not-found', 404);
-	}
+	const run = runs.incomplete;
+	if (!run) return missingIncompleteRun(runs);
 
 	const questions = loadStoredQuestions(db, quiz.id);
-	const replies = loadReplies(db, runs.incomplete.id);
+	const replies = loadReplies(db, run.id);
 	const answered = questions.map((question) =>
 		replyChoicesComplete(question, replies[String(question.number)] ?? [])
 	);
@@ -251,7 +254,7 @@ export function finishBlindRun(
 	db.transaction((tx) => {
 		tx.update(blindRuns)
 			.set({ status: 'completed', completedAt: input.completedAt })
-			.where(eq(blindRuns.id, runs.incomplete!.id))
+			.where(eq(blindRuns.id, run.id))
 			.run();
 		tx.delete(feedbackRuns)
 			.where(
@@ -266,27 +269,32 @@ export function finishBlindRun(
 	return { status: 'ok', counts };
 }
 
+/** The Slot a choice targets, null for a whole answer, or undefined when it does not exist. */
+function choiceSlot(
+	question: StoredQuestion,
+	position: number | null
+): StoredSlot | null | undefined {
+	if (position === null) return question.slots.length === 0 ? null : undefined;
+	return question.slots.find((slot) => slot.position === position);
+}
+
 /** Checks a reply against the stored Question and returns the Slot ids to write. */
 function validateChoices(
 	question: StoredQuestion,
 	choices: readonly QuizReplyChoice[]
-): { slotId: number | null; optionId: number }[] | null {
+): ResolvedChoice[] | null {
 	if (!replyChoicesComplete(question, choices)) return null;
 
-	const resolved: { slotId: number | null; optionId: number }[] = [];
+	const resolved: ResolvedChoice[] = [];
 
 	for (const choice of choices) {
-		if (choice.slot === null) {
-			if (question.slots.length !== 0) return null;
-			if (!question.wholeOptions.some((option) => option.id === choice.optionId)) return null;
-			resolved.push({ slotId: null, optionId: choice.optionId });
-			continue;
-		}
+		const slot = choiceSlot(question, choice.slot);
+		if (slot === undefined) return null;
 
-		const slot = question.slots.find((candidate) => candidate.position === choice.slot);
-		if (!slot) return null;
-		if (!slot.options.some((option) => option.id === choice.optionId)) return null;
-		resolved.push({ slotId: slot.id, optionId: choice.optionId });
+		const options = slot === null ? question.wholeOptions : slot.options;
+		if (!options.some((option) => option.id === choice.optionId)) return null;
+
+		resolved.push({ slotId: slot === null ? null : slot.id, optionId: choice.optionId });
 	}
 
 	return resolved;
@@ -294,10 +302,10 @@ function validateChoices(
 
 function questionCorrect(question: StoredQuestion, choices: readonly QuizReplyChoice[]): boolean {
 	return choices.every((choice) => {
-		const options =
-			choice.slot === null
-				? question.wholeOptions
-				: (question.slots.find((slot) => slot.position === choice.slot)?.options ?? []);
+		const slot = choiceSlot(question, choice.slot);
+		if (slot === undefined) return false;
+
+		const options = slot === null ? question.wholeOptions : slot.options;
 		return options.some((option) => option.id === choice.optionId && option.isCorrect);
 	});
 }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { QuizReplyChoice, QuizRunView } from '@susanin/shared';
+import type { QuizReplyChoice, QuizRunView, QuizSummary } from '@susanin/shared';
 import {
 	accounts,
 	blindRuns,
@@ -81,19 +81,32 @@ function optionsOf(api: TestApi, questionId: number, slotId: number | null) {
 		.filter((option) => option.slotId === slotId);
 }
 
+function optionFor(
+	api: TestApi,
+	questionId: number,
+	slotId: number | null,
+	correct: boolean
+) {
+	const option = optionsOf(api, questionId, slotId).find(
+		(candidate) => candidate.isCorrect === correct
+	);
+	if (!option) throw new Error(`Missing ${correct ? 'correct' : 'wrong'} Option`);
+	return option;
+}
+
 /** One complete reply for a Question, choosing correct or wrong Options everywhere. */
 function choicesFor(api: TestApi, number: number, correct: boolean): QuizReplyChoice[] {
 	const question = questionAt(api, number);
 	const slots = slotsOf(api, question.id);
-	const slotIds: (number | null)[] = slots.length === 0 ? [null] : slots.map((slot) => slot.id);
 
-	return slotIds.map((slotId) => {
-		const option = optionsOf(api, question.id, slotId).find(
-			(candidate) => candidate.isCorrect === correct
-		);
-		if (!option) throw new Error(`Missing ${correct ? 'correct' : 'wrong'} Option`);
-		return { slot: slotId === null ? null : slots.find((slot) => slot.id === slotId)!.position, optionId: option.id };
-	});
+	if (slots.length === 0) {
+		return [{ slot: null, optionId: optionFor(api, question.id, null, correct).id }];
+	}
+
+	return slots.map((slot) => ({
+		slot: slot.position,
+		optionId: optionFor(api, question.id, slot.id, correct).id
+	}));
 }
 
 async function startRun(
@@ -159,18 +172,10 @@ async function answerEveryQuestion(
 	return run;
 }
 
-async function listFor(
-	api: TestApi,
-	cookie: string
-): Promise<{ rating: number | null; blind: { status: string; answered: number; total: number } }> {
+async function listFor(api: TestApi, cookie: string): Promise<QuizSummary> {
 	const response = await api.app.request('/api/quizzes', { headers: { cookie } });
 	expect(response.status).toBe(200);
-	const body = (await response.json()) as {
-		quizzes: Array<{
-			rating: number | null;
-			blind: { status: string; answered: number; total: number };
-		}>;
-	};
+	const body = (await response.json()) as { quizzes: QuizSummary[] };
 	return body.quizzes[0];
 }
 
@@ -307,7 +312,9 @@ describe('Blind Run over HTTP', () => {
 		expect(whole.status).toBe(200);
 		const wholeRun = (await whole.json()) as QuizRunView;
 		expect(wholeRun.answered).toBe(2);
-		expect(wholeRun.replies['3']).toEqual([{ slot: null, optionId: choicesFor(api, 3, true)[0].optionId }]);
+		expect(wholeRun.replies['3']).toEqual([
+			{ slot: null, optionId: choicesFor(api, 3, true)[0].optionId }
+		]);
 		expectNoCorrectnessFlags(wholeRun);
 
 		expect(await listFor(api, cookie)).toMatchObject({
@@ -327,7 +334,8 @@ describe('Blind Run over HTTP', () => {
 		expect(missingSlot.status).toBe(400);
 		expect(await missingSlot.json()).toEqual({ error: 'invalid-reply' });
 
-		const otherSlotOption = optionsOf(api, questionAt(api, 2).id, slotsOf(api, questionAt(api, 2).id)[1].id)[0];
+		const otherSlot = slotsOf(api, questionAt(api, 2).id)[1];
+		const otherSlotOption = optionsOf(api, questionAt(api, 2).id, otherSlot.id)[0];
 		const misplaced = await writeReply(api, cookie, 2, [
 			{ slot: 1, optionId: otherSlotOption.id },
 			choicesFor(api, 2, true)[1]

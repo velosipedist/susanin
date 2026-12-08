@@ -73,15 +73,15 @@ export async function loadQuizList(): Promise<QuizListResult> {
 
 export type QuizRunLoadResult =
 	| { status: 'ready'; run: QuizRunView }
-	| { status: SessionStatus | 'not-found' | 'unavailable' };
+	| { status: SessionStatus | 'not-found' };
 
 export type QuizReplyResult =
 	| { status: 'ready'; run: QuizRunView }
-	| { status: SessionStatus | 'rejected' | 'locked' | 'unavailable' };
+	| { status: SessionStatus | 'rejected' | 'locked' };
 
 export type QuizFinishResult =
 	| { status: 'ready'; counts: QuizResultCounts }
-	| { status: SessionStatus | 'incomplete' | 'locked' | 'unavailable' };
+	| { status: SessionStatus | 'incomplete' | 'locked' };
 
 /** Opens a session, then starts or resumes a Blind Run for one Quiz. */
 export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
@@ -115,14 +115,10 @@ export async function saveBlindReply(
 	switch (response.status) {
 		case 400:
 			return { status: 'rejected' };
-		case 401:
-			return { status: 'signed-out' };
-		case 403:
-			return { status: await authFailure(response) };
 		case 409:
 			return { status: 'locked' };
 		default:
-			return { status: 'unavailable' };
+			return { status: await sessionFailure(response) };
 	}
 }
 
@@ -137,16 +133,12 @@ export async function finishBlindRun(code: string): Promise<QuizFinishResult> {
 	}
 
 	switch (response.status) {
-		case 401:
-			return { status: 'signed-out' };
-		case 403:
-			return { status: await authFailure(response) };
 		case 409: {
 			const body = (await response.json().catch(() => null)) as { error?: string } | null;
 			return { status: body?.error === 'run-completed' ? 'locked' : 'incomplete' };
 		}
 		default:
-			return { status: 'unavailable' };
+			return { status: await sessionFailure(response) };
 	}
 }
 
@@ -157,17 +149,9 @@ async function sessionRun(path: string, init: RequestInit): Promise<QuizRunLoadR
 
 	const response = await request(path, init);
 	if (response.ok) return { status: 'ready', run: (await response.json()) as QuizRunView };
+	if (response.status === 404) return { status: 'not-found' };
 
-	switch (response.status) {
-		case 401:
-			return { status: 'signed-out' };
-		case 403:
-			return { status: await authFailure(response) };
-		case 404:
-			return { status: 'not-found' };
-		default:
-			return { status: 'unavailable' };
-	}
+	return { status: await sessionFailure(response) };
 }
 
 /** Opens a session, then reads one learner list, mapping auth failures. */
@@ -259,4 +243,16 @@ async function authFailure(
 	if (body?.error === 'onboarding-required') return 'onboarding-required';
 	if (body?.error === 'group-required') return 'group-required';
 	return 'signed-out';
+}
+
+/** Maps a request refused for session reasons; anything else is unavailable. */
+async function sessionFailure(response: Response): Promise<SessionStatus> {
+	switch (response.status) {
+		case 401:
+			return 'signed-out';
+		case 403:
+			return authFailure(response);
+		default:
+			return 'unavailable';
+	}
 }

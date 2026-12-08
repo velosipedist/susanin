@@ -44,6 +44,7 @@ import {
 	restartBlindRun,
 	startBlindRun,
 	writeBlindReply,
+	type BlindRunFailure,
 	type BlindRunOutcome
 } from './quiz-runs';
 import { loadQuizList } from './quizzes';
@@ -104,9 +105,14 @@ const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
 const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
 
-/** Maps a Blind Run outcome to the learner API's `{ error }` convention. */
+/** Maps a Blind Run failure to the learner API's `{ error }` convention. */
+function blindFailureResponse(c: Context, result: BlindRunFailure): Response {
+	return c.json({ error: result.error }, result.code);
+}
+
+/** Maps a Blind Run outcome to a run payload or the learner API's error convention. */
 function blindRunResponse(c: Context, result: BlindRunOutcome): Response {
-	if (result.status === 'error') return c.json({ error: result.error }, result.code);
+	if (result.status === 'error') return blindFailureResponse(c, result);
 	return c.json(result.run);
 }
 
@@ -247,7 +253,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		});
 
 		if (result.status === 'error') {
-			return c.json({ error: result.error }, result.code);
+			return blindFailureResponse(c, result);
 		}
 		return c.json(result.counts);
 	});

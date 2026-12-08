@@ -21,7 +21,8 @@
 		restartBlindRun,
 		saveBlindReply,
 		startBlindRun,
-		type QuizRunLoadResult
+		type QuizRunLoadResult,
+		type SessionStatus
 	} from '#lib/api';
 	import { statusMessage } from '#lib/status';
 
@@ -338,15 +339,16 @@
 			return;
 		}
 
-		error =
-			result.status === 'incomplete'
-				? 'Answer every Question before finishing.'
-				: result.status === 'locked'
-					? 'This Blind Run is already finished.'
-					: loadFailure(result.status);
+		if (result.status === 'incomplete') {
+			error = 'Answer every Question before finishing.';
+		} else if (result.status === 'locked') {
+			error = 'This Blind Run is already finished.';
+		} else {
+			error = loadFailure(result.status);
+		}
 	}
 
-	function replyFailure(status: string): string {
+	function replyFailure(status: SessionStatus | 'rejected' | 'locked'): string {
 		switch (status) {
 			case 'rejected':
 				return 'That reply was not complete. Answer every blank and try again.';
@@ -363,7 +365,7 @@
 		}
 	}
 
-	function loadFailure(status: string): string {
+	function loadFailure(status: SessionStatus | 'not-found'): string {
 		if (status === 'not-found') return 'This Quiz is no longer installed.';
 		if (status === 'unavailable') {
 			return 'Susanin is unavailable right now. Try again in a moment.';
@@ -371,8 +373,8 @@
 		return replyFailure(status);
 	}
 
-	function optionLetter(position: number): string {
-		return String.fromCharCode(65 + position);
+	function optionLetter(index: number): string {
+		return String.fromCharCode(65 + index);
 	}
 </script>
 
@@ -459,7 +461,7 @@
 				{/if}
 			</h2>
 			<ol class="option-list">
-				{#each visibleOptions as option, position}
+				{#each visibleOptions as option, optionIndex}
 					<li>
 						<button
 							class="option"
@@ -468,7 +470,7 @@
 							disabled={busy}
 							onclick={() => choose(option)}
 						>
-							<span class="option-letter" aria-hidden="true">{optionLetter(position)}</span>
+							<span class="option-letter" aria-hidden="true">{optionLetter(optionIndex)}</span>
 							<span class="option-text">{option.text}</span>
 						</button>
 					</li>
