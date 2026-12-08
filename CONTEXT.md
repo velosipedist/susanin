@@ -53,8 +53,44 @@ A learner's most recent graded verdict on one field — Untouched, Learned ("I R
 _Avoid_: mastery, score, confidence, progress status
 
 **Run**:
-One pass through a set of sections, section by section in number order, showing every topic's card until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section.
+One pass through a set of sections, section by section in number order, showing every topic's card until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section. A Run cannot be resumed: leaving ends it, and only its Field States survive.
 _Avoid_: session, drill, lesson
+
+**Quiz**:
+A named set of Questions on general history beyond the Tour's sections, shared by every learner regardless of Group.
+_Avoid_: test, exam, deck
+
+**Question**:
+One item of a Quiz: a text with one or more Slots to fill, each Slot carrying its own correct answer and three Distractors.
+_Avoid_: item, card, field
+
+**Slot**:
+A blank in a Question's text with its own correct answer and three Distractors; the learner fills it by choosing one of four options.
+_Avoid_: blank, gap, field
+
+**Distractor**:
+A wrong option offered beside a Slot's correct answer — plausible and realistic, in the same units and format, never accidentally correct.
+_Avoid_: wrong answer, decoy, fake option
+
+**Blind Run**:
+A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed.
+_Avoid_: test, exam, session, blind stage
+
+**Quiz Run**:
+The learner-visible button copy for a Blind Run; it is not a separate kind of run.
+_Avoid_: quiz attempt, quiz session
+
+**Blind Result**:
+The outcome of a completed Blind Run: the Questions answered right and the Questions failed. It is the only source of the Quiz's Rating, and its failed Questions are the starting point for Feedback Runs.
+_Avoid_: score, stage 1 result
+
+**Feedback Run**:
+A practice pass over the Questions failed in the latest Blind Result, with right/wrong shown and locked per Question, kept so it can be interrupted and continued. Its replies are kept apart from the Blind Run's and never change the Quiz's Rating; completing a new Blind Run resets it.
+_Avoid_: review, correction, session, feedback stage
+
+**Rating**:
+The share of a Quiz's Questions answered right in its latest completed Blind Result. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating.
+_Avoid_: knowledge rate, score, progress
 
 **Group**:
 A named cohort (A–E) whose learners study the same sections. Every account belongs to exactly one group, chosen once at onboarding; a section belongs to at most one group; the admin app owns the assignment, bootstrapped as an even split at Tour installation, and moving a learner between groups touches no progress.
