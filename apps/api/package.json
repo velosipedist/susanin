@@ -8,7 +8,10 @@
 		"start": "node --env-file-if-exists=../../.env --import tsx src/server.ts",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"import:content": "node --env-file-if-exists=../../.env --import tsx src/import/cli.ts",
+		"db:init": "node --env-file-if-exists=../../.env --import tsx src/init/cli.ts",
+		"tour:parse:sides": "node --env-file-if-exists=../../.env --import tsx src/sides/cli.ts",
+		"tour:parse:topics": "node --env-file-if-exists=../../.env --import tsx src/topics/cli.ts",
+		"tour:persist": "node --env-file-if-exists=../../.env --import tsx src/persist/cli.ts",
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
@@ -18,12 +21,15 @@
 		"drizzle-orm": "^0.44.6",
 		"hono": "^4.9.12",
 		"jose": "^6.2.17",
+		"pdfjs-dist": "^6.5.438",
+		"yaml": "^2.9.1",
 		"zod": "^4.1.11"
 	},
 	"devDependencies": {
 		"@types/better-sqlite3": "^7.6.13",
 		"@types/node": "^26.6.6",
 		"drizzle-kit": "^0.31.4",
+		"pdf-lib": "^1.17.1",
 		"tsx": "^4.23.15",
 		"typescript": "^6.0.3",
 		"vitest": "^3.2.4"

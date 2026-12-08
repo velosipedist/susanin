@@ -1,16 +1,24 @@
 # Susanin
 
-Susanin drills the facts of a fixed Hong Kong Island coach tour. The repository
-now holds the **foundation** (issue #3), the **single-section run** (issue #4), the
-**multi-section runs** (issue #5), the **full section list** (issue #6), the
-**admin app** (issue #7), the **importer** (issue #8), the **cohort map and people
-list** (issue #9), the **section and topic editor** (issue #10), the **save-time
-Keep/Reset choice** (issue #11) and **adding, deleting and dragging topics**
-(issue #12): a real API over SQLite, Telegram onboarding that remembers accounts,
-a signed session cookie for the Mini App, the B-layout learner home reading from
-the database, topic cards that write a complete card atomically, a no-pagination
-admin dashboard behind Telegram OIDC sign-in, and section editing with a review
-step where a change that somebody graded asks Keep or Reset.
+Susanin drills the facts of a fixed coach tour: learners train the six Fields of
+every Topic in their Group's Sections through a Telegram Mini App, while admins
+correct the shared content in a desktop app.
+
+The repository holds the full V1 study loop (issues #3–#12), the dev runner
+and SSH tunnel (issues #14–#17), and the explicit-state rework (PRD #20,
+issues #21–#24): a real API over SQLite, Telegram Onboarding that remembers
+accounts, a signed session cookie for the Mini App, the B-layout learner home
+reading from the database, topic cards that write a complete card atomically,
+Learn new / Repeat gaps runs, the no-pagination Section list, and an admin
+dashboard behind Telegram OIDC sign-in with a section and topic editor whose
+save-time Keep/Reset choice protects graded progress — plus two named database
+instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
+browser demo mode.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) and
+[ADR 0009](docs/adr/0009-four-step-tour-installation.md) record those decisions.
+A new maintainer can install and walk the whole product from this README alone:
+start with [Installing the Tour](#installing-the-tour) and the
+[Manual E2E walkthrough](#manual-e2e-walkthrough).
 
 ## What works
 
@@ -21,11 +29,11 @@ step where a change that somebody graded asks Keep or Reset.
 - A–E group buttons follow the code. A group must be chosen before the single
   **Open Susanin** button appears.
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
-  reads the account, its group and the group's five sections from `GET /api/home`.
+  reads the account, its group and the group's sections from `GET /api/home`.
 - The home layout is the B layout from the prototype: the Telegram first name
   (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the five in-scope stops with bars and percentages, and the
-  pinned **All 25 sections** footer.
+  **Repeat gaps**, the in-scope stops with bars and percentages, and the pinned
+  **All N sections** footer, where N is the filled-Section count (hidden at zero).
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
   reveal control, Next and Back. A complete card is written atomically; a partial
@@ -37,22 +45,23 @@ step where a change that somebody graded asks Keep or Reset.
   boundaries, and exhausting a run returns home to a green, dismissible
   run-finished note under the overall progress bar. Repeat with no gaps stays home
   with a nothing-to-repeat message.
-- **All 25 sections** opens the full list without pagination or a "My five" tab.
+- **All N sections** opens the full list of filled Sections without pagination.
   Every row shows its number, name, progress bar and counts, marks whether it is
-  in the learner's group, and starts the same single-section run when tapped. A
-  section with no authored content says so and cannot be trained.
-- Content in a fresh database is seeded placeholder data with an A–E section
-  mapping; the Brief/Syllabus importer can replace it, and admins correct it in
-  the editor. Every seeded field text is explicitly a placeholder; no source
-  material is copied.
+  in the learner's group, and starts the same single-section run when tapped.
+  Sections with no authored content are not shown to learners.
+- Content is installed explicitly through the four-step pipeline: `db:init`
+  provisions structure, `tour:parse:sides` and `tour:parse:topics` build the
+  Content file, and `tour:persist` replaces the database's tour content from it.
+  The API itself seeds nothing; admins correct content in the editor between
+  persist runs.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
 - Every `/api/admin/*` data route checks `ADMIN_IDS` (or the stored admin flag)
   on the request itself, so a signed-in non-admin gets 403 even on a direct call.
-- The dashboard lists all 25 sections in one table with topic count, authored /
-  not-applicable / empty field counts, and a status that marks a section with no
-  authored content.
+- The dashboard lists every stored section in one table with topic count,
+  authored / not-applicable / empty field counts, and a status that marks a
+  section with no authored content.
 - Selecting a section name opens the editor: the section name, each topic's name
   and side, and its six field texts are editable, and any field can be marked not
   applicable or unmarked. **Review save** shows the changed section name, topics
@@ -71,8 +80,8 @@ step where a change that somebody graded asks Keep or Reset.
   any learner has graded first asks Keep or Reset, and the topic and its states
   are removed either way.
 - The cohort map assigns each section to at most one group A–E, or leaves it
-  unassigned. Each group shows its section count; a count other than five is
-  highlighted but never blocks the change.
+  unassigned. Each group shows its section count; the split is bootstrapped at
+  installation and the counts never block a change.
 - The people list shows every account's Telegram id, display name, group and the
   number of sections touched (at least one field state in that section). An admin
   moves a learner between groups without touching progress, and grants or revokes
@@ -89,9 +98,11 @@ packages/shared Domain types shared by every package
 ```
 
 In production Caddy serves `/learn`, `/admin` and `/api` from one origin
-(ADR 0004). In development the learn dev server (port `LEARN_PORT`, default
-5173) and the admin dev server (port 5174) each proxy `/api` to
-`http://localhost:3000`.
+(ADR 0004). Until that lands, a temporary Piku instance serves the same
+origin at `isusanin.konev.hk` (ADR 0008; see
+[Temporary deploy](#temporary-deploy-isusaninkonevhk-piku)). In development
+the learn dev server (port `LEARN_PORT`, default 5173) and the admin dev
+server (port 5174) each proxy `/api` to `http://localhost:3000`.
 
 ## Prerequisites
 
@@ -133,6 +144,10 @@ Fill in `.env`:
 - `LEARN_PORT` — the learner Vite dev server port (default `5173`). The dev
   server fails if that port is busy instead of moving to another one, because
   the optional SSH tunnel forwards the same value.
+- `DATABASE_FILE` — the SQLite file for the **prod** instance only, relative to
+  `apps/api`; the VPS sets an absolute path outside the deployed checkout
+  (ADR 0004). Ignored for dev. Without it, prod uses
+  `apps/api/data/susanin-prod.db`.
 - `WEBAPP_TUNNEL_URL` — the public HTTPS URL for the learner app, for example
   `https://localhost.konev.hk/learn/`. Used only with `--with-ssh-tunnel`.
 - `WEBAPP_TUNNEL_PORT` — the loopback port on the VPS that nginx proxies to.
@@ -151,7 +166,7 @@ cloudflared tunnel --url "http://localhost:${LEARN_PORT:-5173}"
 
 `cloudflared` is just one hosted option. The repository also has an SSH tunnel
 path for a VPS with nginx: set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and
-`TUNNEL_SSH_HOST`, then run `pnpm full-stack:dev --with-ssh-tunnel` (see
+`TUNNEL_SSH_HOST`, then run `pnpm full-stack --dev --with-ssh-tunnel` (see
 [Run the whole stack](#2-run-the-whole-stack)). Self-hosted `frp` or `rathole`
 do the same job. The learner app proxies `/api` through Vite, so only the
 learner port has to be reachable from the phone. For a desktop browser, skip the
@@ -163,14 +178,32 @@ Telegram Desktop; it sends a plain **Open Susanin** browser button instead. Set
 ## 2. Run the whole stack
 
 ```sh
-pnpm full-stack:dev
+pnpm full-stack --dev
 ```
 
-This starts the API (port 3000), the learner app (`LEARN_PORT`, default 5173),
-the admin app (5174) and the bot together, with prefixed logs. Ctrl-C stops all
-four. If one component exits, the runner stops the other three and the command
-exits nonzero. It does not start the optional local Bot API server. The sections
-below start each component on its own when you want separate terminals.
+Every command that opens a database requires exactly one instance flag,
+`--dev` or `--prod`, so you always know which database you are touching:
+
+- **dev** is the purgeable local instance at the fixed path
+  `apps/api/data/susanin-dev.db`. `DATABASE_FILE` is ignored for dev. An
+  existing pre-instance `apps/api/data/susanin.db` is adopted as the dev
+  instance by a one-time rename on first use.
+- **prod** is the deployable instance. It uses `DATABASE_FILE` when set (the
+  VPS override, ADR 0004), otherwise `apps/api/data/susanin-prod.db`. Running
+  `pnpm full-stack --prod` locally exercises the prod-named instance as a
+  sandbox.
+
+A missing, doubled or invalid flag exits nonzero with a usage message. The bot
+and the frontends never open a database and take no flag; the runner passes the
+instance to the API through its environment (`SUSANIN_INSTANCE`), which a
+systemd unit can also supply directly.
+
+The command starts the API (port 3000), the learner app (`LEARN_PORT`, default
+5173), the admin app (5174) and the bot together, with prefixed logs. Ctrl-C
+stops all four. If one component exits, the runner stops the other three and
+the command exits nonzero. It does not start the optional local Bot API server.
+The sections below start each component on its own when you want separate
+terminals.
 
 ### Expose the learner app through the VPS
 
@@ -178,21 +211,21 @@ Set `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` in `.env`,
 then run:
 
 ```sh
-pnpm full-stack:dev --with-ssh-tunnel
+pnpm full-stack --dev --with-ssh-tunnel
 ```
 
 The runner starts SSH only after the learner port is listening. It forwards the
 VPS's `127.0.0.1:WEBAPP_TUNNEL_PORT` to this machine's
 `127.0.0.1:LEARN_PORT`, so the VPS's HTTPS nginx site can serve the learner app
 without exposing the admin app or the API port. For that run it overrides
-`WEBAPP_URL` with `WEBAPP_TUNNEL_URL` and forces `DEV_AUTH=false`.
+`WEBAPP_URL` with `WEBAPP_TUNNEL_URL`.
 
 After starting SSH, the runner checks that the public URL returns 2xx/3xx and
-that `POST /api/dev/session` returns 404, retrying while nginx and the API come
-up. A failure names the likely VPS/nginx cause. If SSH exits, the whole stack
-stops and the command exits nonzero; if the stack exits, SSH stops too; Ctrl-C
-cleans up both. There is no separate tunnel command and no continuous watchdog:
-the public checks run only at startup.
+that `GET /api/health` through the tunnel answers with the API's health ok,
+retrying while nginx and the API come up. A failure names the likely VPS/nginx
+cause. If SSH exits, the whole stack stops and the command exits nonzero; if the
+stack exits, SSH stops too; Ctrl-C cleans up both. There is no separate tunnel
+command and no continuous watchdog: the public checks run only at startup.
 
 ## 3. Optional: local Bot API server
 
@@ -229,12 +262,16 @@ is not responding, the local server is not running. Either start it, or switch
 ## 4. Start the API
 
 ```sh
-pnpm api
+pnpm api --dev
 ```
 
-This applies the committed Drizzle migrations to `DATABASE_FILE` (by default
-`apps/api/data/susanin.db`), seeds the 25 placeholder sections and the A–E
-mapping, and listens on `API_PORT`.
+Like the full-stack runner, the standalone API requires `--dev` or `--prod`
+(or `SUSANIN_INSTANCE=dev|prod` in the environment, for a service manager).
+It only opens the instance's database file, applies the committed Drizzle
+migrations and listens on `API_PORT`; it seeds nothing. Initialize the database
+with `pnpm db:init --dev|--prod` and install the Tour with the pipeline (see
+[Installing the Tour](#installing-the-tour)). The startup log names the instance
+and the database file it opened.
 
 ## 5. Serve the Mini App
 
@@ -243,15 +280,13 @@ pnpm dev
 ```
 
 Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
-must be opened inside Telegram because the home requires a signed-in account.
+must be opened inside Telegram because the home requires a signed-in account:
+the only sign-in is the real Telegram `initData` exchange. There is no browser
+demo sign-in; a plain browser stays signed out and points back to the bot. For
+a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
+real Mini App through the VPS.
 
-For a plain-browser layout check, set `DEV_AUTH=true` in `.env` and restart the
-API. The API then seeds a demo account (Telegram id `DEV_TELEGRAM_ID`, group B)
-and <http://localhost:5173/learn/> signs in as that account through
-`POST /api/dev/session`. **Leave `DEV_AUTH=false` anywhere real**; it exists only
-for local design checks.
-
-## 5. Serve the admin app
+## 6. Serve the admin app
 
 ```sh
 pnpm admin
@@ -267,11 +302,10 @@ in a short-lived signed cookie, exchanges the code server-side, verifies the
 the shared session cookie. Register the redirect URI in BotFather before trying
 it against Telegram.
 
-For local development without OIDC credentials, set `DEV_AUTH=true` and put the
-demo account's Telegram id in `ADMIN_IDS` (with the defaults, `ADMIN_IDS=1`).
-The sign-in panel then offers **Use the local demo account**, which uses the
-same `POST /api/dev/session` as the learner app. **Leave `DEV_AUTH=false`
-anywhere real.**
+Local admin sign-in needs real Telegram OIDC credentials: set
+`TELEGRAM_OIDC_CLIENT_ID` and `TELEGRAM_OIDC_CLIENT_SECRET` in `.env`, register
+the redirect URI in BotFather, and put your Telegram id in `ADMIN_IDS`. There
+is no demo fallback.
 
 ## 7. Start the bot
 
@@ -292,6 +326,41 @@ An account that has already onboarded skips the code on `/start`. It can still
 change group from the same message. Account membership and group survive bot
 restarts because they live in SQLite.
 
+## Manual E2E walkthrough
+
+The whole lifecycle is walked by hand with real Telegram — the browser demo
+mode is gone, so there is no fake-account shortcut
+([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
+
+1. **Install.** Run the four-step pipeline against the dev instance
+   ([details](#installing-the-tour)): `pnpm db:init --dev`, then
+   `pnpm tour:parse:sides`, `pnpm tour:parse:topics` and
+   `pnpm tour:persist --dev --file <content.yaml>`
+   ([shape](docs/content-format.md)). With a Content file the result is
+   walkthrough-ready; a Groups-only database is still runnable — Onboarding
+   completes, Scope is empty, no cards.
+2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
+   `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` set (see
+   [Expose the learner app through the VPS](#expose-the-learner-app-through-the-vps)).
+   Any HTTPS tunnel works (see [Configure](#1-configure)); the SSH path is the
+   one the runner automates.
+3. **Onboard through the real bot.** In Telegram: `/start`, the Invite Code
+   from `.env`, then a Group A–E, then the single **Open Susanin** button. The
+   Mini App opens inside Telegram with the Group's Scope.
+4. **Train.** Walk **Learn new** or a single Section, grade Fields with
+   Remember / Forgot, and watch the Field States change: the home percentages
+   and Section bars move, and **Repeat gaps** picks up the Unlearned Fields.
+5. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
+   real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
+   and verify the dashboard counts and the people list's touched-Section
+   counts.
+
+To rehearse first open again, run `pnpm db:init --wipe --dev`: every Account,
+Field State and Group membership is wiped, so the bot asks for the Invite Code
+again. To refresh content for learners who stay onboarded, re-run
+`pnpm tour:persist --dev --file <content.yaml>` — Accounts and memberships
+survive, verdicts are reset.
+
 ## Data model
 
 The schema is created once for the whole domain (`apps/api/src/db/schema.ts`),
@@ -307,38 +376,194 @@ with committed migrations in `apps/api/drizzle/`:
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived.
 
-## Importing the Brief and Syllabus
+## Installing the Tour
 
-The one-time importer turns extracted text into sections, topics and sides. The
-copyrighted PDFs stay out of the repository: extract them locally to
-`_local/brief.txt` and `_local/syllabus.txt`, then run:
+Four commands are the only installation path, and every file argument is
+required — no command reads or writes a `_local` default. The two parse steps run
+locally, never open a database and take no instance flag; `db:init` and
+`tour:persist` each target exactly one instance. The file shapes and every
+rerun rule are specified in [docs/content-format.md](docs/content-format.md).
+
+### 1. Provision structure: `db:init`
 
 ```sh
-pnpm --filter @susanin/api import:content
-# or with explicit paths and database:
-pnpm --filter @susanin/api import:content \
-  --brief _local/brief.txt --syllabus _local/syllabus.txt --db ./data/susanin.db
+pnpm db:init --dev
+pnpm db:init --prod
 ```
 
-The extracted text must keep one heading per line:
+This creates the database if missing, applies every committed migration and
+ensures the five Groups A–E. It installs no tour content: no Sections, Topics,
+Fields, group map or tour identity lives in code or a seed. Rerunning is additive
+and idempotent, and a Groups-only database is runnable — Onboarding completes,
+Scope is empty, no cards. The API only opens and migrates; `db:init` is the sole
+provisioning path.
 
-- A Brief section starts with `Section NN – Title`. Every isolated heading line
-  below it is a topic in document order; prose lines stay ignored.
-- `Introduction`, `Background`, `Appendix` and the other back-matter headings
-  end the content, so nothing after them becomes a topic.
-- A Syllabus section uses the same heading. Each following row keeps the three
-  columns, separated by tabs or pipes, in left / supplementary / right order.
-  An `item | side` row is also accepted.
-- Names are compared after case, punctuation, diacritics and simple plural forms
-  are normalised. Only an exact-after-normalisation match receives a side; near
-  matches are reported as ambiguous and never applied.
-- Syllabus-only items are appended to the end of their section with all six
-  fields marked not applicable. Brief topics start with six empty fields.
-- The importer refuses to run when any field state exists. `--reset` deletes the
-  content and every learner verdict first; group assignments survive.
+`db:init --wipe` is the explicit destructive rebuild: it drops every user table
+including the migration journal, re-runs the migrations and recreates only the
+five Groups. Dev never prompts; on prod it shows exact destruction counts and
+requires typing `prod`. A wrong answer or EOF aborts nonzero with nothing
+touched and never creates the file.
 
-The printed review report lists matched, unmatched, appended and ambiguous
-items, so every gap can be fixed by hand in the admin editor.
+### 2. Parse the Syllabus: `tour:parse:sides`
+
+```sh
+pnpm tour:parse:sides --syllabus path/to/syllabus.pdf --out path/to/sides.json
+```
+
+The Syllabus table gives each Topic its Side. The row number is the Section, the
+vertical rulings give the column boundaries, and each numbered commentary item is
+assigned left, supplementary or right by its x-position; sub-bullets and
+continuation lines are excluded. The flat cache (`<section>.<item>` → side or
+null) is hand-editable. An existing cache is left untouched unless `--force` is
+passed, so corrections survive an accidental rerun.
+
+### 3. Parse the Brief: `tour:parse:topics`
+
+```sh
+pnpm tour:parse:topics \
+  --brief path/to/brief.pdf \
+  --sides path/to/sides.json \
+  --out path/to/content.yaml
+```
+
+This performs Extraction. It detects Sections from standalone `Section N – name`
+lines and Topics from underlined headings, takes every Side from the Sides cache,
+authors the six Fields per new Topic with one sequential DeepSeek call each, and
+writes the Content file — the durable Field cache and the only persist input.
+Existing Topics under the same Section number and name keep their authored
+Fields, so a rerun spends no model calls; `--force-regenerate-fields` re-authors
+them. Every Side is re-derived from the cache on every run. The file is merged,
+never replaced: Sections and Topics the Brief does not detect survive, and the
+first run splits all detected Sections evenly across A–E in number order, extras
+to earlier Groups, writing the initial `group:` values. Reruns preserve every
+assignment, including an explicit null, and fill only Sections with no key. The
+file is written through a temporary file and atomic rename after each completed
+Topic, so a crash keeps every finished Topic and loses at most the in-flight one.
+
+Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`);
+`DEEPSEEK_API_BASE` defaults to the provider's public endpoint. Per-Topic
+progress goes to stderr and the final report to stdout. A long run retries HTTP
+errors, connection failures and timeouts per Topic with 2s/4s/8s backoff,
+honouring `Retry-After`; the fourth error on one Topic crashes the run. Malformed
+or whitespace-only model JSON, and any Field answer over the 500-character hard
+limit, get exactly one re-attempt; a second failure crashes immediately. On a
+crash the completed work is preserved, a stderr summary names what is missing and
+the exit code is nonzero, so a rerun picks up where it stopped.
+
+Detection handles the Brief's layout: table-of-contents leaders never become
+Sections, wrapped Section names join, front and back matter are ignored,
+multi-line underlined headings join into one Topic name, and PDF artifacts such
+as split superscripts are cleaned. A Topic the Syllabus does not name keeps its
+Side unset — distinct from supplementary — and is listed in a stderr warning so
+an admin can fix the cache. The copyrighted Brief/Syllabus PDFs stay gitignored;
+only synthetic and forged fixtures are committed under
+`apps/api/test/fixtures/pdf/`.
+
+### 4. Persist the Content file: `tour:persist`
+
+```sh
+pnpm tour:persist --dev --file path/to/content.yaml
+pnpm tour:persist --prod --file path/to/content.yaml
+```
+
+Persist is deterministic: no model, no network. In one transaction it resets
+every Field State, deletes Sections the file does not name with their Topics,
+assignments and verdicts, upserts the file's Sections, and replaces their Topics,
+Fields and Sides. A present `group` replaces the stored assignment, an explicit
+`group: null` clears it, and an absent key preserves it. Accounts, Group
+memberships and invite attempts are kept. The file is the whole truth: a partial
+file produces a partial Tour, and persist overwrites admin content edits made
+since the previous persist. Groups A–E must already exist; otherwise persist
+refuses and points at `db:init`.
+
+Dev never prompts. On prod, persist shows the exact progress and content counts
+it will destroy or replace and requires typing `prod`; any other answer or EOF
+aborts nonzero with nothing written. On success, each command prints the
+four-step checklist with the next command; a missing prerequisite is marked with
+the command to run first.
+
+### The destructive paths stay distinct
+
+| Operation | What it destroys | What it keeps |
+| --- | --- | --- |
+| `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure — the five Groups A–E |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+
+### First boot on the VPS
+
+[ADR 0004](docs/adr/0004-caddy-systemd-single-origin.md)'s manual deployment
+stands: both apps are built off the VPS and rsynced as static artifacts, Caddy
+serves one origin, and the API runs under systemd with SQLite outside the
+deployed checkout (`/var/lib/susanin/…`). Nothing seeds at startup — the API
+only opens and migrates, and migrations do not create Groups — so first boot is
+an intentional provisioning step. Once, on the VPS, in the deployed checkout
+with `DATABASE_FILE` pointing at the production file:
+
+```sh
+DATABASE_FILE=/var/lib/susanin/susanin.db pnpm db:init --prod
+DATABASE_FILE=/var/lib/susanin/susanin.db pnpm tour:persist --prod --file /path/to/content.yaml
+```
+
+Parse the documents locally, upload only the Content file, and keep the Sides
+cache off the server. The persist prompt shows the exact counts and requires
+typing `prod`; an aborted confirmation changes nothing. Without a Content file
+the database stays Groups-only and Onboarding still completes. The systemd unit
+supplies `SUSANIN_INSTANCE=prod` and the same `DATABASE_FILE`, so the running API
+opens exactly the provisioned file. Deploys never touch the database; later
+content refreshes upload a new Content file and re-run `tour:persist` (accounts
+survive, progress resets). A full rebuild including accounts is
+`db:init --wipe --prod` followed by a new persist.
+
+## Temporary deploy: isusanin.konev.hk (Piku)
+
+A temporary public instance runs on the VPS as the Piku app `isusanin`
+([ADR 0008](docs/adr/0008-temporary-piku-isusanin.md)) until the production
+deploy of ADR 0004 (`susanin.konev.hk`, Caddy + systemd) lands. It serves the
+same single origin — `/learn/`, `/admin/` and `/api/` on
+`https://isusanin.konev.hk` — with the API and bot as Piku workers and SQLite
+in Piku's `DATA_ROOT` (`/home/piku/.piku/data/isusanin/susanin.db`), outside
+the deployed checkout. Deploys are `git push`; Piku's release phase
+(`scripts/piku-release.sh`) installs dependencies and builds both SPAs on
+the VPS.
+
+One-time prerequisites:
+
+1. In BotFather → your bot → **Login Widget**, add
+   `https://isusanin.konev.hk/api/admin/auth/callback` to the Allowed URLs
+   (keep the localhost one for dev).
+2. Fill the local `.env`: setup reads `TELEGRAM_BOT_TOKEN`, `INVITE_CODE`,
+   `ADMIN_IDS` and the OIDC credentials from it, and generates fresh
+   `SESSION_SECRET`/`BOT_API_SECRET`. Optional overrides live in a gitignored
+   `.env.isusanin` (appended last, wins).
+3. Commit the deploy files (`Procfile`, `ENV`, `piku-includes/`, `scripts/`);
+   the commands refuse to push them uncommitted.
+4. `~/.ssh/config` must define the aliases `prod` (piku user) and `prod-root`
+   (root) for the VPS; the script hard-codes no addresses or keys.
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm deploy:tmp:setup` | One-time: install secrets on the VPS, first push, nginx site + certbot, provision, health checks |
+| `pnpm deploy:tmp` | Repeat deploy: push HEAD, Piku rebuilds and restarts, reload nginx, health checks |
+| `bash scripts/deploy-isusanin.sh provision` | Copy `_local/content.yaml` up, run `db:init --prod`, then `tour:persist --prod` (typed `prod` confirmation) |
+| `bash scripts/deploy-isusanin.sh logs [web\|bot]` | Tail the VPS logs |
+| `bash scripts/deploy-isusanin.sh status` | Piku process counts and the public health check |
+| `bash scripts/deploy-isusanin.sh bot-off` / `bot-on` | Scale the VPS bot to 0 / 1 |
+| `bash scripts/deploy-isusanin.sh teardown` | Destroy the app and its nginx site; certificate and data are kept |
+
+**Same bot token.** The temporary instance polls the same Telegram bot token
+as local development, and Telegram allows one `getUpdates` consumer per
+token. While the VPS bot runs, do not run `pnpm bot` or `pnpm full-stack`
+locally — run `bot-off` first, and `bot-on` when the local run is over. While
+the VPS bot polls, its **Open Susanin** button points every user of that
+token at `https://isusanin.konev.hk/learn/`.
+
+TLS: first issuance is certbot webroot through Piku's ACME location; the
+VPS's existing `piku-sync-certs` renewal hook then keeps the certificate in
+sync automatically. `/etc/nginx/sites-enabled` is a symlink to Piku's nginx
+conf directory, so each deploy's generated vhost is enabled automatically
+and the script only reloads nginx. Secrets are never committed: they live in
+`~piku/.piku/envs/isusanin/ENV` (piku-owned, mode 600), installed by setup.
 
 ## Tests
 
@@ -347,50 +572,85 @@ pnpm test
 ```
 
 The API tests boot the Hono app in-process against a fresh in-memory SQLite
-database per test. They cover onboarding over HTTP, the invite-code failure
-limit, persistent membership, `initData` validation, session rejection, the
-group-required rule, the home payload, the full 25-section list, single-section
-cards, atomic whole-topic writes, multi-section run construction for Learn new and
-Repeat gaps, the admin OIDC round trip, dashboard counts, non-admin rejection,
-the cohort map with its unique section assignment, the people list and
-touched-section counts, group moves with progress untouched, in-app promotion and
-demotion on the next request, the editor's load and diff rules (content changes
-versus reorder, side and rename), not-applicable fields disappearing from cards
-and progress, invalid drafts, the 409 refusal with its affected topics and learner
-count without writing anything, the Keep/Reset round trip with Reset clearing
-states across several learners and Keep preserving them, the no-prompt path for a
-reorder, side change or rename, appended empty topics producing no card, dragged
-order reaching cards at once, deletion with and without states and its Keep/Reset
-gate, and the importer against short committed text fixtures (section and topic order, side matching, appended Syllabus-only topics,
-and the refusal to overwrite existing progress).
-The OIDC unit tests verify a signed `id_token` against a local test JWKS and
-reject a wrong issuer, wrong audience, expiry and a bad signature. They assert
-observable behaviour, not private helpers or SQL shapes.
+database per test, provisioned through ensure-Groups plus persisting the
+committed YAML fixture — the same write path `tour:persist` uses. They cover
+onboarding over HTTP (including a Groups-only database with empty Scope), the
+invite-code failure limit, persistent membership, `initData` validation, session
+rejection, the group-required rule, the home payload, the filled-section list,
+single-section cards, atomic whole-topic writes, multi-section run construction
+for Learn new and Repeat gaps, the admin OIDC round trip, dashboard counts,
+non-admin rejection, the cohort map with its unique section assignment, the
+people list and touched-section counts, group moves with progress untouched,
+in-app promotion and demotion on the next request, the editor's load and diff
+rules (content changes versus reorder, side and rename), not-applicable fields
+disappearing from cards and progress, invalid drafts, the 409 refusal with its
+affected topics and learner count without writing anything, the Keep/Reset round
+trip with Reset clearing states across several learners and Keep preserving them,
+the no-prompt path for a reorder, side change or rename, appended empty topics
+producing no card, dragged order reaching cards at once, and deletion with and
+without states and its Keep/Reset gate.
 
-## Deliberately fake in this build
+The four command entry points are tested as real subprocesses in temporary
+working directories:
 
-- Content comes from `apps/api/src/db/seed.ts`, shaped like the future importer
-  output. The 25 section names and every field text are placeholders.
-- The dashboard, cohort map, people list, section editor, topic add/delete/drag
-  and the keep-or-reset choice after a refused save are live.
-- The Brief/Syllabus importer is a CLI; it has not been run against the real
-  documents in this build.
-- There is no deployment in this build.
+- `db:init`: first dev and prod init, additive reruns over an installed database,
+  `--wipe` down to Groups-only, the runnable Groups-only state walked through the
+  real Onboarding routes, and the prod typed confirmation's accept/reject/abort
+  flows including an aborted first boot that never creates the file.
+- `tour:parse:sides`: cache written, overwrite refused without `--force` and
+  rewritten with it, missing or unreadable PDFs fail without writing, and no
+  database file is touched.
+- `tour:parse:topics`: required arguments, missing or invalid cache, the
+  one-call-per-new-Topic DeepSeek wire contract with citation stripping, existing
+  Topics skipped and re-derived Sides, `--force-regenerate-fields`, the A–E group
+  bootstrap for 25/23/3/0 Sections, crash-safe completed work, the retry budgets,
+  and every detection edge case — TOC decoys, wrapped Section names, front and
+  back matter, multi-line underlined headings, the 3–90 character bounds,
+  duplicate Section numbers, zero-topic warnings and cleaned PDF artifacts.
+- `tour:persist`: full, partial and empty replacement, deletion of absent
+  Sections, progress reset with accounts and memberships kept, present/absent/null
+  Group values, missing Groups, invalid Content files, dev without a prompt, and
+  the prod typed confirmation's accept/reject/abort flows.
+
+A shared pipeline test asserts each command's checklist and prerequisite errors,
+and a retirement test asserts the old scripts and CLI entry points are gone while
+the four new scripts are exposed. The OIDC unit tests verify a signed `id_token`
+against a local test JWKS and reject a wrong issuer, wrong audience, expiry and a
+bad signature. All tests assert observable behaviour, not private helpers or SQL
+shapes.
+
+## Deliberately not in this build
+
+- Verified Tour content: the committed example fixture is invented, and real
+  facts arrive through the parse pipeline. The operator verifies real deployment
+  execution, command run-throughs and file uploads manually.
+- An automated E2E suite: the walkthrough above is manual.
+- Deploy automation: production deployment is manual per ADR 0004 (build off
+  the VPS, rsync, Caddy + systemd). The temporary Piku instance at
+  `isusanin.konev.hk` has scripted deploy commands
+  ([ADR 0008](docs/adr/0008-temporary-piku-isusanin.md),
+  [Temporary deploy](#temporary-deploy-isusaninkonevhk-piku)); it is not the
+  production path.
 
 ## Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm full-stack:dev` | Run the API, learner app, admin app and bot together |
-| `pnpm full-stack:dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
-| `pnpm api` | Run the Hono API (applies migrations and seeds content) |
+| `pnpm full-stack --dev\|--prod` | Run the API, learner app, admin app and bot together against the chosen instance |
+| `pnpm full-stack --dev --with-ssh-tunnel` | Same stack, exposing only the learner app through the VPS over SSH |
+| `pnpm api --dev\|--prod` | Run the Hono API (opens and migrates the instance database; seeds nothing) |
 | `pnpm dev` | Vite dev server for the learner app |
 | `pnpm admin` | Vite dev server for the admin app |
 | `pnpm build` | Static build of both apps (bases `/learn` and `/admin`) |
 | `pnpm build:learn` | Build only the learner app |
 | `pnpm build:admin` | Build only the admin app |
 | `pnpm preview` | Preview the static build |
+| `pnpm deploy:tmp:setup` | One-time setup of the temporary Piku instance (ADR 0008) |
+| `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
-| `pnpm --filter @susanin/api import:content` | Build content from extracted Brief/Syllabus text |
+| `pnpm db:init --dev\|--prod [--wipe]` | Provision structure: schema, migrations and Groups A–E; `--wipe` rebuilds from scratch |
+| `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable Sides cache |
+| `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

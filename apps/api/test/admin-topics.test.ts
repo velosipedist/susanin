@@ -88,8 +88,13 @@ async function sectionCards(api: TestApi, cookie: string, section = 1): Promise<
 	return (await response.json()) as SectionRun;
 }
 
+/** Grades every gradeable field of one section-1 topic as a complete card. */
 async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): Promise<void> {
-	const verdicts = Object.fromEntries(FIELD_KEYS.map((key) => [key, 'learned']));
+	const run = await sectionCards(api, learnerCookie);
+	const card = run.cards.find((candidate) => candidate.id === topicId);
+	expect(card).toBeDefined();
+
+	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
 	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
 		method: 'POST',
 		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
@@ -132,7 +137,7 @@ describe('adding a topic', () => {
 
 		const home = await getHome(api, cookie);
 		const homeBody = (await home.json()) as HomeResponse;
-		expect(homeBody.sections.find((section) => section.number === 1)?.untouched).toBe(18);
+		expect(homeBody.sections.find((section) => section.number === 1)?.untouched).toBe(9);
 
 		const verdicts = Object.fromEntries(FIELD_KEYS.map((key) => [key, 'learned']));
 		const grade = await api.app.request(`/api/topics/${created.topic.id}/progress`, {
@@ -156,7 +161,7 @@ describe('adding a topic', () => {
 		const response = await addTopic(api, cookie);
 
 		expect(response.status).toBe(200);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(6);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
 		api.close();
 	});
 
@@ -218,7 +223,7 @@ describe('reordering topics', () => {
 		const response = await reorder(api, cookie, [second.id, third.id, first.id]);
 
 		expect(response.status).toBe(200);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(6);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
 		api.close();
 	});
 
@@ -287,7 +292,7 @@ describe('deleting a topic', () => {
 		expect(conflict.topicName).toBe(victim.name);
 
 		expect((await draftFor(api, cookie)).topics).toHaveLength(3);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(6);
+		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
 
 		const kept = await deleteTopic(api, cookie, victim.id, false);
 		expect(kept.status).toBe(200);

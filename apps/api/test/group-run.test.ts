@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { inArray } from 'drizzle-orm';
 import {
 	buildRun,
 	selectedSectionNumbers,
 	stepRun,
+	type Group,
 	type GroupRunKind,
 	type Run,
 	type RunSectionInput
 } from '@susanin/shared';
-import { accounts } from '../src/db/schema';
+import { accounts, groupSections } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
 import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
 
@@ -17,21 +19,29 @@ async function runFor(api: TestApi, cookie: string, kind: GroupRunKind): Promise
 	return (await response.json()) as Run;
 }
 
+/** The fixture gives each group one section; an admin move widens the scope. */
+function assignSectionsToGroup(api: TestApi, group: Group, sectionNumbers: number[]): void {
+	api.db
+		.update(groupSections)
+		.set({ groupName: group })
+		.where(inArray(groupSections.sectionNumber, sectionNumbers))
+		.run();
+}
+
 describe('group runs over HTTP', () => {
 	it('walks every group section in ascending order, continuing across boundaries', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8101);
+		assignSectionsToGroup(api, 'B', [3, 4]);
 
 		const run = await runFor(api, cookie, 'learn-new');
 
 		expect(run.kind).toBe('learn-new');
-		expect(run.cards.map((card) => card.section.number)).toEqual([
-			6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10
-		]);
-		expect(run.cards[0].name).toBe('Noonday Gun · Placeholder 1');
-		expect(run.cards[0].section).toEqual({ number: 6, name: 'Noonday Gun' });
-		expect(run.cards[3].section).toEqual({ number: 7, name: 'Victoria Park' });
-		expect(run.cards[3].topicCount).toBe(3);
+		expect(run.cards.map((card) => card.section.number)).toEqual([2, 2, 3, 4]);
+		expect(run.cards[0].name).toBe('Invented Temple');
+		expect(run.cards[0].section).toEqual({ number: 2, name: 'Sample Old Town' });
+		expect(run.cards[2].section).toEqual({ number: 3, name: 'Made-up Hillside' });
+		expect(run.cards[2].topicCount).toBe(1);
 		expect(run.cards.some((card) => card.section.number === 1)).toBe(false);
 		api.close();
 	});
@@ -39,24 +49,25 @@ describe('group runs over HTTP', () => {
 	it('selects only sections with an unlearned field and walks them whole', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8102);
+		assignSectionsToGroup(api, 'B', [3, 4]);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
 
 		writeTopicFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 7, 1).id,
+			topicId: topicIn(api, 3, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
 		writeTopicFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 9, 3).id,
+			topicId: topicIn(api, 4, 1).id,
 			gradedAt: api.config.now(),
-			states: { when: 'unlearned' }
+			states: { what: 'unlearned' }
 		});
 		// A section with only learned fields makes no gap.
 		writeTopicFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 8, 1).id,
+			topicId: topicIn(api, 2, 2).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
@@ -71,7 +82,7 @@ describe('group runs over HTTP', () => {
 		const run = await runFor(api, cookie, 'repeat-gaps');
 
 		expect(run.kind).toBe('repeat-gaps');
-		expect(run.cards.map((card) => card.section.number)).toEqual([7, 7, 7, 9, 9, 9]);
+		expect(run.cards.map((card) => card.section.number)).toEqual([3, 4]);
 		api.close();
 	});
 

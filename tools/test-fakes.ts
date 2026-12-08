@@ -19,14 +19,15 @@ export type Spawned = {
 	child: FakeChild;
 	command: string;
 	args: readonly string[];
+	env: NodeJS.ProcessEnv;
 };
 
 /** Records every spawned child so a test can inspect and drive it. */
 export function fakeSpawn(): { spawn: SpawnFunction; spawned: Spawned[] } {
 	const spawned: Spawned[] = [];
-	const spawn: SpawnFunction = (command, args) => {
+	const spawn: SpawnFunction = (command, args, options) => {
 		const child = new FakeChild();
-		spawned.push({ child, command, args });
+		spawned.push({ child, command, args, env: options.env });
 		return child;
 	};
 	return { spawn, spawned };

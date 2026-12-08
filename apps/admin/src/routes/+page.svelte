@@ -52,7 +52,6 @@
 
 	let view = $state<View>({ status: 'loading' });
 	let authMethods = $state<AdminAuthMethodsResponse | null>(null);
-	let devSigningIn = $state(false);
 	let loginMessage = $state('');
 	let actionMessage = $state('');
 	let editor = $state<EditorState | null>(null);
@@ -68,29 +67,6 @@
 		const response = await request('/api/admin/auth/methods');
 		if (!response?.ok) return;
 		authMethods = (await response.json()) as AdminAuthMethodsResponse;
-	}
-
-	async function signInWithDevAccount(): Promise<void> {
-		devSigningIn = true;
-		loginMessage = '';
-
-		const response = await postApi('/api/dev/session', {});
-		devSigningIn = false;
-
-		if (!response) {
-			loginMessage = 'The API could not be reached. Try again in a moment.';
-			return;
-		}
-
-		if (!response.ok) {
-			loginMessage =
-				response.status === 404
-					? 'The local demo account is not available. Restart the API with DEV_AUTH=true.'
-					: 'Local sign-in failed. Try again.';
-			return;
-		}
-
-		await load();
 	}
 
 	async function load(): Promise<void> {
@@ -542,7 +518,7 @@
 			case 'login-failed':
 				return 'Telegram sign-in did not complete. Try again.';
 			case 'login-unavailable':
-				return 'Admin sign-in is not configured. Set the Telegram OIDC credentials, or enable DEV_AUTH for local work.';
+				return 'Admin sign-in is not configured. Set the Telegram OIDC credentials in .env.';
 			default:
 				return '';
 		}
@@ -595,21 +571,11 @@
 					{#if authMethods.telegram}
 						<a class="button" href="/api/admin/auth/login">Sign in with Telegram</a>
 					{/if}
-					{#if authMethods.dev}
-						<button
-							class="button"
-							type="button"
-							disabled={devSigningIn}
-							onclick={() => void signInWithDevAccount()}
-						>
-							{devSigningIn ? 'Signing in…' : 'Use the local demo account'}
-						</button>
-					{/if}
 				</div>
-				{#if !authMethods.telegram && !authMethods.dev}
+				{#if !authMethods.telegram}
 					<p class="notice notice-error" role="alert">
 						Admin sign-in is not configured. Set TELEGRAM_OIDC_CLIENT_ID and
-						TELEGRAM_OIDC_CLIENT_SECRET, or set DEV_AUTH=true for local development.
+						TELEGRAM_OIDC_CLIENT_SECRET in .env, then restart the API.
 					</p>
 				{/if}
 			{/if}
@@ -621,12 +587,10 @@
 				Signed in as {view.account.displayName}, but this account does not have admin rights.
 				Ask an existing admin or the owner to grant them.
 			</p>
-			{#if authMethods?.dev}
-				<p class="muted">
-					Local development: add Telegram id {view.account.telegramId} to ADMIN_IDS in .env,
-					then restart the API and sign in again.
-				</p>
-			{/if}
+			<p class="muted">
+				Local development: add Telegram id {view.account.telegramId} to ADMIN_IDS in .env,
+				then restart the API and sign in again.
+			</p>
 			<a class="button button-quiet" href="/learn/">Open the learner app</a>
 		</section>
 	{:else if view.status === 'unavailable'}
@@ -964,18 +928,15 @@
 			<div class="table-heading">
 				<h2 id="groups-heading">Cohort map</h2>
 				<p>
-					Assign each section to one group below. A group with other than five sections is a
-					mistake to fix, but it never blocks a save.
+					Assign each section to one group below. Every group is bootstrapped with a share of
+					the sections at installation; the counts never block a save.
 				</p>
 			</div>
 			<ul class="group-counts">
 				{#each view.cohort.groups as count (count.group)}
-					<li class:off={count.sectionCount !== 5}>
+					<li>
 						<span class="group-letter">{count.group}</span>
 						<span class="group-count">{count.sectionCount} sections</span>
-						{#if count.sectionCount !== 5}
-							<span class="group-warning">check this</span>
-						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -1352,23 +1313,12 @@
 		font-size: 0.85rem;
 	}
 
-	.group-counts li.off {
-		background: #fdf0de;
-		color: #8a5a13;
-	}
-
 	.group-letter {
 		font-weight: 750;
 	}
 
 	.group-count {
 		font-variant-numeric: tabular-nums;
-	}
-
-	.group-warning {
-		font-size: 0.68rem;
-		letter-spacing: 0.07em;
-		text-transform: uppercase;
 	}
 
 	.group-select {

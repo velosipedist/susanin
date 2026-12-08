@@ -1,5 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import {
+	INSTANCE_FLAGS,
+	instanceFromArgv,
+	INSTANCE_REQUIRED_MESSAGE,
+	type Instance
+} from '../apps/api/src/instance';
 import { errorMessage } from './errors';
 
 /** One long-running process that makes up the development stack. */
@@ -50,6 +56,7 @@ export type DevStack = {
 };
 
 export type RunnerArgs = {
+	instance: Instance;
 	withSshTunnel: boolean;
 };
 
@@ -65,11 +72,19 @@ export const DEFAULT_PROCESSES: readonly DevProcess[] = [
 const realSpawn: SpawnFunction = (command, args, options) => spawn(command, args, options);
 
 export function parseRunnerArgs(argv: readonly string[]): RunnerArgs {
-	const unknown = argv.filter((arg) => arg !== '--with-ssh-tunnel');
+	const unknown = argv.filter(
+		(arg) => !INSTANCE_FLAGS.includes(arg) && arg !== '--with-ssh-tunnel'
+	);
 	if (unknown.length > 0) {
 		throw new Error(`Unknown option: ${unknown.join(', ')}`);
 	}
-	return { withSshTunnel: argv.includes('--with-ssh-tunnel') };
+
+	const instance = instanceFromArgv(argv);
+	if (!instance) {
+		throw new Error(INSTANCE_REQUIRED_MESSAGE);
+	}
+
+	return { instance, withSshTunnel: argv.includes('--with-ssh-tunnel') };
 }
 
 /** Copy a child stream to the terminal, one prefixed line at a time. */

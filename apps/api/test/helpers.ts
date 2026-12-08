@@ -1,13 +1,17 @@
 import { createHmac } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { expect } from 'vitest';
 import type { Group } from '@susanin/shared';
 import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { seedContent } from '../src/db/seed';
-import { topics } from '../src/db/schema';
+import { ensureGroups } from '../src/db/groups';
+import { topicFields, topics } from '../src/db/schema';
+import { parseContent, type ContentFile } from '../src/content';
+import { persistContent } from '../src/persist/persist';
+import { expectGroupsOnly, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -28,9 +32,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 		initDataMaxAgeSeconds: 300,
 		sessionTtlSeconds: 3600,
 		cookieSecure: false,
-		devAuth: false,
-		devTelegramId: 1,
-		devDisplayName: 'Dev',
+		instance: 'dev',
 		databaseFile: ':memory:',
 		port: 0,
 		adminAppUrl: 'http://admin.test/admin/',
@@ -42,10 +44,14 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 
 export function createTestApi(
 	overrides: Partial<ApiConfig> = {},
-	deps: { oidc?: OidcClient | null } = {}
+	deps: { oidc?: OidcClient | null; content?: ContentFile | null } = {}
 ): TestApi {
 	const { db, close } = openDatabase(':memory:');
-	seedContent(db);
+	ensureGroups(db);
+	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
+	if (content) {
+		persistContent({ db, content });
+	}
 	const config = testConfig(overrides);
 	const app = createApp({ db, config, oidc: deps.oidc });
 	return { app, db, config, close };
@@ -166,6 +172,42 @@ export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 	return api.app.request('/api/home', { headers: { cookie } });
 }
 
+/**
+ * Asserts a Groups-only database is runnable through the real HTTP seam:
+ * Onboarding completes, home returns an empty Scope and a run serves no cards.
+ */
+export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<void> {
+	const { db, close } = openDatabase(file);
+	try {
+		expectGroupsOnly(db);
+		const config = testConfig({ databaseFile: file });
+		const app = createApp({ db, config });
+		const api = { app, db, config, close };
+
+		const joined = await onboardLearner(api, {
+			telegramId: 6201,
+			firstName: 'Mei',
+			group: 'A'
+		});
+		expect(joined.ok).toBe(true);
+
+		const { cookie } = await signIn(api, { telegramId: 6201, firstName: 'Mei' });
+		const home = await getHome(api, cookie);
+		expect(home.ok).toBe(true);
+		expect(await home.json()).toEqual({
+			account: { firstName: 'Mei', group: 'A' },
+			sections: [],
+			totalSections: 0
+		});
+
+		const run = await app.request('/api/runs/learn-new', { headers: { cookie } });
+		expect(run.ok).toBe(true);
+		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+	} finally {
+		close();
+	}
+}
+
 /** Onboards one learner and returns their signed session cookie. */
 export async function cookieForLearner(
 	api: TestApi,
@@ -178,7 +220,7 @@ export async function cookieForLearner(
 	return cookie;
 }
 
-/** Finds the seeded topic at one route position in a section. */
+/** Finds the imported topic at one route position in a section. */
 export function topicIn(api: TestApi, sectionNumber: number, position: number) {
 	const topic = api.db
 		.select()
@@ -192,4 +234,25 @@ export function topicIn(api: TestApi, sectionNumber: number, position: number) {
 	}
 
 	return topic;
+}
+
+/** Empties every field in one section, making it unfilled without deleting it. */
+export function clearSectionFields(api: TestApi, sectionNumber: number): void {
+	const topicIds = api.db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(eq(topics.sectionNumber, sectionNumber))
+		.all()
+		.map((topic) => topic.id);
+
+	api.db
+		.update(topicFields)
+		.set({ text: '', notApplicable: false })
+		.where(inArray(topicFields.topicId, topicIds))
+		.run();
+}
+
+/** Empties every field in the fixture, making every section unfilled. */
+export function clearAllFields(api: TestApi): void {
+	api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
 }

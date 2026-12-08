@@ -28,7 +28,6 @@ export function loadTunnelConfig(env: NodeJS.ProcessEnv = process.env): TunnelCo
 export function tunnelEnv(config: TunnelConfig): NodeJS.ProcessEnv {
 	return {
 		WEBAPP_URL: config.publicUrl.href,
-		DEV_AUTH: 'false',
 		LEARN_PORT: String(config.learnPort)
 	};
 }
@@ -70,9 +69,9 @@ export type TunnelCheckOptions = RetryOptions & {
 };
 
 /**
- * Verify the public URL serves the learner app and that the dev sign-in route
- * stayed disabled. Retries while the tunnel or API is still coming up; a live
- * dev route fails immediately.
+ * Verify the public URL serves the learner app and that the API answers its
+ * health check through the tunnel. Retries while the tunnel or API is still
+ * coming up; a 200 that is not the API's health ok fails immediately.
  */
 export async function verifyTunnel(
 	config: TunnelConfig,
@@ -122,32 +121,26 @@ async function checkOnce(config: TunnelConfig, fetchImpl: typeof fetch): Promise
 		);
 	}
 
-	const devSessionUrl = new URL('/api/dev/session', config.publicUrl);
-	let devSessionResponse: Response;
+	const healthUrl = new URL('/api/health', config.publicUrl);
+	let healthResponse: Response;
 	try {
-		devSessionResponse = await fetchImpl(devSessionUrl, {
-			method: 'POST',
-			redirect: 'manual'
-		});
+		healthResponse = await fetchImpl(healthUrl, { method: 'GET', redirect: 'manual' });
 	} catch (error) {
+		throw new Error(`Could not reach ${healthUrl.href}: ${errorMessage(error)}. ${hint}`);
+	}
+
+	if (healthResponse.status !== 200) {
 		throw new Error(
-			`Could not reach ${devSessionUrl.href}: ${errorMessage(error)}. ${hint}`
+			`${healthUrl.href} returned ${healthResponse.status} instead of 200. ${hint}`
 		);
 	}
 
-	if (devSessionResponse.status === 200) {
+	const body = (await healthResponse.json().catch(() => null)) as { ok?: unknown } | null;
+	if (body?.ok !== true) {
 		throw new NonRetryableTunnelError(
-			`POST ${devSessionUrl.href} returned 200, so DEV_AUTH is on through the tunnel. ` +
-				'The tunnel run forces DEV_AUTH=false; restart with pnpm full-stack:dev --with-ssh-tunnel ' +
-				'and check that .env does not override it. ' +
-				`Also check that nginx for ${config.publicUrl.host} proxies /api to ` +
+			`GET ${healthUrl.href} returned 200 but not the API's health ok. ` +
+				`Check that nginx for ${config.publicUrl.host} proxies /api to ` +
 				`127.0.0.1:${config.remotePort} instead of serving the learner SPA.`
-		);
-	}
-
-	if (devSessionResponse.status !== 404) {
-		throw new Error(
-			`POST ${devSessionUrl.href} returned ${devSessionResponse.status} instead of 404. ${hint}`
 		);
 	}
 }

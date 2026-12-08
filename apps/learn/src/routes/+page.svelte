@@ -443,7 +443,7 @@
 	</div>
 
 	<section class="stops" aria-labelledby="stops-heading">
-		<h2 class="stops-heading" id="stops-heading">Your five stops</h2>
+		<h2 class="stops-heading" id="stops-heading">Your stops</h2>
 		<ol class="stop-list">
 			{#each stops as stop (stop.number)}
 				<li class="stop-item">
@@ -490,15 +490,22 @@
 	</section>
 </main>
 
+{#if note || home.totalSections > 0}
 <footer class="footer">
 	{#if note}
 		<p class="note" aria-live="polite">{note}</p>
 	{/if}
-	<a class="all-sections" href={resolve('/sections')}>
-		<span>All 25 sections</span>
-		<span class="entry-chevron" aria-hidden="true">›</span>
-	</a>
+	{#if home.totalSections > 0}
+		<a class="all-sections" href={resolve('/sections')}>
+			<span>
+				All {home.totalSections}
+				{home.totalSections === 1 ? 'section' : 'sections'}
+			</span>
+			<span class="entry-chevron" aria-hidden="true">›</span>
+		</a>
+	{/if}
 </footer>
+{/if}
 {:else}
 <main class="status">
 	<p>{message}</p>

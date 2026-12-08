@@ -242,13 +242,14 @@ export type SectionProgress = {
 	untouched: number;
 };
 
-/** The learner home response: the signed-in account plus its five in-scope sections. */
+/** The learner home response: the signed-in account plus its filled in-scope sections. */
 export type HomeResponse = {
 	account: {
 		firstName: string;
 		group: Group;
 	};
 	sections: SectionProgress[];
+	/** How many sections have at least one authored, applicable field, across every group. */
 	totalSections: number;
 };
 
@@ -257,13 +258,15 @@ export type SectionListItem = SectionProgress & {
 	inScope: boolean;
 };
 
-/** The full 25-section list: every section, in route order, scoped for one account. */
+/** Every filled section in route order, scoped for one account. */
 export type SectionListResponse = {
 	account: {
 		firstName: string;
 		group: Group;
 	};
 	sections: SectionListItem[];
+	/** How many sections have at least one authored, applicable field, across every group. */
+	totalSections: number;
 };
 
 /** An account as the admin app sees it. Admin rights may be granted by env or in-app. */
@@ -282,8 +285,6 @@ export type AdminSessionResponse = {
 export type AdminAuthMethodsResponse = {
 	/** Telegram OIDC is configured. */
 	telegram: boolean;
-	/** The local DEV_AUTH demo session is available. */
-	dev: boolean;
 };
 
 /**
@@ -308,7 +309,7 @@ export type AdminDashboardResponse = {
 	totalSections: number;
 };
 
-/** How many sections a group currently holds. Other than five is a visible mistake, not a block. */
+/** How many sections a group currently holds; the split is bootstrapped, not assumed. */
 export type AdminGroupSectionCount = {
 	group: Group;
 	sectionCount: number;

@@ -13,7 +13,6 @@ type ProgressRow = {
 	number: number;
 	name: string;
 	groupName: string | null;
-	key: string | null;
 	value: string | null;
 };
 
@@ -22,30 +21,26 @@ type SectionAccumulator = {
 	groupName: string | null;
 };
 
-/**
- * One row per authored, applicable field with the account's verdict. A section
- * without topics (and a topic without fields) still produces one row, so every
- * selected section appears even when it has nothing to train yet.
- */
+/** A field is learnable when it has authored text and is not marked not applicable. */
+function authoredFieldCondition() {
+	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
+}
+
+/** One row per authored, applicable field with the account's verdict, if any. */
 function loadProgressRows(db: SusaninDatabase, accountId: number, group?: Group): ProgressRow[] {
 	return db
 		.select({
 			number: sections.number,
 			name: sections.name,
 			groupName: groupSections.groupName,
-			key: topicFields.key,
 			value: fieldStates.value
 		})
 		.from(sections)
 		.leftJoin(groupSections, eq(groupSections.sectionNumber, sections.number))
-		.leftJoin(topics, eq(topics.sectionNumber, sections.number))
-		.leftJoin(
+		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
 			topicFields,
-			and(
-				eq(topicFields.topicId, topics.id),
-				eq(topicFields.notApplicable, false),
-				ne(topicFields.text, '')
-			)
+			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
 		)
 		.leftJoin(
 			fieldStates,
@@ -79,8 +74,6 @@ function accumulateProgress(rows: ProgressRow[]): Map<number, SectionAccumulator
 			bySection.set(row.number, section);
 		}
 
-		if (row.key === null) continue;
-
 		if (row.value === 'learned') section.progress.learned += 1;
 		else if (row.value === 'unlearned') section.progress.unlearned += 1;
 		else section.progress.untouched += 1;
@@ -93,6 +86,21 @@ function sortByNumber<T extends { number: number }>(items: readonly T[]): T[] {
 	return [...items].sort((left, right) => left.number - right.number);
 }
 
+/** The global filled-section count, independent of the learner's group. */
+function countFilledSections(db: SusaninDatabase): number {
+	const row = db
+		.select({ count: sql<number>`count(distinct ${sections.number})` })
+		.from(sections)
+		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
+			topicFields,
+			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
+		)
+		.get();
+
+	return row?.count ?? 0;
+}
+
 export function loadHome(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
@@ -102,19 +110,17 @@ export function loadHome(
 		(section) => section.progress
 	);
 
-	const total = db.select({ count: sql<number>`count(*)` }).from(sections).get();
-
 	return {
 		account: {
 			firstName: account.displayName,
 			group
 		},
 		sections: sortByNumber(progress),
-		totalSections: total?.count ?? 0
+		totalSections: countFilledSections(db)
 	};
 }
 
-/** Every section in route order, with the learner's group marked in scope. */
+/** Every filled section in route order, with the learner's group marked in scope. */
 export function loadSectionList(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
@@ -132,6 +138,7 @@ export function loadSectionList(
 			firstName: account.displayName,
 			group
 		},
-		sections: sortByNumber(items)
+		sections: sortByNumber(items),
+		totalSections: countFilledSections(db)
 	};
 }

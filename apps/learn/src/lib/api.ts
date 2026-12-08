@@ -20,20 +20,15 @@ export type SectionListResult =
 
 /**
  * Exchanges the Mini App's Telegram initData for the signed session cookie.
- * In a plain browser the API's local dev session is tried instead; it is
- * enabled only when DEV_AUTH is on.
+ * Outside Telegram there is no identity to exchange, so the app stays signed
+ * out and points back to the bot.
  */
 async function openSession(): Promise<SessionStatus | 'ok'> {
 	const initData = telegramWebApp()?.initData ?? '';
+	if (!initData) return 'signed-out';
 
-	if (initData) {
-		const auth = await post('/api/auth/telegram', { initData });
-		return auth.ok ? 'ok' : authFailure(auth);
-	}
-
-	const dev = await post('/api/dev/session', {});
-	if (dev.ok) return 'ok';
-	return dev.status === 404 ? 'signed-out' : 'unavailable';
+	const auth = await post('/api/auth/telegram', { initData });
+	return auth.ok ? 'ok' : authFailure(auth);
 }
 
 /** Authenticates the Mini App, then reads the account's home. */
@@ -57,7 +52,7 @@ export async function loadHomeForSession(): Promise<HomeResult> {
 	return { status: 'ready', home: (await response.json()) as HomeResponse };
 }
 
-/** Reads all 25 sections, marking the account's group in scope. */
+/** Reads every filled section, marking the account's group in scope. */
 export async function loadSectionList(): Promise<SectionListResult> {
 	const session = await openSession();
 	if (session !== 'ok') return { status: session };

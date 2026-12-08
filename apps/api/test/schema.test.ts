@@ -10,12 +10,12 @@ import {
 	topicFields,
 	topics
 } from '../src/db/schema';
-import { seedContent } from '../src/db/seed';
 import { writeTopicFieldStates } from '../src/store/field-states';
+import { provisionFixtureContent } from './cli-helpers';
 
 function freshDatabase() {
 	const handle = openDatabase(':memory:');
-	seedContent(handle.db);
+	provisionFixtureContent(handle.db);
 	return handle;
 }
 

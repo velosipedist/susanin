@@ -35,68 +35,55 @@
 		</a>
 		<div class="sections-title">
 			<p class="eyebrow">Susanin · Group {group}</p>
-			<h1>All 25 sections</h1>
+			<h1>
+				All {list.totalSections}
+				{list.totalSections === 1 ? 'section' : 'sections'}
+			</h1>
 		</div>
 	</header>
 
 	<p class="intro">
-		{inScopeCount} of 25 are in your group. Any section with authored facts can be trained, inside
-		your group or outside it.
+		{inScopeCount} of {list.totalSections}
+		{list.totalSections === 1 ? 'is' : 'are'} in your group. Any section with authored facts can be
+		trained, inside your group or outside it.
 	</p>
 
 	<ol class="section-list">
 		{#each rows as row (row.number)}
 			<li class="section-item">
-				{#if row.authored > 0}
-					<a
-						class="section-row"
-						href={resolve(`/?section=${row.number}`)}
-						aria-label="Train section {row.number}, {row.name}"
-					>
-						<span class="section-number" class:section-number-in={row.inScope}>
-							{row.number}
+				<a
+					class="section-row"
+					href={resolve(`/?section=${row.number}`)}
+					aria-label="Train section {row.number}, {row.name}"
+				>
+					<span class="section-number" class:section-number-in={row.inScope}>
+						{row.number}
+					</span>
+					<span class="section-body">
+						<span class="section-line">
+							<span class="section-name">{row.name}</span>
+							<span class="section-percent">{row.percent}%</span>
 						</span>
-						<span class="section-body">
-							<span class="section-line">
-								<span class="section-name">{row.name}</span>
-								<span class="section-percent">{row.percent}%</span>
-							</span>
-							<span class="scope" class:scope-in={row.inScope} class:scope-out={!row.inScope}>
-								{row.inScope ? 'In your group' : 'Outside your group'}
-							</span>
-							<span
-								class="bar"
-								role="progressbar"
-								aria-label="{row.name} progress"
-								aria-valuemin="0"
-								aria-valuemax="100"
-								aria-valuenow={row.percent}
-							>
-								<span class="bar-fill" style:width={`${row.percent}%`}></span>
-							</span>
-							<span class="counts">
-								{row.learned}/{row.authored} learned{#if row.unlearned > 0}
-									· {row.unlearned} to fix{/if}
-							</span>
+						<span class="scope" class:scope-in={row.inScope} class:scope-out={!row.inScope}>
+							{row.inScope ? 'In your group' : 'Outside your group'}
 						</span>
-						<span class="chevron" aria-hidden="true">›</span>
-					</a>
-				{:else}
-					<div class="section-row section-row-empty">
-						<span class="section-number" class:section-number-in={row.inScope}>
-							{row.number}
+						<span
+							class="bar"
+							role="progressbar"
+							aria-label="{row.name} progress"
+							aria-valuemin="0"
+							aria-valuemax="100"
+							aria-valuenow={row.percent}
+						>
+							<span class="bar-fill" style:width={`${row.percent}%`}></span>
 						</span>
-						<span class="section-body">
-							<span class="section-line">
-								<span class="section-name">{row.name}</span>
-							</span>
-							<span class="scope" class:scope-in={row.inScope} class:scope-out={!row.inScope}>
-								{row.inScope ? 'In your group' : 'Outside your group'}
-							</span>
-							<span class="no-content">No authored content yet</span>
+						<span class="counts">
+							{row.learned}/{row.authored} learned{#if row.unlearned > 0}
+								· {row.unlearned} to fix{/if}
 						</span>
-					</div>
-				{/if}
+					</span>
+					<span class="chevron" aria-hidden="true">›</span>
+				</a>
 			</li>
 		{/each}
 	</ol>
@@ -205,10 +192,6 @@
 		background: #f7faf5;
 	}
 
-	.section-row-empty {
-		color: #6d7c71;
-	}
-
 	.section-number {
 		display: grid;
 		place-items: center;
@@ -298,12 +281,6 @@
 		font-size: 0.72rem;
 		color: #6d7c71;
 		font-variant-numeric: tabular-nums;
-	}
-
-	.no-content {
-		font-size: 0.78rem;
-		font-weight: 600;
-		color: #8a6d3b;
 	}
 
 	.chevron {

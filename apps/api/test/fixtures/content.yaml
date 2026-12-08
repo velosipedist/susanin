@@ -1,0 +1,131 @@
+# Example Tour content — the committed fixture for tests and documentation.
+# Every name and fact here is invented; none of it is verified Tour material.
+# Real content lives in gitignored _local/content.yaml and is never committed.
+# The shape is specified in docs/content-format.md.
+sections:
+  - number: 1
+    name: Example Waterfront
+    group: A
+    topics:
+      - name: Sample Ferry Pier
+        side: left
+        fields:
+          what:
+            text: A fictional pier where the example ferry docks.
+          when:
+            text: Built in the invented year 1901.
+          where:
+            text: At the eastern edge of the example waterfront.
+          why:
+            notApplicable: true
+          who:
+            notApplicable: true
+          how:
+            text: Walk the example promenade to the pier gate.
+      - name: Fictional Clock Tower
+        side: right
+        fields:
+          what:
+            text: A made-up clock tower beside the pier.
+          when:
+            text: Its bell first rang in the invented year 1922.
+          where: {}
+          why:
+            text: It marked the ferry schedule for invented residents.
+          who:
+            notApplicable: true
+          how: {}
+      # Side unset: the example Syllabus does not name this topic.
+      - name: Unnamed Statue
+        fields:
+          what:
+            text: A statue of an invented person.
+          when: {}
+          where: {}
+          why: {}
+          who:
+            text: Depicts the fictional explorer Example Explorer.
+          how: {}
+  - number: 2
+    name: Sample Old Town
+    group: B
+    topics:
+      - name: Invented Temple
+        side: supplementary
+        fields:
+          what:
+            text: A fictional temple dedicated to an invented guardian.
+          when:
+            text: Founded in the invented year 1850.
+          where:
+            text: On a made-up lane in the sample old town.
+          why:
+            text: Invented fishermen prayed here before leaving harbour.
+          who:
+            notApplicable: true
+          how: {}
+      - name: Example Market
+        side: left
+        fields:
+          what:
+            text: A covered market of invented stalls.
+          when:
+            text: Opened in the invented year 1965.
+          where:
+            text: Beside the fictional temple square.
+          why:
+            text: It replaced an invented open-air bazaar.
+          who:
+            text: Run by the fictional market association.
+          how:
+            text: Enter through the example arcade on the left.
+  - number: 3
+    name: Made-up Hillside
+    group: C
+    topics:
+      - name: Fictional Lookout
+        side: right
+        fields:
+          what:
+            text: A lookout point over the imaginary bay.
+          when: {}
+          where:
+            text: Halfway up the made-up hillside path.
+          why: {}
+          who: {}
+          how: {}
+  - number: 4
+    name: Imaginary Bay
+    group: D
+    topics:
+      - name: Sample Beach
+        side: left
+        fields:
+          what:
+            text: A small beach of invented golden sand.
+          when:
+            notApplicable: true
+          where:
+            notApplicable: true
+          why:
+            notApplicable: true
+          who:
+            notApplicable: true
+          how:
+            notApplicable: true
+  - number: 5
+    name: Pretend Village
+    group: E
+    topics:
+      - name: Example Heritage House
+        side: supplementary
+        fields:
+          what:
+            text: A restored house of the fictional village founder.
+          when:
+            text: Restored in the invented year 1998.
+          where: {}
+          why: {}
+          who:
+            text: Home of the invented family Example.
+          how: {}

@@ -26,6 +26,13 @@ function response(status: number): Response {
 	return new Response(null, { status });
 }
 
+function healthOk(): Response {
+	return new Response(JSON.stringify({ ok: true }), {
+		status: 200,
+		headers: { 'content-type': 'application/json' }
+	});
+}
+
 test('reads the learner port, public URL, remote port and SSH host', () => {
 	const loaded = loadTunnelConfig(validEnv);
 
@@ -85,19 +92,19 @@ test('SSH forwards the learner port to the VPS loopback port', () => {
 	assert.equal(args.at(-1), 'prod-root');
 });
 
-test('the public URL check accepts 2xx and 3xx responses', async () => {
+test('the public URL check accepts 2xx and 3xx responses and a healthy API', async () => {
 	for (const status of [200, 204, 302]) {
 		const calls: string[] = [];
 		const fetchImpl: typeof fetch = async (input, init) => {
 			calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
-			return response(String(input).endsWith('/api/dev/session') ? 404 : status);
+			return String(input).endsWith('/api/health') ? healthOk() : response(status);
 		};
 
 		await verifyTunnel(config, { fetch: fetchImpl, timeoutMs: 0 });
 
 		assert.deepEqual(calls, [
 			'GET https://localhost.konev.hk/learn/',
-			'POST https://localhost.konev.hk/api/dev/session'
+			'GET https://localhost.konev.hk/api/health'
 		]);
 	}
 });
@@ -125,19 +132,33 @@ test('an unreachable public URL names the nginx cause', async () => {
 	);
 });
 
-test('the dev session route must stay absent through the tunnel', async () => {
-	const fetchImpl: typeof fetch = async (input) =>
-		String(input).endsWith('/api/dev/session') ? response(200) : response(200);
+test('a 200 health response that is not the API ok fails immediately', async () => {
+	let healthAttempts = 0;
+	const fetchImpl: typeof fetch = async (input) => {
+		if (String(input).endsWith('/api/health')) {
+			healthAttempts += 1;
+			// nginx serving the learner SPA for /api answers 200 with HTML.
+			return new Response('<html></html>', { status: 200 });
+		}
+		return response(200);
+	};
 
 	await assert.rejects(
-		verifyTunnel(config, { fetch: fetchImpl, timeoutMs: 0, intervalMs: 1 }),
-		(error: Error) => /DEV_AUTH/.test(error.message)
+		verifyTunnel(config, {
+			fetch: fetchImpl,
+			timeoutMs: 100,
+			intervalMs: 10,
+			now: () => 0,
+			delay: async () => {}
+		}),
+		(error: Error) => /health ok/.test(error.message) && /nginx/.test(error.message)
 	);
+	assert.equal(healthAttempts, 1);
 });
 
-test('a dev session response other than 404 names the nginx cause', async () => {
+test('a non-200 health response names the nginx cause', async () => {
 	const fetchImpl: typeof fetch = async (input) =>
-		String(input).endsWith('/api/dev/session') ? response(503) : response(200);
+		String(input).endsWith('/api/health') ? response(503) : response(200);
 
 	await assert.rejects(
 		verifyTunnel(config, { fetch: fetchImpl, timeoutMs: 0, intervalMs: 1 }),
@@ -149,11 +170,11 @@ test('the startup checks retry until the tunnel is ready', async () => {
 	let clock = 0;
 	let publicAttempts = 0;
 	const fetchImpl: typeof fetch = async (input) => {
-		if (!String(input).endsWith('/api/dev/session')) {
+		if (!String(input).endsWith('/api/health')) {
 			publicAttempts += 1;
 			return response(publicAttempts === 1 ? 502 : 200);
 		}
-		return response(404);
+		return healthOk();
 	};
 
 	await verifyTunnel(config, {

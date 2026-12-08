@@ -2,7 +2,7 @@
   "name": "susanin",
   "version": "0.0.0",
   "private": true,
-  "description": "Telegram Mini App for drilling the facts of a fixed Hong Kong Island coach tour.",
+  "description": "Telegram Mini App for drilling the facts of a fixed coach tour.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.28.5",
@@ -10,14 +10,20 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "full-stack:dev": "node --env-file-if-exists=.env --import tsx tools/dev-runner-cli.ts",
+    "full-stack": "node --env-file-if-exists=.env --import tsx tools/dev-runner-cli.ts",
     "dev": "pnpm --filter @susanin/learn dev",
     "admin": "pnpm --filter @susanin/admin dev",
     "api": "pnpm --filter @susanin/api dev",
+    "db:init": "pnpm --filter @susanin/api db:init",
+    "tour:persist": "pnpm --filter @susanin/api tour:persist",
+    "tour:parse:sides": "pnpm --filter @susanin/api tour:parse:sides",
+    "tour:parse:topics": "pnpm --filter @susanin/api tour:parse:topics",
     "build": "pnpm --filter @susanin/learn build && pnpm --filter @susanin/admin build",
     "build:learn": "pnpm --filter @susanin/learn build",
     "build:admin": "pnpm --filter @susanin/admin build",
     "preview": "pnpm --filter @susanin/learn preview",
+    "deploy:tmp": "bash scripts/deploy-isusanin.sh deploy",
+    "deploy:tmp:setup": "bash scripts/deploy-isusanin.sh setup",
     "bot": "pnpm --filter @susanin/bot start",
     "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json",
     "test": "pnpm -r --if-present test && pnpm test:dev-runner",
@@ -25,7 +31,7 @@
     "sandcastle": "tsx .sandcastle/main.ts"
   },
   "devDependencies": {
-    "@ai-hero/sandcastle": "^0.14.0",
+    "@ai-hero/sandcastle": "^0.19.0",
     "@types/node": "^26.6.6",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3"

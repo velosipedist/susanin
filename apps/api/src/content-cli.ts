@@ -1,0 +1,108 @@
+import { readFileSync } from 'node:fs';
+import { ContentFormatError, parseContent, type ContentFile } from './content';
+import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
+
+export type ContentCliOptions = {
+	instance: Instance;
+	filePath: string;
+};
+
+/**
+ * Parses the arguments every instance-targeted content CLI shares: exactly one
+ * instance flag, a required --file, --help, and nothing else. A parse error
+ * prints the message and the usage text, sets a failing exit code and returns
+ * null; the caller then returns without touching anything.
+ */
+export function parseContentCliArgs(argv: string[], usage: string): ContentCliOptions | null {
+	exitOnHelp(argv, usage);
+
+	try {
+		const instance = instanceFromArgv(argv);
+		if (!instance) {
+			throw new Error(INSTANCE_REQUIRED_MESSAGE);
+		}
+
+		let filePath: string | null = null;
+		for (let index = 0; index < argv.length; index += 1) {
+			const argument = argv[index];
+			if (INSTANCE_FLAGS.includes(argument)) {
+				// Already consumed by instanceFromArgv above.
+				continue;
+			}
+			if (argument === '--file') {
+				filePath = nextValue(argv, ++index, '--file');
+				continue;
+			}
+			throw new Error(`Unknown argument: ${argument}`);
+		}
+
+		if (filePath === null) {
+			throw new Error('A Content file path is required: pass --file <yaml>.');
+		}
+
+		return { instance, filePath };
+	} catch (error) {
+		reportUsageError(error, usage);
+		return null;
+	}
+}
+
+/** Prints the command's usage and exits zero when --help was passed. */
+export function exitOnHelp(argv: readonly string[], usage: string): void {
+	if (!argv.includes('--help')) return;
+	console.log(usage);
+	process.exit(0);
+}
+
+/** Rejects an argument no flag consumed: an unknown flag or an unexpected bare word. */
+export function rejectUnexpectedArgument(argument: string): never {
+	if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
+	throw new Error(`Unexpected extra argument: ${argument}`);
+}
+
+/** Reports an argument error with the command's usage text and a failing exit code. */
+export function reportUsageError(error: unknown, usage: string): void {
+	console.error(error instanceof Error ? error.message : String(error));
+	console.error('');
+	console.error(usage);
+	process.exitCode = 1;
+}
+
+/** Reports an invalid Content file, naming its path and the offending lines. */
+export function reportInvalidContent(filePath: string, error: ContentFormatError): void {
+	console.error(`Invalid content file ${filePath}:`);
+	console.error(error.message);
+	process.exitCode = 1;
+}
+
+export type ContentLoadResult =
+	| { status: 'loaded'; content: ContentFile }
+	| { status: 'missing' }
+	| { status: 'invalid'; error: ContentFormatError };
+
+/** Reads a Content file once; a missing or invalid file is a status, not a throw. */
+export function readContentFile(filePath: string): ContentLoadResult {
+	let text: string;
+	try {
+		text = readFileSync(filePath, 'utf8');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' };
+		throw error;
+	}
+
+	try {
+		return { status: 'loaded', content: parseContent(text) };
+	} catch (error) {
+		if (error instanceof ContentFormatError) return { status: 'invalid', error };
+		throw error;
+	}
+}
+
+/** The value following a path flag; a missing value or another flag is an error. */
+export function nextValue(argv: string[], index: number, flag: string): string {
+	const value = argv[index];
+	if (!value || value.startsWith('--')) {
+		throw new Error(`${flag} needs a path.`);
+	}
+	return value;
+}
