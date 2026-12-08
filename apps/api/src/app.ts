@@ -38,6 +38,7 @@ import { constantTimeEqual } from './constant-time';
 import type { SusaninDatabase } from './db';
 import { accounts } from './db/schema';
 import { loadHome, loadSectionList } from './home';
+import { loadQuizList } from './quizzes';
 import { gradeTopic, loadGroupRun, loadSectionRun } from './runs';
 import {
 	chooseGroup,
@@ -145,6 +146,13 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		if (learner instanceof Response) return learner;
 
 		return c.json(loadSectionList(db, learner.account, learner.group));
+	});
+
+	app.get('/api/quizzes', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		return c.json(loadQuizList(db, learner.account.id));
 	});
 
 	app.get('/api/runs/:kind', (c) => {

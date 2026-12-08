@@ -1,0 +1,335 @@
+import { eq, inArray, sql } from 'drizzle-orm';
+import {
+	blindRunSummaryStatus,
+	feedbackAvailable,
+	isQuizRunStatus,
+	quizRating,
+	type QuizFeedbackSummary,
+	type QuizListResponse,
+	type QuizRunStatus,
+	type QuizRunSummary,
+	type QuizSummary
+} from '@susanin/shared';
+import type { SusaninDatabase } from './db';
+import {
+	blindReplyChoices,
+	blindRuns,
+	feedbackReplyChoices,
+	feedbackRuns,
+	feedbackRunQuestions,
+	quizOptions,
+	quizQuestions,
+	quizSlots,
+	quizzes
+} from './db/schema';
+
+type QuizRow = { id: number; code: string; name: string };
+type QuestionRow = { id: number; quizId: number; slotCount: number };
+type RunRow = { id: number; quizId: number; status: QuizRunStatus };
+type ReplyRow = { runId: number; questionId: number; correct: boolean };
+type ReplyGroup = { count: number; allCorrect: boolean };
+type RepliesByRun = Map<number, Map<number, ReplyGroup>>;
+
+type RunStats = {
+	/** Questions with every Slot replied. */
+	answered: number;
+	correct: number;
+	failed: number;
+};
+
+/**
+ * The Quiz list for one learner. Quizzes are global: the learner's Group never
+ * filters them. Every count is derived on read, so no Rating or progress is
+ * stored anywhere.
+ */
+export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListResponse {
+	const quizRows = db
+		.select({ id: quizzes.id, code: quizzes.code, name: quizzes.name })
+		.from(quizzes)
+		.orderBy(quizzes.code)
+		.all();
+
+	if (quizRows.length === 0) return { quizzes: [] };
+
+	const questionRows = loadQuestionRows(db);
+	const questionsByQuiz = groupQuestionsByQuiz(questionRows);
+	const expectedReplies = expectedRepliesByQuestion(questionRows);
+
+	const blindRunsByQuiz = loadBlindRuns(db, accountId);
+	const blindReplies = loadBlindReplies(db, [...blindRunsByQuiz.values()].flatMap(runIdsOf));
+	const feedback = loadFeedbackRuns(db, accountId);
+
+	return {
+		quizzes: quizRows.map((quiz) =>
+			summariseQuiz(quiz, {
+				questions: questionsByQuiz.get(quiz.id) ?? [],
+				expectedReplies,
+				blindRuns: blindRunsByQuiz.get(quiz.id),
+				blindReplies,
+				feedbackRun: feedback.runs.get(quiz.id),
+				feedbackQuestions: feedback.questions,
+				feedbackReplies: feedback.replies
+			})
+		)
+	};
+}
+
+/** The stored Questions of every Quiz with how many Slots each one expects. */
+function loadQuestionRows(db: SusaninDatabase): QuestionRow[] {
+	return db
+		.select({
+			id: quizQuestions.id,
+			quizId: quizQuestions.quizId,
+			slotCount: sql<number>`count(${quizSlots.id})`
+		})
+		.from(quizQuestions)
+		.leftJoin(quizSlots, eq(quizSlots.questionId, quizQuestions.id))
+		.groupBy(quizQuestions.id)
+		.all();
+}
+
+function groupQuestionsByQuiz(rows: QuestionRow[]): Map<number, QuestionRow[]> {
+	const byQuiz = new Map<number, QuestionRow[]>();
+	for (const row of rows) {
+		const list = byQuiz.get(row.quizId);
+		if (list) list.push(row);
+		else byQuiz.set(row.quizId, [row]);
+	}
+	return byQuiz;
+}
+
+/** A Slot-less Question needs one whole-answer reply; a slotted one needs every Slot. */
+function expectedRepliesByQuestion(rows: QuestionRow[]): Map<number, number> {
+	return new Map(rows.map((row) => [row.id, row.slotCount > 0 ? row.slotCount : 1]));
+}
+
+/**
+ * One open and one completed Blind Run per Quiz at most. The open run with a
+ * reply is the current one; an empty open run leaves the completed result in
+ * view until its first reply.
+ */
+function loadBlindRuns(db: SusaninDatabase, accountId: number): Map<number, RunRow[]> {
+	const rows = db
+		.select({ id: blindRuns.id, quizId: blindRuns.quizId, status: blindRuns.status })
+		.from(blindRuns)
+		.where(eq(blindRuns.accountId, accountId))
+		.all();
+
+	const byQuiz = new Map<number, RunRow[]>();
+	for (const row of rows) {
+		const status = isQuizRunStatus(row.status) ? row.status : null;
+		if (!status) continue;
+		const run: RunRow = { id: row.id, quizId: row.quizId, status };
+		const list = byQuiz.get(run.quizId);
+		if (list) list.push(run);
+		else byQuiz.set(run.quizId, [run]);
+	}
+	return byQuiz;
+}
+
+function runIdsOf(runs: RunRow[]): number[] {
+	return runs.map((run) => run.id);
+}
+
+function loadBlindReplies(db: SusaninDatabase, runIds: number[]): RepliesByRun {
+	if (runIds.length === 0) return new Map();
+
+	const rows = db
+		.select({
+			runId: blindReplyChoices.runId,
+			questionId: blindReplyChoices.questionId,
+			correct: quizOptions.isCorrect
+		})
+		.from(blindReplyChoices)
+		.innerJoin(quizOptions, eq(quizOptions.id, blindReplyChoices.optionId))
+		.where(inArray(blindReplyChoices.runId, runIds))
+		.all();
+
+	return groupReplies(rows);
+}
+
+type FeedbackLookup = {
+	runs: Map<number, RunRow>;
+	questions: Map<number, number[]>;
+	replies: RepliesByRun;
+};
+
+/** One Feedback Run per Quiz at most; its snapshot and replies are read apart from Blind. */
+function loadFeedbackRuns(db: SusaninDatabase, accountId: number): FeedbackLookup {
+	const rows = db
+		.select({ id: feedbackRuns.id, quizId: feedbackRuns.quizId, status: feedbackRuns.status })
+		.from(feedbackRuns)
+		.where(eq(feedbackRuns.accountId, accountId))
+		.all();
+
+	const runs = new Map<number, RunRow>();
+	for (const row of rows) {
+		const status = isQuizRunStatus(row.status) ? row.status : null;
+		if (!status) continue;
+		runs.set(row.quizId, { id: row.id, quizId: row.quizId, status });
+	}
+
+	const runIds = [...runs.values()].map((run) => run.id);
+	if (runIds.length === 0) {
+		return { runs, questions: new Map(), replies: new Map() };
+	}
+
+	const questionRows = db
+		.select({ runId: feedbackRunQuestions.runId, questionId: feedbackRunQuestions.questionId })
+		.from(feedbackRunQuestions)
+		.where(inArray(feedbackRunQuestions.runId, runIds))
+		.all();
+
+	const questions = new Map<number, number[]>();
+	for (const row of questionRows) {
+		const list = questions.get(row.runId);
+		if (list) list.push(row.questionId);
+		else questions.set(row.runId, [row.questionId]);
+	}
+
+	const replyRows = db
+		.select({
+			runId: feedbackReplyChoices.runId,
+			questionId: feedbackReplyChoices.questionId,
+			correct: quizOptions.isCorrect
+		})
+		.from(feedbackReplyChoices)
+		.innerJoin(quizOptions, eq(quizOptions.id, feedbackReplyChoices.optionId))
+		.where(inArray(feedbackReplyChoices.runId, runIds))
+		.all();
+
+	return { runs, questions, replies: groupReplies(replyRows) };
+}
+
+function groupReplies(rows: ReplyRow[]): RepliesByRun {
+	const byRun: RepliesByRun = new Map();
+
+	for (const row of rows) {
+		let byQuestion = byRun.get(row.runId);
+		if (!byQuestion) {
+			byQuestion = new Map();
+			byRun.set(row.runId, byQuestion);
+		}
+
+		const group = byQuestion.get(row.questionId);
+		if (group) {
+			group.count += 1;
+			group.allCorrect = group.allCorrect && row.correct;
+		} else {
+			byQuestion.set(row.questionId, { count: 1, allCorrect: row.correct });
+		}
+	}
+
+	return byRun;
+}
+
+/** Counts only fully replied Questions; a partial Slot reply is not answered yet. */
+function runStats(
+	replies: Map<number, ReplyGroup> | undefined,
+	questionIds: readonly number[],
+	expectedReplies: Map<number, number>
+): RunStats {
+	let answered = 0;
+	let correct = 0;
+	let failed = 0;
+
+	for (const questionId of questionIds) {
+		const group = replies?.get(questionId);
+		const expected = expectedReplies.get(questionId) ?? 1;
+		if (!group || group.count < expected) continue;
+
+		answered += 1;
+		if (group.allCorrect) correct += 1;
+		else failed += 1;
+	}
+
+	return { answered, correct, failed };
+}
+
+function summariseQuiz(
+	quiz: QuizRow,
+	input: {
+		questions: QuestionRow[];
+		expectedReplies: Map<number, number>;
+		blindRuns: RunRow[] | undefined;
+		blindReplies: RepliesByRun;
+		feedbackRun: RunRow | undefined;
+		feedbackQuestions: Map<number, number[]>;
+		feedbackReplies: RepliesByRun;
+	}
+): QuizSummary {
+	const questionIds = input.questions.map((question) => question.id);
+	const total = questionIds.length;
+	const completed = input.blindRuns?.find((run) => run.status === 'completed');
+	const incomplete = input.blindRuns?.find((run) => run.status === 'incomplete');
+
+	const completedReplies = completed ? input.blindReplies.get(completed.id) : undefined;
+	const incompleteReplies = incomplete ? input.blindReplies.get(incomplete.id) : undefined;
+	const hasIncompleteReply = (incompleteReplies?.size ?? 0) > 0;
+
+	const current =
+		incomplete && (hasIncompleteReply || !completed) ? incomplete : (completed ?? incomplete);
+	const blind = blindSummary(current, {
+		hasReply: current ? (input.blindReplies.get(current.id)?.size ?? 0) > 0 : false,
+		stats: current
+			? runStats(input.blindReplies.get(current.id), questionIds, input.expectedReplies)
+			: { answered: 0, correct: 0, failed: 0 },
+		total
+	});
+
+	const completedStats = completed
+		? runStats(completedReplies, questionIds, input.expectedReplies)
+		: null;
+
+	return {
+		code: quiz.code,
+		name: quiz.name,
+		rating: quizRating(
+			completedStats ? { correct: completedStats.correct, total } : null
+		),
+		blind,
+		feedback: feedbackSummary(input.feedbackRun, completedStats?.failed ?? null, {
+			questionIds: input.feedbackRun
+				? (input.feedbackQuestions.get(input.feedbackRun.id) ?? [])
+				: [],
+			replies: input.feedbackRun ? input.feedbackReplies.get(input.feedbackRun.id) : undefined,
+			expectedReplies: input.expectedReplies
+		})
+	};
+}
+
+function blindSummary(
+	run: RunRow | undefined,
+	input: { hasReply: boolean; stats: RunStats; total: number }
+): QuizRunSummary {
+	const status = blindRunSummaryStatus({
+		run: run ? { status: run.status } : null,
+		hasReply: input.hasReply
+	});
+
+	return {
+		status,
+		answered: status === 'none' ? 0 : input.stats.answered,
+		total: input.total
+	};
+}
+
+function feedbackSummary(
+	run: RunRow | undefined,
+	failedInLatestBlindResult: number | null,
+	input: {
+		questionIds: number[];
+		replies: Map<number, ReplyGroup> | undefined;
+		expectedReplies: Map<number, number>;
+	}
+): QuizFeedbackSummary {
+	const stats = runStats(input.replies, input.questionIds, input.expectedReplies);
+	const status = run?.status ?? 'none';
+
+	return {
+		available: feedbackAvailable(failedInLatestBlindResult, run?.status ?? null),
+		status,
+		answered: stats.answered,
+		total: input.questionIds.length
+	};
+}

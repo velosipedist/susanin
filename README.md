@@ -31,10 +31,13 @@ start with [Installing the Tour](#installing-the-tour) and the
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
   reads the account, its group and the group's sections from `GET /api/home`.
 - The root route is a hub with two entries: **Tours** and **Quizzes**. Tours
-  opens the study home at `/tours`; Quizzes opens `/quizzes`, which shows a clear
-  empty state until a Quiz is installed. Quizzes are installed from their YAML
-  file with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape and
-  every rerun rule are specified in [docs/quiz-format.md](docs/quiz-format.md).
+  opens the study home at `/tours`; Quizzes opens `/quizzes`, which lists every
+  installed Quiz with its name and its Rating once a Blind Run is complete.
+  `GET /api/quizzes` serves that list and keeps the Rating null until a completed
+  Blind Run exists; Quizzes are visible to every Group. Quizzes are installed
+  from their YAML file with `pnpm quiz:persist --dev|--prod --file <yaml>`; the
+  file shape and every rerun rule are specified in
+  [docs/quiz-format.md](docs/quiz-format.md).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
   new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the

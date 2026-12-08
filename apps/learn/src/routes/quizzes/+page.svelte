@@ -1,11 +1,24 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { loadQuizList, type QuizListResult } from '#lib/api';
+	import { statusMessage } from '#lib/status';
+
+	let result = $state<QuizListResult | null>(null);
+
+	onMount(async () => {
+		result = await loadQuizList();
+	});
+
+	const quizzes = $derived(result?.status === 'ready' ? result.list.quizzes : []);
+	const message = $derived(statusMessage(result?.status ?? null, 'Loading your quizzes…'));
 </script>
 
 <svelte:head>
 	<title>Susanin · Quizzes</title>
 </svelte:head>
 
+{#if result?.status === 'ready'}
 <main class="quizzes">
 	<header class="quizzes-header">
 		<a class="back" href={resolve('/')} aria-label="Back to hub">
@@ -17,14 +30,32 @@
 		</div>
 	</header>
 
-	<section class="empty" aria-labelledby="empty-title">
-		<p class="empty-mark" aria-hidden="true">✓</p>
-		<h2 class="empty-title" id="empty-title">No quizzes installed yet</h2>
-		<p class="empty-copy">
-			Quizzes appear here once an admin installs one from its YAML file.
-		</p>
-	</section>
+	{#if quizzes.length === 0}
+		<section class="empty" aria-labelledby="empty-title">
+			<p class="empty-mark" aria-hidden="true">✓</p>
+			<h2 class="empty-title" id="empty-title">No quizzes installed yet</h2>
+			<p class="empty-copy">
+				Quizzes appear here once an admin installs one from its YAML file.
+			</p>
+		</section>
+	{:else}
+		<ol class="quiz-list">
+			{#each quizzes as quiz (quiz.code)}
+				<li class="quiz-row">
+					<span class="quiz-name">{quiz.name}</span>
+					{#if quiz.rating !== null}
+						<span class="quiz-rating">{quiz.rating}%</span>
+					{/if}
+				</li>
+			{/each}
+		</ol>
+	{/if}
 </main>
+{:else}
+<main class="status">
+	<p>{message}</p>
+</main>
+{/if}
 
 <style>
 	.quizzes {
@@ -78,6 +109,53 @@
 		font-size: 1.65rem;
 		line-height: 1.1;
 		letter-spacing: -0.025em;
+	}
+
+	.quiz-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		background: #fff;
+		border: 1px solid #e1e7dc;
+		border-radius: 22px;
+		overflow: hidden;
+		box-shadow: 0 8px 22px rgba(20, 34, 26, 0.05);
+	}
+
+	.quiz-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.9rem;
+		padding: 1rem 1.1rem;
+	}
+
+	.quiz-row + .quiz-row {
+		border-top: 1px solid #edf1e9;
+	}
+
+	.quiz-name {
+		min-width: 0;
+		font-size: 1rem;
+		font-weight: 650;
+		line-height: 1.25;
+	}
+
+	.quiz-rating {
+		flex: none;
+		font-size: 0.92rem;
+		font-weight: 700;
+		color: #2f7d4f;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.status {
+		max-width: 430px;
+		margin: 0 auto;
+		padding: 4rem 1.5rem;
+		text-align: center;
+		color: #3c4a3f;
+		line-height: 1.5;
 	}
 
 	.empty {

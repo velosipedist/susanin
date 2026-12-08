@@ -1,6 +1,7 @@
 import type {
 	GroupRunKind,
 	HomeResponse,
+	QuizListResponse,
 	Run,
 	SectionListResponse,
 	SectionRun,
@@ -16,6 +17,10 @@ export type HomeResult =
 
 export type SectionListResult =
 	| { status: 'ready'; list: SectionListResponse }
+	| { status: SessionStatus };
+
+export type QuizListResult =
+	| { status: 'ready'; list: QuizListResponse }
 	| { status: SessionStatus };
 
 /**
@@ -66,6 +71,22 @@ export async function loadSectionList(): Promise<SectionListResult> {
 	}
 
 	return { status: 'ready', list: (await response.json()) as SectionListResponse };
+}
+
+/** Reads every installed Quiz with this learner's Blind and Feedback summaries. */
+export async function loadQuizList(): Promise<QuizListResult> {
+	const session = await openSession();
+	if (session !== 'ok') return { status: session };
+
+	const response = await request('/api/quizzes');
+
+	if (!response.ok) {
+		return {
+			status: response.status === 403 ? await authFailure(response) : 'unavailable'
+		};
+	}
+
+	return { status: 'ready', list: (await response.json()) as QuizListResponse };
 }
 
 type LoadedRun<T> =

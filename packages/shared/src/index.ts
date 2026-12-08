@@ -123,6 +123,74 @@ export type RunSectionInput = {
 	topics: readonly TopicInput[];
 };
 
+/** A Quiz run as the list sees it: absent, open with replies, or completed. */
+export const QUIZ_SUMMARY_STATUSES = ['none', 'incomplete', 'completed'] as const;
+
+export type QuizSummaryStatus = (typeof QUIZ_SUMMARY_STATUSES)[number];
+
+export function isQuizSummaryStatus(value: unknown): value is QuizSummaryStatus {
+	return isOneOf(QUIZ_SUMMARY_STATUSES, value);
+}
+
+/** One run type's progress for one learner on one Quiz. */
+export type QuizRunSummary = {
+	status: QuizSummaryStatus;
+	answered: number;
+	total: number;
+};
+
+/** A Feedback Run's summary, with whether Learn should be offered at all. */
+export type QuizFeedbackSummary = QuizRunSummary & {
+	available: boolean;
+};
+
+/** One Quiz row on the learner list. */
+export type QuizSummary = {
+	code: string;
+	name: string;
+	rating: number | null;
+	blind: QuizRunSummary;
+	feedback: QuizFeedbackSummary;
+};
+
+export type QuizListResponse = {
+	quizzes: QuizSummary[];
+};
+
+/**
+ * The Rating is the share of Questions answered right in the latest completed
+ * Blind Result, rounded to a whole percentage. No completed result means no
+ * Rating at all — null, never zero.
+ */
+export function quizRating(result: { correct: number; total: number } | null): number | null {
+	if (!result || result.total <= 0) return null;
+	return Math.round((result.correct / result.total) * 100);
+}
+
+/**
+ * An unfinished Blind Run stays invisible — `none` — until its first reply.
+ * A completed run always reports `completed`.
+ */
+export function blindRunSummaryStatus(input: {
+	run: { status: QuizRunStatus } | null;
+	hasReply: boolean;
+}): QuizSummaryStatus {
+	if (!input.run) return 'none';
+	if (input.run.status === 'completed') return 'completed';
+	return input.hasReply ? 'incomplete' : 'none';
+}
+
+/**
+ * Learn appears while the latest Blind Result has failed Questions or a
+ * Feedback pass is still open. A perfect Blind Result hides it.
+ */
+export function feedbackAvailable(
+	failedInLatestBlindResult: number | null,
+	feedbackStatus: QuizRunStatus | null
+): boolean {
+	return feedbackStatus === 'incomplete' || (failedInLatestBlindResult ?? 0) > 0;
+}
+
 /**
  * Keeps authored, applicable fields in canonical What, When, Where, Why, Who,
  * How order. Empty and marked-not-applicable fields are never gradeable.
