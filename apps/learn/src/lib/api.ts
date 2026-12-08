@@ -1,6 +1,7 @@
 import type {
 	GroupRunKind,
 	HomeResponse,
+	QuizFeedbackRunView,
 	QuizListResponse,
 	QuizReplyBody,
 	QuizReplyChoice,
@@ -127,6 +128,82 @@ export async function finishBlindRun(code: string): Promise<QuizFinishResult> {
 	const response = await request(`/api/quizzes/${encodeURIComponent(code)}/blind-run/finish`, {
 		method: 'POST'
 	});
+
+	if (response.ok) {
+		return { status: 'ready', counts: (await response.json()) as QuizResultCounts };
+	}
+
+	switch (response.status) {
+		case 409: {
+			const body = (await response.json().catch(() => null)) as { error?: string } | null;
+			return { status: body?.error === 'run-completed' ? 'locked' : 'incomplete' };
+		}
+		default:
+			return { status: await sessionFailure(response) };
+	}
+}
+
+export type FeedbackRunLoadResult =
+	| { status: 'ready'; run: QuizFeedbackRunView }
+	| { status: SessionStatus | 'not-found' | 'not-available' };
+
+export type FeedbackReplyResult =
+	| { status: 'ready'; run: QuizFeedbackRunView }
+	| { status: SessionStatus | 'rejected' | 'locked' };
+
+/** Opens a session, then starts or resumes a Feedback Run for one Quiz. */
+export async function startFeedbackRun(code: string): Promise<FeedbackRunLoadResult> {
+	const session = await openSession();
+	if (session !== 'ok') return { status: session };
+
+	const response = await request(`/api/quizzes/${encodeURIComponent(code)}/feedback-run`, {
+		method: 'POST'
+	});
+
+	if (response.ok) {
+		return { status: 'ready', run: (await response.json()) as QuizFeedbackRunView };
+	}
+	if (response.status === 404) return { status: 'not-found' };
+	if (response.status === 409) return { status: 'not-available' };
+
+	return { status: await sessionFailure(response) };
+}
+
+/** Writes one Feedback Question reply; the server locks it once submitted. */
+export async function saveFeedbackReply(
+	code: string,
+	questionNumber: number,
+	choices: QuizReplyChoice[]
+): Promise<FeedbackReplyResult> {
+	const response = await request(
+		`/api/quizzes/${encodeURIComponent(code)}/feedback-run/questions/${questionNumber}`,
+		{
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ choices } satisfies QuizReplyBody)
+		}
+	);
+
+	if (response.ok) {
+		return { status: 'ready', run: (await response.json()) as QuizFeedbackRunView };
+	}
+
+	switch (response.status) {
+		case 400:
+			return { status: 'rejected' };
+		case 409:
+			return { status: 'locked' };
+		default:
+			return { status: await sessionFailure(response) };
+	}
+}
+
+/** Finishes a fully answered Feedback pass and returns that pass's counts only. */
+export async function finishFeedbackRun(code: string): Promise<QuizFinishResult> {
+	const response = await request(
+		`/api/quizzes/${encodeURIComponent(code)}/feedback-run/finish`,
+		{ method: 'POST' }
+	);
 
 	if (response.ok) {
 		return { status: 'ready', counts: (await response.json()) as QuizResultCounts };

@@ -75,6 +75,43 @@
 								<span class="play" aria-hidden="true"></span>
 							{/if}
 						</a>
+						{#if quiz.feedback.available}
+							<a
+								class="learn-button"
+								class:run-ring={quiz.feedback.status === 'incomplete' &&
+									quiz.feedback.answered > 0}
+								href={resolve('/quizzes/[code]/learn', { code: quiz.code })}
+								aria-label={quiz.feedback.status === 'incomplete'
+									? `Resume Learning: ${quiz.name}`
+									: `Start Learning: ${quiz.name}`}
+							>
+								{#if quiz.feedback.status === 'incomplete' && quiz.feedback.answered > 0}
+									<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+										<circle class="ring-track" cx="18" cy="18" r="15"></circle>
+										<circle
+											class="ring-fill"
+											cx="18"
+											cy="18"
+											r="15"
+											pathLength="100"
+											stroke-dasharray={`${runProgressFraction(
+												quiz.feedback.answered,
+												quiz.feedback.total
+											) * 100} 100`}
+										></circle>
+									</svg>
+								{:else}
+									<svg class="learn-glyph" viewBox="0 0 24 24" aria-hidden="true">
+										<path
+											d="M4 5.6c2.7-.7 5.3-.2 8 1.4v11.8c-2.7-1.6-5.3-2.1-8-1.4z"
+										></path>
+										<path
+											d="M20 5.6c-2.7-.7-5.3-.2-8 1.4v11.8c2.7-1.6 5.3-2.1 8-1.4z"
+										></path>
+									</svg>
+								{/if}
+							</a>
+						{/if}
 					</span>
 				</li>
 			{/each}
@@ -186,7 +223,8 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.run-button {
+	.run-button,
+	.learn-button {
 		display: grid;
 		place-items: center;
 		flex: none;
@@ -199,8 +237,22 @@
 		text-decoration: none;
 	}
 
-	.run-button:active {
+	.run-button:active,
+	.learn-button:active {
 		transform: scale(0.96);
+	}
+
+	.learn-glyph {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+
+	.learn-glyph path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.run-ring {

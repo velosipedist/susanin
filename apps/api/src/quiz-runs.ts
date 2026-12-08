@@ -22,19 +22,19 @@ import {
 	quizzes
 } from './db/schema';
 
-type QuizRow = { id: number; code: string; name: string };
-type RunRow = { id: number; status: QuizRunStatus };
+export type QuizRow = { id: number; code: string; name: string };
+export type RunRow = { id: number; status: QuizRunStatus };
 
-type StoredOption = { id: number; text: string; isCorrect: boolean };
-type StoredSlot = { id: number; position: number; options: StoredOption[] };
-type StoredQuestion = {
+export type StoredOption = { id: number; text: string; isCorrect: boolean };
+export type StoredSlot = { id: number; position: number; options: StoredOption[] };
+export type StoredQuestion = {
 	id: number;
 	number: number;
 	text: string;
 	slots: StoredSlot[];
 	wholeOptions: StoredOption[];
 };
-type ResolvedChoice = { slotId: number | null; optionId: number };
+export type ResolvedChoice = { slotId: number | null; optionId: number };
 
 type BlindRuns = { incomplete?: RunRow; completed?: RunRow };
 
@@ -67,7 +67,7 @@ function missingIncompleteRun(runs: BlindRuns): BlindRunFailure {
 	return runs.completed ? failure('run-completed', 409) : failure('run-not-found', 404);
 }
 
-function findQuiz(db: SusaninDatabase, code: string): QuizRow | undefined {
+export function findQuiz(db: SusaninDatabase, code: string): QuizRow | undefined {
 	return db
 		.select({ id: quizzes.id, code: quizzes.code, name: quizzes.name })
 		.from(quizzes)
@@ -270,7 +270,7 @@ export function finishBlindRun(
 }
 
 /** The Slot a choice targets, null for a whole answer, or undefined when it does not exist. */
-function choiceSlot(
+export function choiceSlot(
 	question: StoredQuestion,
 	position: number | null
 ): StoredSlot | null | undefined {
@@ -279,7 +279,7 @@ function choiceSlot(
 }
 
 /** Checks a reply against the stored Question and returns the Slot ids to write. */
-function validateChoices(
+export function validateChoices(
 	question: StoredQuestion,
 	choices: readonly QuizReplyChoice[]
 ): ResolvedChoice[] | null {
@@ -300,7 +300,10 @@ function validateChoices(
 	return resolved;
 }
 
-function questionCorrect(question: StoredQuestion, choices: readonly QuizReplyChoice[]): boolean {
+export function questionCorrect(
+	question: StoredQuestion,
+	choices: readonly QuizReplyChoice[]
+): boolean {
 	return choices.every((choice) => {
 		const slot = choiceSlot(question, choice.slot);
 		if (slot === undefined) return false;
@@ -337,7 +340,7 @@ function buildPayload(
 }
 
 /** Strips correctness from every Option before a run payload leaves the server. */
-function toQuestionView(question: StoredQuestion): QuizQuestionView {
+export function toQuestionView(question: StoredQuestion): QuizQuestionView {
 	return {
 		number: question.number,
 		text: question.text,
@@ -349,7 +352,7 @@ function toQuestionView(question: StoredQuestion): QuizQuestionView {
 	};
 }
 
-function loadStoredQuestions(db: SusaninDatabase, quizId: number): StoredQuestion[] {
+export function loadStoredQuestions(db: SusaninDatabase, quizId: number): StoredQuestion[] {
 	const questionRows = db
 		.select({ id: quizQuestions.id, number: quizQuestions.number, text: quizQuestions.text })
 		.from(quizQuestions)
@@ -419,8 +422,8 @@ function loadStoredQuestions(db: SusaninDatabase, quizId: number): StoredQuestio
 	return questionRows.map((row) => questions.get(row.id)!);
 }
 
-/** Stored replies keyed by Question number, with whole answers carrying a null Slot. */
-function loadReplies(db: SusaninDatabase, runId: number): QuizRunReplies {
+/** Stored Blind replies keyed by Question number, with whole answers carrying a null Slot. */
+export function loadReplies(db: SusaninDatabase, runId: number): QuizRunReplies {
 	const rows = db
 		.select({
 			questionNumber: quizQuestions.number,

@@ -192,6 +192,31 @@ export type QuizRunView = {
 	replies: QuizRunReplies;
 };
 
+/**
+ * One submitted Feedback choice: whether it was right and, when wrong, the
+ * correct Option for that Slot. A Slot-less Question carries a null Slot.
+ */
+export type QuizFeedbackChoiceReveal = {
+	slot: number | null;
+	correct: boolean;
+	/** The correct Option id, revealed only for a wrong choice. */
+	correctOptionId: number | null;
+};
+
+/** Right/wrong detail for one submitted Feedback Question, all-or-nothing overall. */
+export type QuizFeedbackReveal = {
+	correct: boolean;
+	choices: QuizFeedbackChoiceReveal[];
+};
+
+/** Reveals for the Questions already submitted in a Feedback Run, keyed by number. */
+export type QuizFeedbackReveals = Record<string, QuizFeedbackReveal>;
+
+/** A Feedback Run payload: the shared run view plus the submitted answers' reveals. */
+export type QuizFeedbackRunView = QuizRunView & {
+	reveals: QuizFeedbackReveals;
+};
+
 /** The reply body for one Question: exactly one choice per expected blank. */
 export type QuizReplyBody = {
 	choices: QuizReplyChoice[];

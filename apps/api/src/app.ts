@@ -39,6 +39,14 @@ import type { SusaninDatabase } from './db';
 import { accounts } from './db/schema';
 import { loadHome, loadSectionList } from './home';
 import {
+	finishFeedbackRun,
+	loadFeedbackRun,
+	startFeedbackRun,
+	writeFeedbackReply,
+	type FeedbackRunFailure,
+	type FeedbackRunOutcome
+} from './feedback-runs';
+import {
 	finishBlindRun,
 	loadBlindRun,
 	restartBlindRun,
@@ -113,6 +121,17 @@ function blindFailureResponse(c: Context, result: BlindRunFailure): Response {
 /** Maps a Blind Run outcome to a run payload or the learner API's error convention. */
 function blindRunResponse(c: Context, result: BlindRunOutcome): Response {
 	if (result.status === 'error') return blindFailureResponse(c, result);
+	return c.json(result.run);
+}
+
+/** Maps a Feedback Run failure to the learner API's `{ error }` convention. */
+function feedbackFailureResponse(c: Context, result: FeedbackRunFailure): Response {
+	return c.json({ error: result.error }, result.code);
+}
+
+/** Maps a Feedback Run outcome to a run payload or the learner API's error convention. */
+function feedbackRunResponse(c: Context, result: FeedbackRunOutcome): Response {
+	if (result.status === 'error') return feedbackFailureResponse(c, result);
 	return c.json(result.run);
 }
 
@@ -254,6 +273,68 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 
 		if (result.status === 'error') {
 			return blindFailureResponse(c, result);
+		}
+		return c.json(result.counts);
+	});
+
+	app.get('/api/quizzes/:code/feedback-run', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = loadFeedbackRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code')
+		});
+		return feedbackRunResponse(c, result);
+	});
+
+	app.post('/api/quizzes/:code/feedback-run', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = startFeedbackRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			startedAt: config.now()
+		});
+		return feedbackRunResponse(c, result);
+	});
+
+	app.put('/api/quizzes/:code/feedback-run/questions/:number', async (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const parsed = quizReplySchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-reply' }, 400);
+		}
+
+		const result = writeFeedbackReply(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			questionNumber,
+			choices: parsed.data.choices
+		});
+		return feedbackRunResponse(c, result);
+	});
+
+	app.post('/api/quizzes/:code/feedback-run/finish', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = finishFeedbackRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			completedAt: config.now()
+		});
+
+		if (result.status === 'error') {
+			return feedbackFailureResponse(c, result);
 		}
 		return c.json(result.counts);
 	});
