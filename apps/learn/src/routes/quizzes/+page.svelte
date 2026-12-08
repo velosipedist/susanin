@@ -1,16 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { initTelegram, PAGE_COLOR } from '#lib/telegram';
-
-	onMount(() => {
-		initTelegram();
-	});
 </script>
 
 <svelte:head>
 	<title>Susanin · Quizzes</title>
-	<meta name="theme-color" content={PAGE_COLOR} />
 </svelte:head>
 
 <main class="quizzes">

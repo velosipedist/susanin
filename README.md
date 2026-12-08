@@ -289,9 +289,8 @@ Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
 must be opened inside Telegram because the study screens require a signed-in
 account: the only sign-in is the real Telegram `initData` exchange. There is no
 browser demo sign-in; a plain browser stays signed out and points back to the
-bot. For
-a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
-real Mini App through the VPS.
+bot. For a phone, run the stack with `--with-ssh-tunnel` so the bot's button
+opens the real Mini App through the VPS.
 
 ## 6. Serve the admin app
 

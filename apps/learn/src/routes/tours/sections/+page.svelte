@@ -4,13 +4,10 @@
 	import { loadSectionList, type SectionListResult } from '#lib/api';
 	import { sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
-	import { initTelegram, PAGE_COLOR } from '#lib/telegram';
 
 	let result = $state<SectionListResult | null>(null);
 
 	onMount(async () => {
-		initTelegram();
-
 		result = await loadSectionList();
 	});
 
@@ -24,7 +21,6 @@
 
 <svelte:head>
 	<title>Susanin · All sections</title>
-	<meta name="theme-color" content={PAGE_COLOR} />
 </svelte:head>
 
 {#if list}

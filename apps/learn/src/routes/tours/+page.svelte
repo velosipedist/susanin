@@ -23,7 +23,6 @@
 	import { fieldLabel, sideLabel } from '#lib/card';
 	import { overallStats, sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
-	import { initTelegram, PAGE_COLOR } from '#lib/telegram';
 
 	type NavAction = 'next' | 'back' | 'exit';
 
@@ -42,8 +41,6 @@
 	let pendingAction = $state<NavAction | null>(null);
 
 	onMount(async () => {
-		initTelegram();
-
 		result = await loadLearnerHome();
 
 		const section = requestedSection();
@@ -73,14 +70,14 @@
 		cardFields.filter((field) => isFieldStateValue(verdicts[field.key])).length
 	);
 
-	/** The section requested by a row on the full list screen, if any. */
+	/** The Section requested by a deep link, if any. */
 	function requestedSection(): number | null {
 		const raw = new URLSearchParams(window.location.search).get('section');
 		const number = Number(raw);
 		return Number.isInteger(number) && number > 0 ? number : null;
 	}
 
-	/** Drops the deep-link query so a refresh or back navigation lands on home. */
+	/** Drops the deep-link query so a refresh or back navigation lands on the Tours home. */
 	function clearRequestedSection() {
 		window.history.replaceState(null, '', resolve('/tours'));
 	}
@@ -258,7 +255,6 @@
 
 <svelte:head>
 	<title>Susanin · Group {group}</title>
-	<meta name="theme-color" content={PAGE_COLOR} />
 </svelte:head>
 
 {#if run && card}
@@ -267,7 +263,7 @@
 		<button
 			class="chevron"
 			type="button"
-			aria-label="Back to home"
+			aria-label="Back to Tours"
 			onclick={() => requestLeave('exit')}
 		>
 			<span aria-hidden="true">‹</span>
