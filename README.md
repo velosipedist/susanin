@@ -13,7 +13,9 @@ Learn new / Repeat gaps runs, the no-pagination Section list, and an admin
 dashboard behind Telegram OIDC sign-in with a section and topic editor whose
 save-time Keep/Reset choice protects graded progress — plus two named database
 instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
-browser demo mode.
+browser demo mode. Quizzes (PRD #47) add a root study hub, a global written-test
+list, persisted Blind Runs whose latest completed result is the Quiz's Rating,
+and Feedback practice over exactly the failed Questions.
 [ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) and
 [ADR 0009](docs/adr/0009-four-step-tour-installation.md) record those decisions.
 A new maintainer can install and walk the whole product from this README alone:
@@ -39,6 +41,17 @@ start with [Installing the Tour](#installing-the-tour) and the
   installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape
   and every rerun rule are specified in
   [docs/quiz-format.md](docs/quiz-format.md).
+- **Quiz Run** starts or resumes a Blind Run over every Question in number order
+  with no right/wrong feedback. Each Question needs one Option per Slot, or one
+  whole-answer Option when it has no Slots; every reply is stored immediately,
+  skipped Questions are revisited, and only finishing every Question makes the
+  run the new Rating. **Learn** then starts or resumes a Feedback pass over
+  exactly the Questions failed in that latest Blind Result, reveals right/wrong
+  per Slot, locks each submitted reply, and never changes the Rating. A Blind
+  retry leaves the old Rating and Feedback pass in place until its first reply;
+  completing the new Blind Run replaces the Rating and clears the stale Feedback
+  practice. The list, run and results behaviour is specified in
+  [docs/quiz-format.md](docs/quiz-format.md#learner-behaviour).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
   new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the
@@ -350,7 +363,10 @@ mode is gone, so there is no fake-account shortcut
    `pnpm tour:persist --dev --file <content.yaml>`
    ([shape](docs/content-format.md)). With a Content file the result is
    walkthrough-ready; a Groups-only database is still runnable — Onboarding
-   completes, Scope is empty, no cards.
+   completes, Scope is empty, no cards. Optionally install one Quiz:
+   `pnpm quiz:parse:distractors --file <quiz.yaml>`, then
+   `pnpm quiz:persist --dev --file <quiz.yaml>`
+   ([shape](docs/quiz-format.md)).
 2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
    `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` set (see
    [Expose the learner app through the VPS](#expose-the-learner-app-through-the-vps)).
@@ -363,7 +379,14 @@ mode is gone, so there is no fake-account shortcut
    Section. Grade Fields with Remember / Forgot, and watch the Field States
    change: the Tours percentages and Section bars move, and **Repeat gaps**
    picks up the Unlearned Fields.
-5. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
+5. **Rehearse the written test.** Open **Quizzes** from the hub and tap
+   **Quiz Run** to start a Blind Run. Answer every Question, use Skip to defer
+   one, edit a reply by rewinding, and finish the last Question to see the
+   counts and the Quiz's Rating. If any Question failed, tap **Learn Failures**
+   to practise exactly those Questions; feedback shows right/wrong per Slot
+   and locks once submitted. Start another Blind Run to replace the Rating
+   when it completes and clear the old Feedback practice.
+6. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
    real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
    and verify the dashboard counts and the people list's touched-Section
    counts.
@@ -385,9 +408,14 @@ with committed migrations in `apps/api/drizzle/`:
   six-field invariant)
 - field states keyed by account/topic/field with `graded_at`; absence means
   Untouched, and a whole topic's verdicts are written in one transaction
+- quizzes (unique `quiz_code`, display name), quiz questions, Slots, and four
+  Options per Slot or per Slot-less Question, with exactly one correct Option
+- Blind Runs with per-Slot reply choices, and Feedback Runs with the failed
+  Questions they snapshot and their write-once replies
 
 Progress counts only authored fields that are not marked not applicable.
-Learned, Unlearned and Untouched are counted; percentages are derived.
+Learned, Unlearned and Untouched are counted; percentages are derived. A Quiz's
+Rating is derived from the latest completed Blind Run and is never stored.
 
 ## Installing the Tour
 
