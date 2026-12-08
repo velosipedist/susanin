@@ -12,6 +12,7 @@
 		"tour:parse:sides": "node --env-file-if-exists=../../.env --import tsx src/sides/cli.ts",
 		"tour:parse:topics": "node --env-file-if-exists=../../.env --import tsx src/topics/cli.ts",
 		"tour:persist": "node --env-file-if-exists=../../.env --import tsx src/persist/cli.ts",
+		"quiz:parse:distractors": "node --env-file-if-exists=../../.env --import tsx src/quiz/distractors-cli.ts",
 		"quiz:persist": "node --env-file-if-exists=../../.env --import tsx src/quiz/persist-cli.ts",
 		"db:generate": "drizzle-kit generate"
 	},

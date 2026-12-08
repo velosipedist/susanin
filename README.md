@@ -34,9 +34,10 @@ start with [Installing the Tour](#installing-the-tour) and the
   opens the study home at `/tours`; Quizzes opens `/quizzes`, which lists every
   installed Quiz with its name and its Rating once a Blind Run is completed.
   `GET /api/quizzes` serves that list and keeps the Rating null until a completed
-  Blind Run exists; Quizzes are visible to every Group. Quizzes are installed
-  from their YAML file with `pnpm quiz:persist --dev|--prod --file <yaml>`; the
-  file shape and every rerun rule are specified in
+  Blind Run exists; Quizzes are visible to every Group. Quizzes are prepared
+  from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
+  installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape
+  and every rerun rule are specified in
   [docs/quiz-format.md](docs/quiz-format.md).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
@@ -514,10 +515,24 @@ file-only step (`quiz:parse:distractors`, specified in
 [docs/quiz-format.md](docs/quiz-format.md)).
 
 ```sh
+# 1. Author only the missing Distractors in place (file only; no database).
+pnpm quiz:parse:distractors --file path/to/quiz.yaml
+
+# 2. Install the Quiz into one database.
 pnpm db:init --dev
 pnpm quiz:persist --dev --file path/to/quiz.yaml
 pnpm quiz:persist --prod --file path/to/quiz.yaml
 ```
+
+Parse is the only model step: it validates the whole file first, requires
+`DEEPSEEK_API_KEY` in the root `.env`, and asks DeepSeek only for the missing
+Distractors of each Slot or `choice`, exactly the missing count. Existing
+Distractors are never rewritten and complete Questions are skipped, so reruns
+spend no model calls. Every reply is checked for duplicate or answer-equal
+values, and the prompt forbids accidental correctness and absurd options; the
+file is written through a temporary file and atomic rename after each completed
+Question, so a crash loses at most the in-flight Question. It never opens a
+database or takes an instance flag.
 
 Persist is deterministic: no model, no network. In one transaction it upserts
 the Quiz by `quiz_code`, replaces its display name, upserts Questions by
@@ -654,6 +669,13 @@ directories:
   Sections, progress reset with accounts and memberships kept, present/absent/null
   Group values, missing Groups, invalid Content files, dev without a prompt, and
   the prod typed confirmation's accept/reject/abort flows.
+- `quiz:parse:distractors`: help and file-only flag validation, invalid YAML
+  naming the path, missing-only generation with exactly the missing count,
+  existing Distractors preserved, complete Questions skipped without model
+  calls, a missing or malformed `DEEPSEEK_API_KEY`, crash-safe flushing after
+  each Question, an unusable reply never writing its Question, `choice`
+  generation, and the `multi_item` list hint, all against the fake DeepSeek
+  server.
 - `quiz:persist`: required flags and file, valid and invalid YAML, added,
   updated and deleted Questions, Slot and choice shapes, stable Option order,
   per-Quiz progress reset with other Quizzes untouched, missing Distractors
@@ -701,6 +723,7 @@ shapes.
 | `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable Sides cache |
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
+| `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install one Quiz from its YAML file and reset that Quiz's progress |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

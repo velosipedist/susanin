@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { parse, YAMLParseError } from 'yaml';
+import { parse, stringify, YAMLParseError } from 'yaml';
 import { z } from 'zod';
 
 /** The four Options a playable Slot or Slot-less Question offers. */
@@ -153,6 +153,56 @@ export function parseQuiz(text: string): QuizFile {
 			.map(toQuizQuestion)
 			.sort((left, right) => left.number - right.number)
 	};
+}
+
+/**
+ * Serialises one validated Quiz back to YAML: Questions in number order with
+ * their current option sets. An option set with no Distractors yet omits the
+ * key, exactly like the generated-later form the parser accepts.
+ */
+export function serializeQuiz(quiz: QuizFile): string {
+	return stringify({
+		quiz_code: quiz.code,
+		name: quiz.name,
+		questions: quiz.questions.map(serializeQuestion)
+	});
+}
+
+function serializeQuestion(question: QuizQuestion): Record<string, unknown> {
+	if (question.kind === 'shorthand') {
+		return {
+			number: question.number,
+			text: question.text,
+			answer: question.answer,
+			...distractorEntry(question.distractors)
+		};
+	}
+
+	if (question.kind === 'slots') {
+		return {
+			number: question.number,
+			text: question.text,
+			slots: question.slots.map((slot) => ({
+				answer: slot.answer,
+				...distractorEntry(slot.distractors)
+			}))
+		};
+	}
+
+	return {
+		number: question.number,
+		text: question.text,
+		choice: {
+			...(question.choice.multiItem ? { multi_item: true } : {}),
+			answer: question.choice.answer,
+			...distractorEntry(question.choice.distractors)
+		}
+	};
+}
+
+/** Distractors are written only once they exist; a missing key means still to generate. */
+function distractorEntry(distractors: string[]): { distractors?: string[] } {
+	return distractors.length > 0 ? { distractors: [...distractors] } : {};
 }
 
 export type QuizFileLoadResult =
