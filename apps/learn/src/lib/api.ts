@@ -59,26 +59,22 @@ export async function loadHomeForSession(): Promise<HomeResult> {
 
 /** Reads every filled section, marking the account's group in scope. */
 export async function loadSectionList(): Promise<SectionListResult> {
-	const session = await openSession();
-	if (session !== 'ok') return { status: session };
-
-	const response = await request('/api/sections');
-
-	if (!response.ok) {
-		return {
-			status: response.status === 403 ? await authFailure(response) : 'unavailable'
-		};
-	}
-
-	return { status: 'ready', list: (await response.json()) as SectionListResponse };
+	return loadLearnerList<SectionListResponse>('/api/sections');
 }
 
 /** Reads every installed Quiz with this learner's Blind and Feedback summaries. */
 export async function loadQuizList(): Promise<QuizListResult> {
+	return loadLearnerList<QuizListResponse>('/api/quizzes');
+}
+
+/** Opens a session, then reads one learner list, mapping auth failures. */
+async function loadLearnerList<T>(
+	path: string
+): Promise<{ status: 'ready'; list: T } | { status: SessionStatus }> {
 	const session = await openSession();
 	if (session !== 'ok') return { status: session };
 
-	const response = await request('/api/quizzes');
+	const response = await request(path);
 
 	if (!response.ok) {
 		return {
@@ -86,7 +82,7 @@ export async function loadQuizList(): Promise<QuizListResult> {
 		};
 	}
 
-	return { status: 'ready', list: (await response.json()) as QuizListResponse };
+	return { status: 'ready', list: (await response.json()) as T };
 }
 
 type LoadedRun<T> =

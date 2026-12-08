@@ -32,7 +32,7 @@ start with [Installing the Tour](#installing-the-tour) and the
   reads the account, its group and the group's sections from `GET /api/home`.
 - The root route is a hub with two entries: **Tours** and **Quizzes**. Tours
   opens the study home at `/tours`; Quizzes opens `/quizzes`, which lists every
-  installed Quiz with its name and its Rating once a Blind Run is complete.
+  installed Quiz with its name and its Rating once a Blind Run is completed.
   `GET /api/quizzes` serves that list and keeps the Rating null until a completed
   Blind Run exists; Quizzes are visible to every Group. Quizzes are installed
   from their YAML file with `pnpm quiz:persist --dev|--prod --file <yaml>`; the

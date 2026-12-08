@@ -287,6 +287,27 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
+	it('keeps the completed Blind Result in view while a fresh retry has no reply', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8312);
+		const accountId = accountIdFor(api, 8312);
+		addCompletedBlindResult(api, { quizCode: 'sample-general-history', accountId });
+		addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId,
+			status: 'incomplete',
+			startedAt: 30
+		});
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0].rating).toBe(75);
+		expect(list.quizzes[0].blind).toEqual({ status: 'completed', answered: 4, total: 4 });
+		expect(list.quizzes[0].feedback.available).toBe(true);
+		api.close();
+	});
+
 	it('reports an unfinished Blind Run with a partial Slot reply but no answered Question', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
@@ -440,14 +461,10 @@ describe('Quiz list rules', () => {
 	});
 
 	it('treats an open run as invisible until it has a reply', () => {
-		expect(blindRunSummaryStatus({ run: null, hasReply: false })).toBe('none');
-		expect(blindRunSummaryStatus({ run: { status: 'incomplete' }, hasReply: false })).toBe('none');
-		expect(blindRunSummaryStatus({ run: { status: 'incomplete' }, hasReply: true })).toBe(
-			'incomplete'
-		);
-		expect(blindRunSummaryStatus({ run: { status: 'completed' }, hasReply: false })).toBe(
-			'completed'
-		);
+		expect(blindRunSummaryStatus(null, false)).toBe('none');
+		expect(blindRunSummaryStatus('incomplete', false)).toBe('none');
+		expect(blindRunSummaryStatus('incomplete', true)).toBe('incomplete');
+		expect(blindRunSummaryStatus('completed', false)).toBe('completed');
 	});
 
 	it('offers Learn only while the latest Blind Result failed or Feedback is in progress', () => {
@@ -456,6 +473,7 @@ describe('Quiz list rules', () => {
 		expect(feedbackAvailable(2, null)).toBe(true);
 		expect(feedbackAvailable(null, 'incomplete')).toBe(true);
 		expect(feedbackAvailable(0, 'incomplete')).toBe(true);
+		expect(feedbackAvailable(2, 'completed')).toBe(true);
 		expect(feedbackAvailable(0, 'completed')).toBe(false);
 	});
 });

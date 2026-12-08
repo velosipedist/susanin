@@ -28,12 +28,15 @@ type QuestionRow = { id: number; quizId: number; slotCount: number };
 type RunRow = { id: number; quizId: number; status: QuizRunStatus };
 type ReplyRow = { runId: number; questionId: number; correct: boolean };
 type ReplyGroup = { count: number; allCorrect: boolean };
-type RepliesByRun = Map<number, Map<number, ReplyGroup>>;
+type RepliesByQuestion = Map<number, ReplyGroup>;
+type RepliesByRun = Map<number, RepliesByQuestion>;
 
 type RunStats = {
 	/** Questions with every Slot replied. */
 	answered: number;
+	/** Answered Questions whose every reply was right. */
 	correct: number;
+	/** Answered Questions with at least one wrong reply. */
 	failed: number;
 };
 
@@ -103,11 +106,7 @@ function expectedRepliesByQuestion(rows: QuestionRow[]): Map<number, number> {
 	return new Map(rows.map((row) => [row.id, row.slotCount > 0 ? row.slotCount : 1]));
 }
 
-/**
- * One open and one completed Blind Run per Quiz at most. The open run with a
- * reply is the current one; an empty open run leaves the completed result in
- * view until its first reply.
- */
+/** At most one open and one completed Blind Run per Quiz, keyed by Quiz. */
 function loadBlindRuns(db: SusaninDatabase, accountId: number): Map<number, RunRow[]> {
 	const rows = db
 		.select({ id: blindRuns.id, quizId: blindRuns.quizId, status: blindRuns.status })
@@ -169,7 +168,7 @@ function loadFeedbackRuns(db: SusaninDatabase, accountId: number): FeedbackLooku
 		runs.set(row.quizId, { id: row.id, quizId: row.quizId, status });
 	}
 
-	const runIds = [...runs.values()].map((run) => run.id);
+	const runIds = runIdsOf([...runs.values()]);
 	if (runIds.length === 0) {
 		return { runs, questions: new Map(), replies: new Map() };
 	}
@@ -225,7 +224,7 @@ function groupReplies(rows: ReplyRow[]): RepliesByRun {
 
 /** Counts only fully replied Questions; a partial Slot reply is not answered yet. */
 function runStats(
-	replies: Map<number, ReplyGroup> | undefined,
+	replies: RepliesByQuestion | undefined,
 	questionIds: readonly number[],
 	expectedReplies: Map<number, number>
 ): RunStats {
@@ -263,32 +262,19 @@ function summariseQuiz(
 	const completed = input.blindRuns?.find((run) => run.status === 'completed');
 	const incomplete = input.blindRuns?.find((run) => run.status === 'incomplete');
 
-	const completedReplies = completed ? input.blindReplies.get(completed.id) : undefined;
-	const incompleteReplies = incomplete ? input.blindReplies.get(incomplete.id) : undefined;
-	const hasIncompleteReply = (incompleteReplies?.size ?? 0) > 0;
-
-	const current =
-		incomplete && (hasIncompleteReply || !completed) ? incomplete : (completed ?? incomplete);
-	const blind = blindSummary(current, {
-		hasReply: current ? (input.blindReplies.get(current.id)?.size ?? 0) > 0 : false,
-		stats: current
-			? runStats(input.blindReplies.get(current.id), questionIds, input.expectedReplies)
-			: { answered: 0, correct: 0, failed: 0 },
-		total
-	});
-
 	const completedStats = completed
-		? runStats(completedReplies, questionIds, input.expectedReplies)
+		? runStats(input.blindReplies.get(completed.id), questionIds, input.expectedReplies)
 		: null;
+	const current = currentBlindRun(completed, incomplete, input.blindReplies);
 
 	return {
 		code: quiz.code,
 		name: quiz.name,
-		rating: quizRating(
-			completedStats ? { correct: completedStats.correct, total } : null
-		),
-		blind,
-		feedback: feedbackSummary(input.feedbackRun, completedStats?.failed ?? null, {
+		rating: quizRating(completedStats ? { correct: completedStats.correct, total } : null),
+		blind: blindSummary(current, questionIds, input.blindReplies, input.expectedReplies),
+		feedback: feedbackSummary({
+			status: input.feedbackRun?.status ?? null,
+			failedInLatestBlindResult: completedStats?.failed ?? null,
 			questionIds: input.feedbackRun
 				? (input.feedbackQuestions.get(input.feedbackRun.id) ?? [])
 				: [],
@@ -298,37 +284,47 @@ function summariseQuiz(
 	};
 }
 
+/**
+ * An open Run with a reply is the current one; an empty open Run leaves the
+ * completed result in view until its first reply.
+ */
+function currentBlindRun(
+	completed: RunRow | undefined,
+	incomplete: RunRow | undefined,
+	replies: RepliesByRun
+): RunRow | undefined {
+	if (!incomplete) return completed;
+	if ((replies.get(incomplete.id)?.size ?? 0) > 0) return incomplete;
+	return completed ?? incomplete;
+}
+
 function blindSummary(
 	run: RunRow | undefined,
-	input: { hasReply: boolean; stats: RunStats; total: number }
+	questionIds: readonly number[],
+	replies: RepliesByRun,
+	expectedReplies: Map<number, number>
 ): QuizRunSummary {
-	const status = blindRunSummaryStatus({
-		run: run ? { status: run.status } : null,
-		hasReply: input.hasReply
-	});
+	const runReplies = run ? replies.get(run.id) : undefined;
 
 	return {
-		status,
-		answered: status === 'none' ? 0 : input.stats.answered,
-		total: input.total
+		status: blindRunSummaryStatus(run?.status ?? null, (runReplies?.size ?? 0) > 0),
+		answered: runStats(runReplies, questionIds, expectedReplies).answered,
+		total: questionIds.length
 	};
 }
 
-function feedbackSummary(
-	run: RunRow | undefined,
-	failedInLatestBlindResult: number | null,
-	input: {
-		questionIds: number[];
-		replies: Map<number, ReplyGroup> | undefined;
-		expectedReplies: Map<number, number>;
-	}
-): QuizFeedbackSummary {
+function feedbackSummary(input: {
+	status: QuizRunStatus | null;
+	failedInLatestBlindResult: number | null;
+	questionIds: number[];
+	replies: RepliesByQuestion | undefined;
+	expectedReplies: Map<number, number>;
+}): QuizFeedbackSummary {
 	const stats = runStats(input.replies, input.questionIds, input.expectedReplies);
-	const status = run?.status ?? 'none';
 
 	return {
-		available: feedbackAvailable(failedInLatestBlindResult, run?.status ?? null),
-		status,
+		available: feedbackAvailable(input.failedInLatestBlindResult, input.status),
+		status: input.status ?? 'none',
 		answered: stats.answered,
 		total: input.questionIds.length
 	};

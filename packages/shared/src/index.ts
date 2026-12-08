@@ -124,13 +124,7 @@ export type RunSectionInput = {
 };
 
 /** A Quiz run as the list sees it: absent, open with replies, or completed. */
-export const QUIZ_SUMMARY_STATUSES = ['none', 'incomplete', 'completed'] as const;
-
-export type QuizSummaryStatus = (typeof QUIZ_SUMMARY_STATUSES)[number];
-
-export function isQuizSummaryStatus(value: unknown): value is QuizSummaryStatus {
-	return isOneOf(QUIZ_SUMMARY_STATUSES, value);
-}
+export type QuizSummaryStatus = QuizRunStatus | 'none';
 
 /** One run type's progress for one learner on one Quiz. */
 export type QuizRunSummary = {
@@ -171,13 +165,13 @@ export function quizRating(result: { correct: number; total: number } | null): n
  * An unfinished Blind Run stays invisible — `none` — until its first reply.
  * A completed run always reports `completed`.
  */
-export function blindRunSummaryStatus(input: {
-	run: { status: QuizRunStatus } | null;
-	hasReply: boolean;
-}): QuizSummaryStatus {
-	if (!input.run) return 'none';
-	if (input.run.status === 'completed') return 'completed';
-	return input.hasReply ? 'incomplete' : 'none';
+export function blindRunSummaryStatus(
+	status: QuizRunStatus | null,
+	hasReply: boolean
+): QuizSummaryStatus {
+	if (!status) return 'none';
+	if (status === 'completed') return 'completed';
+	return hasReply ? 'incomplete' : 'none';
 }
 
 /**

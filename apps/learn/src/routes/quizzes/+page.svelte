@@ -10,7 +10,7 @@
 		result = await loadQuizList();
 	});
 
-	const quizzes = $derived(result?.status === 'ready' ? result.list.quizzes : []);
+	const list = $derived(result?.status === 'ready' ? result.list : null);
 	const message = $derived(statusMessage(result?.status ?? null, 'Loading your quizzes…'));
 </script>
 
@@ -18,7 +18,7 @@
 	<title>Susanin · Quizzes</title>
 </svelte:head>
 
-{#if result?.status === 'ready'}
+{#if list}
 <main class="quizzes">
 	<header class="quizzes-header">
 		<a class="back" href={resolve('/')} aria-label="Back to hub">
@@ -30,7 +30,7 @@
 		</div>
 	</header>
 
-	{#if quizzes.length === 0}
+	{#if list.quizzes.length === 0}
 		<section class="empty" aria-labelledby="empty-title">
 			<p class="empty-mark" aria-hidden="true">✓</p>
 			<h2 class="empty-title" id="empty-title">No quizzes installed yet</h2>
@@ -40,7 +40,7 @@
 		</section>
 	{:else}
 		<ol class="quiz-list">
-			{#each quizzes as quiz (quiz.code)}
+			{#each list.quizzes as quiz (quiz.code)}
 				<li class="quiz-row">
 					<span class="quiz-name">{quiz.name}</span>
 					{#if quiz.rating !== null}
