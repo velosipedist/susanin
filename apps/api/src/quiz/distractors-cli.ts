@@ -4,7 +4,7 @@ import {
 	rejectUnexpectedArgument,
 	reportUsageError
 } from '../content-cli';
-import { deepSeekConfigFromEnv, DeepSeekError, type DeepSeekConfig } from '../extract/deepseek';
+import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
 import { generateQuizDistractors } from './distractors';
 import { readQuizFile } from './format';
@@ -67,33 +67,22 @@ async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	// The key is checked before any model call or write, including for an
-	// already complete file so the command's configuration is predictable.
-	let config: DeepSeekConfig;
 	try {
-		config = deepSeekConfigFromEnv(process.env);
-	} catch (error) {
-		if (error instanceof DeepSeekError) {
-			console.error(error.message);
-			process.exitCode = 1;
-			return;
-		}
-		throw error;
-	}
-
-	try {
+		// The key is checked before any model call or write, including for an
+		// already complete file so the command's configuration is predictable.
+		const config = deepSeekConfigFromEnv(process.env);
 		const report = await generateQuizDistractors({
 			filePath: options.filePath,
 			quiz: loaded.quiz,
 			config,
 			onProgress: (message) => console.error(message)
 		});
-		if (report.generated === 0) {
+		if (report.distractorsGenerated === 0) {
 			console.log(`No missing Distractors in ${options.filePath}; nothing was generated.`);
 			return;
 		}
 		console.log(
-			`Generated ${report.generated} Distractor(s) for ${report.questionsCompleted} ` +
+			`Generated ${report.distractorsGenerated} Distractor(s) for ${report.questionsCompleted} ` +
 				`Question(s) in ${options.filePath}.`
 		);
 		if (report.questionsSkipped > 0) {

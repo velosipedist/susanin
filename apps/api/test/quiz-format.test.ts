@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import {
 	parseQuiz,
 	quizPlayabilityIssues,
 	QuizFormatError,
+	serializeQuiz,
 	type QuizFile
 } from '../src/quiz/format';
 
@@ -400,5 +401,36 @@ describe('Quiz YAML validation', () => {
 			return;
 		}
 		throw new Error('Expected a YAML syntax error.');
+	});
+});
+
+describe('Quiz YAML serialization', () => {
+	it('round-trips the fixture through parse, serialize and parse', () => {
+		const quiz = parseQuiz(fixtureText);
+
+		expect(parseQuiz(serializeQuiz(quiz))).toEqual(quiz);
+	});
+
+	it('omits empty Distractor lists and false multi_item', () => {
+		const quiz = parseRaw(
+			rawQuiz({
+				questions: [
+					{ number: 1, text: 'Invented?', answer: 'a' },
+					{
+						number: 2,
+						text: 'Invented whole answer?',
+						choice: { answer: 'b', multi_item: false }
+					}
+				]
+			})
+		);
+		const serialized = parse(serializeQuiz(quiz)) as {
+			questions: Array<Record<string, unknown>>;
+		};
+		const choice = serialized.questions[1].choice as Record<string, unknown>;
+
+		expect(serialized.questions[0]).not.toHaveProperty('distractors');
+		expect(choice).not.toHaveProperty('distractors');
+		expect(choice).not.toHaveProperty('multi_item');
 	});
 });

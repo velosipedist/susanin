@@ -101,6 +101,16 @@ describe('quiz:parse:distractors argument handling', () => {
 });
 
 describe('quiz:parse:distractors validation and configuration', () => {
+	it('refuses a missing file naming its path', async () => {
+		const cwd = tempDir('susanin-quiz-distractors-');
+		const missing = join(cwd, 'absent.yaml');
+
+		const { status, stderr } = await run(cwd, ['--file', missing]);
+
+		expect(status).toBe(1);
+		expect(stderr).toContain(`Quiz file not found at ${missing}.`);
+	});
+
 	it('refuses an invalid file naming its path and writes nothing', async () => {
 		const cwd = tempDir('susanin-quiz-distractors-');
 		const invalid = inventedQuiz([
@@ -248,9 +258,10 @@ describe('quiz:parse:distractors generation', () => {
 			])
 		]);
 
-		const { status } = await run(cwd, ['--file', path], deepSeekEnv(fake.apiBase));
+		const { status, stdout } = await run(cwd, ['--file', path], deepSeekEnv(fake.apiBase));
 
 		expect(status).toBe(0);
+		expect(stdout).toContain('Skipped 1 complete Question(s).');
 		expect(fake.requests).toHaveLength(1);
 		expect(userPrompts(fake)[0]).toContain('Invented partial question?');
 		expect(questionAt(path, 1).distractors).toEqual([

@@ -526,13 +526,13 @@ pnpm quiz:persist --prod --file path/to/quiz.yaml
 
 Parse is the only model step: it validates the whole file first, requires
 `DEEPSEEK_API_KEY` in the root `.env`, and asks DeepSeek only for the missing
-Distractors of each Slot or `choice`, exactly the missing count. Existing
-Distractors are never rewritten and complete Questions are skipped, so reruns
-spend no model calls. Every reply is checked for duplicate or answer-equal
-values, and the prompt forbids accidental correctness and absurd options; the
-file is written through a temporary file and atomic rename after each completed
-Question, so a crash loses at most the in-flight Question. It never opens a
-database or takes an instance flag.
+Distractors of each Slot, shorthand `answer` or `choice`, exactly the missing
+count. Existing Distractors are never rewritten and complete Questions are
+skipped, so reruns spend no model calls. Every reply is checked for duplicate or
+answer-equal values, and the prompt forbids accidental correctness and absurd
+options; the file is written through a temporary file and atomic rename after
+each completed Question, so a crash loses at most the in-flight Question. It
+never opens a database or takes an instance flag.
 
 Persist is deterministic: no model, no network. In one transaction it upserts
 the Quiz by `quiz_code`, replaces its display name, upserts Questions by
