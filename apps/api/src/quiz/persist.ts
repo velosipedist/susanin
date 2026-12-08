@@ -16,6 +16,7 @@ import {
 	quizPlayabilityIssues,
 	type QuizFile,
 	type QuizOptionSet,
+	type QuizPlayabilityIssue,
 	type QuizQuestion
 } from './format';
 
@@ -42,16 +43,17 @@ export type QuizPersistReport = QuizPersistCounts & {
 /** Reads the exact rows a persist will replace, without writing anything. */
 export function quizPersistCounts(db: SusaninDatabase, quiz: QuizFile): QuizPersistCounts {
 	const stored = db.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, quiz.code)).get();
-	const empty: QuizPersistCounts = {
-		questionsAdded: quiz.questions.length,
-		questionsUpdated: 0,
-		questionsDeleted: 0,
-		learners: 0,
-		blindRuns: 0,
-		feedbackRuns: 0,
-		replies: 0
-	};
-	if (!stored) return empty;
+	if (!stored) {
+		return {
+			questionsAdded: quiz.questions.length,
+			questionsUpdated: 0,
+			questionsDeleted: 0,
+			learners: 0,
+			blindRuns: 0,
+			feedbackRuns: 0,
+			replies: 0
+		};
+	}
 
 	const storedNumbers = db
 		.select({ number: quizQuestions.number })
@@ -75,6 +77,23 @@ export function quizPersistCounts(db: SusaninDatabase, quiz: QuizFile): QuizPers
 	const blindIds = blind.map((run) => run.id);
 	const feedbackIds = feedback.map((run) => run.id);
 
+	const blindReplies =
+		blindIds.length === 0
+			? 0
+			: (db
+					.select({ count: sql<number>`count(*)` })
+					.from(blindReplyChoices)
+					.where(inArray(blindReplyChoices.runId, blindIds))
+					.get()?.count ?? 0);
+	const feedbackReplies =
+		feedbackIds.length === 0
+			? 0
+			: (db
+					.select({ count: sql<number>`count(*)` })
+					.from(feedbackReplyChoices)
+					.where(inArray(feedbackReplyChoices.runId, feedbackIds))
+					.get()?.count ?? 0);
+
 	return {
 		questionsAdded: quiz.questions.length - retained,
 		questionsUpdated: retained,
@@ -82,21 +101,7 @@ export function quizPersistCounts(db: SusaninDatabase, quiz: QuizFile): QuizPers
 		learners: new Set([...blind, ...feedback].map((run) => run.accountId)).size,
 		blindRuns: blind.length,
 		feedbackRuns: feedback.length,
-		replies:
-			(blindIds.length > 0
-				? db
-						.select({ count: sql<number>`count(*)` })
-						.from(blindReplyChoices)
-						.where(inArray(blindReplyChoices.runId, blindIds))
-						.get()?.count ?? 0
-				: 0) +
-			(feedbackIds.length > 0
-				? db
-						.select({ count: sql<number>`count(*)` })
-						.from(feedbackReplyChoices)
-						.where(inArray(feedbackReplyChoices.runId, feedbackIds))
-						.get()?.count ?? 0
-				: 0)
+		replies: blindReplies + feedbackReplies
 	};
 }
 
@@ -127,7 +132,7 @@ export function formatQuizPersistReport(report: QuizPersistReport): string {
 }
 
 export class QuizNotPlayableError extends Error {
-	constructor(readonly issues: ReturnType<typeof quizPlayabilityIssues>) {
+	constructor(readonly issues: QuizPlayabilityIssue[]) {
 		super(
 			issues
 				.map((issue) => `  ${issue.path}: ${issue.message}`)
@@ -149,7 +154,6 @@ export function persistQuiz(input: { db: SusaninDatabase; quiz: QuizFile }): Qui
 	if (issues.length > 0) throw new QuizNotPlayableError(issues);
 
 	const counts = quizPersistCounts(input.db, input.quiz);
-	let questions = 0;
 
 	input.db.transaction((tx) => {
 		const quizId = upsertQuiz(tx, input.quiz);
@@ -188,8 +192,7 @@ export function persistQuiz(input: { db: SusaninDatabase; quiz: QuizFile }): Qui
 		}
 
 		for (const question of input.quiz.questions) {
-			insertQuestion(tx, input.quiz.code, quizId, question);
-			questions += 1;
+			upsertQuestion(tx, input.quiz.code, quizId, question);
 		}
 	});
 
@@ -197,7 +200,7 @@ export function persistQuiz(input: { db: SusaninDatabase; quiz: QuizFile }): Qui
 		...counts,
 		code: input.quiz.code,
 		name: input.quiz.name,
-		questions
+		questions: input.quiz.questions.length
 	};
 }
 
@@ -218,7 +221,7 @@ function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
 }
 
 /** Upserts one Question's text and writes its Slots or whole-answer Options. */
-function insertQuestion(
+function upsertQuestion(
 	tx: QuizWriter,
 	quizCode: string,
 	quizId: number,
@@ -296,33 +299,46 @@ function insertOptions(
 	}
 }
 
+type OptionOrderInput = {
+	quizCode: string;
+	questionNumber: number;
+	setKey: string;
+	optionSet: QuizOptionSet;
+};
+
 /**
  * Assigns the four Option positions deterministically so every persist of the
  * same content stores the same order and the correct Option is not pinned to a
  * fixed position. Hashing keeps the command LLM-free and reproducible.
  */
-export function orderedOptions(input: {
-	quizCode: string;
-	questionNumber: number;
-	setKey: string;
-	optionSet: QuizOptionSet;
-}): { text: string; correct: boolean }[] {
+export function orderedOptions(input: OptionOrderInput): { text: string; correct: boolean }[] {
 	if (input.optionSet.distractors.length !== DISTRACTORS_PER_SET) {
 		throw new Error('A playable option set needs exactly three Distractors.');
 	}
 
-	return [
+	const options = [
 		{ text: input.optionSet.answer, correct: true },
 		...input.optionSet.distractors.map((text) => ({ text, correct: false }))
-	]
-		.map((option) => ({
-			...option,
-			hash: createHash('sha256')
-				.update(
-					`${input.quizCode}\u0000${input.questionNumber}\u0000${input.setKey}\u0000${option.text}`
-				)
-				.digest('hex')
-		}))
-		.sort((left, right) => left.hash.localeCompare(right.hash) || left.text.localeCompare(right.text))
+	];
+
+	return options
+		.map((option) => ({ ...option, hash: optionHash(input, option.text) }))
+		.sort(
+			(left, right) =>
+				compareText(left.hash, right.hash) || compareText(left.text, right.text)
+		)
 		.map(({ text, correct }) => ({ text, correct }));
+}
+
+/** Hashes one Option's text with its Quiz, Question and set so positions are reproducible. */
+function optionHash(input: OptionOrderInput, text: string): string {
+	return createHash('sha256')
+		.update([input.quizCode, input.questionNumber, input.setKey, text].join('\u0000'))
+		.digest('hex');
+}
+
+/** Locale-independent string order so every machine stores the same Option positions. */
+function compareText(left: string, right: string): number {
+	if (left === right) return 0;
+	return left < right ? -1 : 1;
 }

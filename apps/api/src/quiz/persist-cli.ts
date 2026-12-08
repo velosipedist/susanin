@@ -1,15 +1,8 @@
 import { confirmTypedProd } from '../confirm';
-import { exitOnHelp, nextValue, reportUsageError } from '../content-cli';
+import { parseInstanceFileCliArgs } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
-import {
-	databaseFileFor,
-	INSTANCE_FLAGS,
-	INSTANCE_REQUIRED_MESSAGE,
-	INSTANCE_USAGE,
-	instanceFromArgv,
-	type Instance
-} from '../instance';
-import { quizPlayabilityIssues, readQuizFile } from './format';
+import { databaseFileFor, INSTANCE_USAGE } from '../instance';
+import { quizPlayabilityIssues, readQuizFile, type QuizPlayabilityIssue } from './format';
 import {
 	formatQuizPersistReport,
 	formatQuizPersistSummary,
@@ -39,38 +32,8 @@ prod it shows the exact content and progress counts it will destroy and
 requires typing "prod"; any other answer or EOF aborts nonzero with nothing
 written. The YAML shape is specified in docs/quiz-format.md.`;
 
-type QuizCliOptions = { instance: Instance; filePath: string };
-
-function parseQuizCliArgs(argv: string[]): QuizCliOptions | null {
-	exitOnHelp(argv, USAGE);
-
-	try {
-		const instance = instanceFromArgv(argv);
-		if (!instance) throw new Error(INSTANCE_REQUIRED_MESSAGE);
-
-		let filePath: string | null = null;
-		for (let index = 0; index < argv.length; index += 1) {
-			const argument = argv[index];
-			if (INSTANCE_FLAGS.includes(argument)) continue;
-			if (argument === '--file') {
-				filePath = nextValue(argv, ++index, '--file');
-				continue;
-			}
-			throw new Error(`Unknown argument: ${argument}`);
-		}
-
-		if (filePath === null) {
-			throw new Error('A Quiz file path is required: pass --file <yaml>.');
-		}
-		return { instance, filePath };
-	} catch (error) {
-		reportUsageError(error, USAGE);
-		return null;
-	}
-}
-
 async function main(argv: string[]): Promise<void> {
-	const options = parseQuizCliArgs(argv);
+	const options = parseInstanceFileCliArgs(argv, USAGE, 'Quiz');
 	if (!options) return;
 
 	const file = databaseFileFor(options.instance, process.env);
@@ -100,14 +63,7 @@ async function main(argv: string[]): Promise<void> {
 
 	const issues = quizPlayabilityIssues(loaded.quiz);
 	if (issues.length > 0) {
-		console.error(`Quiz file ${options.filePath} is not playable:`);
-		for (const issue of issues) {
-			console.error(`  ${issue.path}: ${issue.message}`);
-		}
-		console.error(
-			`Run pnpm quiz:parse:distractors --file ${options.filePath} to generate the missing Distractors.`
-		);
-		process.exitCode = 1;
+		reportQuizNotPlayable(options.filePath, issues);
 		return;
 	}
 
@@ -126,15 +82,25 @@ async function main(argv: string[]): Promise<void> {
 		console.log(formatQuizPersistReport(persistQuiz({ db, quiz: loaded.quiz })));
 	} catch (error) {
 		if (error instanceof QuizNotPlayableError) {
-			console.error(`Quiz file ${options.filePath} is not playable:`);
-			console.error(error.message);
-			process.exitCode = 1;
+			reportQuizNotPlayable(options.filePath, error.issues);
 			return;
 		}
 		throw error;
 	} finally {
 		close();
 	}
+}
+
+/** Reports the unplayable option sets and the command that generates them. */
+function reportQuizNotPlayable(filePath: string, issues: QuizPlayabilityIssue[]): void {
+	console.error(`Quiz file ${filePath} is not playable:`);
+	for (const issue of issues) {
+		console.error(`  ${issue.path}: ${issue.message}`);
+	}
+	console.error(
+		`Run pnpm quiz:parse:distractors --file ${filePath} to generate the missing Distractors.`
+	);
+	process.exitCode = 1;
 }
 
 void main(process.argv.slice(2));

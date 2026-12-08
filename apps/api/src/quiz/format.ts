@@ -286,14 +286,11 @@ function validateMarkers(
 	ctx: z.RefinementCtx
 ): void {
 	const markers = markersIn(text);
-	const expected = Array.from({ length: slotCount }, (_, marker) => marker + 1);
-	const counts = new Map<number, number>();
-	for (const marker of markers) {
-		counts.set(marker, (counts.get(marker) ?? 0) + 1);
-	}
+	const uniqueMarkers = new Set(markers);
 	const valid =
-		markers.length === expected.length &&
-		expected.every((marker) => counts.get(marker) === 1);
+		markers.length === slotCount &&
+		uniqueMarkers.size === slotCount &&
+		markers.every((marker) => marker >= 1 && marker <= slotCount);
 	if (!valid) {
 		ctx.addIssue({
 			code: 'custom',
