@@ -19,9 +19,9 @@ import {
 	topicFields,
 	topics
 } from '../src/db/schema';
-import { parseContent } from '../src/import/content';
-import { importContent } from '../src/import/import-content';
+import { parseContent } from '../src/content';
 import { INSTANCE_ENV } from '../src/instance';
+import { persistContent } from '../src/persist/persist';
 import { writeTopicFieldStates } from '../src/store/field-states';
 
 const require = createRequire(import.meta.url);
@@ -36,6 +36,17 @@ export function tempDir(prefix: string): string {
 
 export type RunResult = { status: number | null; stdout: string; stderr: string };
 
+/**
+ * The inherited environment with the instance variables cleared, so a test
+ * controls the instance explicitly; explicit overrides are applied last and win.
+ */
+function cliEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+	const env = { ...process.env };
+	delete env[INSTANCE_ENV];
+	delete env.DATABASE_FILE;
+	return { ...env, ...overrides };
+}
+
 /** Runs a CLI entry point as a real subprocess in an isolated working directory. */
 export function runCli(
 	cliPath: string,
@@ -43,15 +54,12 @@ export function runCli(
 	args: string[],
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ): RunResult {
-	const env = { ...process.env };
-	delete env[INSTANCE_ENV];
-	delete env.DATABASE_FILE;
 	const result = spawnSync(process.execPath, ['--import', TSX_LOADER, cliPath, ...args], {
 		cwd,
 		encoding: 'utf8',
 		input: options.stdin ?? '',
 		timeout: 20_000,
-		env: { ...env, ...options.env }
+		env: cliEnvironment(options.env)
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -75,10 +83,7 @@ export function runCliAsync(
 	args: string[],
 	options: { stdin?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; tty?: boolean } = {}
 ): Promise<RunResult> {
-	const env = { ...process.env };
-	delete env[INSTANCE_ENV];
-	delete env.DATABASE_FILE;
-	const childEnv = { ...env, ...options.env };
+	const childEnv = cliEnvironment(options.env);
 	return new Promise((resolve, reject) => {
 		const command = [process.execPath, '--import', TSX_LOADER, cliPath, ...args];
 		const child = options.tty
@@ -168,15 +173,15 @@ export function provisionGroups(cwd: string, file: string = devFile(cwd)): void 
 }
 
 /**
- * Provisions a fresh database the way db:reset does: ensure the five Groups,
- * then import the committed YAML fixture through the real import path.
+ * Provisions a fresh database the way the four-step pipeline does: ensure the
+ * five Groups, then persist the committed YAML fixture through the real write path.
  */
 export function provisionFixtureContent(db: SusaninDatabase): void {
 	ensureGroups(db);
-	importContent({ db, content: parseContent(fixtureText), resetProgress: false });
+	persistContent({ db, content: parseContent(fixtureText) });
 }
 
-/** Provisions Groups plus the committed fixture through the real import path. */
+/** Provisions Groups plus the committed fixture through the real persist path. */
 export function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
 	const { db, close } = openDatabase(file);
 	provisionFixtureContent(db);

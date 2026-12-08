@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { SusaninDatabase } from '../db';
-import { applyMigrations } from '../db';
+import { applyMigrations, type SusaninDatabase } from '../db';
 import {
 	accountCounts,
 	countRows,
@@ -29,6 +28,19 @@ export type WipeCounts = {
 	topics: number;
 	fields: number;
 	assignments: number;
+};
+
+/** The counts for a database file that is absent or not initialized yet. */
+export const EMPTY_WIPE_COUNTS: WipeCounts = {
+	accounts: { total: 0, learners: 0, admins: 0 },
+	memberships: 0,
+	fieldStates: { total: 0, learned: 0, unlearned: 0 },
+	inviteAttempts: 0,
+	groups: 0,
+	sections: 0,
+	topics: 0,
+	fields: 0,
+	assignments: 0
 };
 
 /** The exact rows a wipe would destroy, read before anything is touched. */

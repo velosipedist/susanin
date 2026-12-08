@@ -1,13 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { isSide, type Side } from '@susanin/shared';
 import { ExtractionError } from './fields';
 import type { SyllabusCache } from './syllabus-pdf';
-
-/** The cache lives beside the output YAML: `_local/syllabus-cache.json` by default. */
-export function syllabusCachePath(outPath: string): string {
-	return join(dirname(outPath), 'syllabus-cache.json');
-}
 
 /** Writes the cache, creating parent directories when missing. */
 export function writeSyllabusCache(cachePath: string, cache: SyllabusCache): void {

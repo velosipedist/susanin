@@ -5,7 +5,7 @@ A study tool for a small group of candidate Hong Kong tour guides: each learner 
 ## Language
 
 **Tour**:
-The single fixed itinerary under study, made of 25 sections. There are no tour variants.
+The single fixed itinerary under study, made of numbered sections. There are no tour variants.
 _Avoid_: route, program, course, curriculum
 
 **Structure**:

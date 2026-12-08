@@ -1,5 +1,5 @@
 import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { parseSectionNumber } from '../import/content';
+import { parseSectionNumber } from '../content';
 import { filledPathBoxes, type Rect } from './pdf-geometry';
 import {
 	clusterByBaseline,

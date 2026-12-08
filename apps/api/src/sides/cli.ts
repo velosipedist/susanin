@@ -1,10 +1,16 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { nextValue, reportUsageError } from '../content-cli';
+import {
+	exitOnHelp,
+	nextValue,
+	rejectUnexpectedArgument,
+	reportUsageError
+} from '../content-cli';
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { writeSyllabusCache } from '../extract/syllabus';
 import { parseSyllabusPdf, type SyllabusCache } from '../extract/syllabus-pdf';
+import { formatPipelineChecklist } from '../pipeline/checklist';
 
 const USAGE = `Usage: pnpm tour:parse:sides --syllabus <pdf> --out <json> [--force]
 
@@ -26,10 +32,7 @@ type Options = {
 
 /** Hand-rolled flags: --syllabus, --out, --force, --help; anything else is unknown. */
 function parseArgs(argv: string[]): Options | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		let syllabusPath: string | null = null;
@@ -49,8 +52,7 @@ function parseArgs(argv: string[]): Options | null {
 				force = true;
 				continue;
 			}
-			if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
-			throw new Error(`Unexpected extra argument: ${argument}`);
+			rejectUnexpectedArgument(argument);
 		}
 		if (!syllabusPath) throw new Error('A Syllabus PDF path is required.');
 		if (!outPath) throw new Error('An output path is required.');
@@ -96,6 +98,8 @@ async function main(argv: string[]): Promise<void> {
 		const cache = await parseSyllabusFile(options.syllabusPath);
 		writeSyllabusCache(options.outPath, cache);
 		console.log(`Sides cache written to ${options.outPath}.`);
+		console.log('');
+		console.log(formatPipelineChecklist({ completed: ['parse-sides'], next: 'parse-topics' }));
 	} catch (error) {
 		if (error instanceof ExtractionError) {
 			console.error(error.message);

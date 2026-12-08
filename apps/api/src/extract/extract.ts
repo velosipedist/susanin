@@ -1,16 +1,14 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { stringify } from 'yaml';
 import { FIELD_KEYS, type FieldKey, type Group, type Side } from '@susanin/shared';
-import { confirmYesNo } from '../confirm';
 import {
 	parseContent,
 	type ContentField,
 	type ContentFile,
 	type ContentSection,
 	type ContentTopic
-} from '../import/content';
-import { parseBriefPdf, type ExtractedSection, type ExtractedTopic } from './brief-pdf';
+} from '../content';
+import type { ExtractedSection, ExtractedTopic } from './brief-pdf';
 import {
 	FIELD_SYSTEM_PROMPT,
 	requestCompletion,
@@ -19,28 +17,6 @@ import {
 	type DeepSeekConfig
 } from './deepseek';
 import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
-import { readPdfFile } from './pdf-text';
-import { matchSide, readSyllabusCache, syllabusCachePath, writeSyllabusCache } from './syllabus';
-import { parseSyllabusPdf, type SyllabusCache } from './syllabus-pdf';
-
-export type ExtractionReport = {
-	sectionCount: number;
-	topicCount: number;
-	authoredFieldCount: number;
-	notApplicableFieldCount: number;
-	unwrittenFieldCount: number;
-};
-
-export type ExtractInput = {
-	briefPath: string;
-	outPath: string;
-	config: DeepSeekConfig;
-	syllabusPath?: string;
-	overwriteExistingTopics?: boolean;
-	interactive?: boolean;
-	onProgress?: (message: string) => void;
-	onWarning?: (message: string) => void;
-};
 
 /** Per-Topic content budget: one re-attempt after a content failure, then crash. */
 const MAX_CONTENT_ATTEMPTS = 2;
@@ -53,141 +29,6 @@ export type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, F
 
 /** One Section as written to YAML; an absent Group stays omitted, an explicit null stays null. */
 type SectionEntry = { number: number; name: string; group?: Group | null; topics: TopicEntry[] };
-
-/**
- * Extraction's happy path: parse the Brief PDF, author the six Fields for every
- * detected Topic with one sequential DeepSeek call each, validate the result
- * against the import's schema, and write the content YAML. Re-runs are safe:
- * Topics already present under the same Section number and name are skipped
- * verbatim (keeping their stored Side) unless overwrite is requested, and the
- * output is always merged — existing Groups, Sections absent from this Brief,
- * and undetected existing Topics survive. An interactive run asks the overwrite
- * question before any API spend; non-TTY runs default to skipping.
- *
- * A long run survives transient blips (per-Topic transport retry) and surfaces
- * broken Topics (one content re-attempt, then crash). On any crash the YAML of
- * all completed Topics is written, a stderr summary lists what is missing, and
- * the error propagates for a non-zero exit. New Sections are left unassigned.
- * Sides come only from the Syllabus: `--syllabus` parses the table into a local
- * cache (always rebuilt), a run without the flag reuses an existing cache, and
- * neither leaves every Side unset. A new Topic's Side is its normalized-exact
- * cache match; unmatched names stay null and are listed in a stderr warning.
- * Never opens the database.
- */
-export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
-	const sections = await parseBriefPdf(readPdfFile(input.briefPath, 'Brief PDF'));
-	if (sections.length === 0) {
-		input.onWarning?.('No Sections were detected in the Brief.');
-	}
-
-	// Sides come only from the Syllabus cache: the flag rebuilds it, no flag reuses
-	// an existing one, and neither leaves it null so every Side stays unset.
-	const cachePath = syllabusCachePath(input.outPath);
-	let cache: SyllabusCache | null;
-	if (input.syllabusPath) {
-		cache = await parseSyllabusPdf(readPdfFile(input.syllabusPath, 'Syllabus PDF'));
-		writeSyllabusCache(cachePath, cache);
-	} else {
-		cache = readSyllabusCache(cachePath);
-	}
-
-	const existing = readExisting(input.outPath);
-	const storedSections = new Map((existing?.sections ?? []).map((section) => [section.number, section]));
-	const totalDetected = sections.reduce((count, section) => count + section.topics.length, 0);
-	const existingMatches = countExistingMatches(sections, storedSections);
-
-	let overwrite = input.overwriteExistingTopics === true;
-	if (existing && input.interactive && !overwrite) {
-		overwrite = await confirmYesNo(
-			`${existingMatches} existing topics will be skipped, ${totalDetected - existingMatches} will be processed. Overwrite existing topics? [y/N]`
-		);
-	}
-	const skipExisting = !overwrite;
-	const totalToProcess = skipExisting ? totalDetected - existingMatches : totalDetected;
-	if (skipExisting && existingMatches > 0) {
-		input.onProgress?.(`Skipping ${existingMatches} existing topics.`);
-	}
-
-	// Completed work, keyed by Section number then Topic name, so a crash can
-	// write exactly the Topics finished so far and name the rest as missing.
-	const completed = new Map<number, Map<string, TopicEntry>>();
-	// New Topics the Syllabus does not name, for the unmatched-names warning.
-	const unmatched: string[] = [];
-	let done = 0;
-	// Wrapped so even a falsy thrown value is recognised as a crash.
-	let crash: { error: unknown } | null = null;
-
-	try {
-		for (const section of sections) {
-			if (section.topics.length === 0) {
-				input.onWarning?.(`Section ${section.number} – ${section.name} has no detected Topics.`);
-			}
-			const stored = storedSections.get(section.number);
-			const completedTopics = new Map<string, TopicEntry>();
-			completed.set(section.number, completedTopics);
-			for (const topic of section.topics) {
-				const previous = findStoredTopic(stored, topic.name);
-				if (previous && skipExisting) {
-					completedTopics.set(topic.name, storedTopicEntry(previous));
-					continue;
-				}
-				done += 1;
-				input.onProgress?.(`[${done}/${totalToProcess}] ${topic.name} (Section ${section.number})`);
-				const fields = await authorFields(input.config, section, topic);
-				let side: Side | null = null;
-				if (cache) {
-					const match = matchSide(cache, section.number, topic.name);
-					side = match.side;
-					if (!match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
-				}
-				completedTopics.set(topic.name, {
-					name: topic.name,
-					...(side ? { side } : {}),
-					fields: fieldEntries(fields)
-				});
-			}
-		}
-	} catch (error) {
-		crash = { error };
-	}
-
-	if (cache && unmatched.length > 0) {
-		input.onWarning?.(
-			`No Syllabus match for ${unmatched.length} Topics; their Sides stay unset: ${unmatched.join('; ')}.`
-		);
-	}
-
-	// The import's schema is the contract: validate before anything is written.
-	const { text: yamlText, content: validated } = serializeContent(
-		sections,
-		storedSections,
-		completed,
-		{ onWarning: input.onWarning }
-	);
-
-	if (crash) {
-		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
-		// Crash-safe: preserve every completed Topic (and any existing content),
-		// but never create a file when a first run finished nothing.
-		if (completedCount > 0 || existing) {
-			writeOutput(input.outPath, yamlText);
-		}
-		const missing = missingTopics(sections, completed);
-		input.onWarning?.(
-			`Crashed after ${completedCount} completed topics; ${missing.length} missing: ${missing.join('; ')}.`
-		);
-		throw crash.error;
-	}
-
-	writeOutput(input.outPath, yamlText);
-	return reportOf(validated);
-}
-
-/** Writes the YAML, creating the output's parent directories when missing. */
-function writeOutput(outPath: string, yamlText: string): void {
-	mkdirSync(dirname(outPath), { recursive: true });
-	writeFileSync(outPath, yamlText, 'utf8');
-}
 
 /**
  * Authors one Topic's six Fields with the content failure budget: malformed or
@@ -294,7 +135,7 @@ function buildOutput(
 	return out;
 }
 
-/** Serialises the merged Sections and validates them through the import's schema. */
+/** Serialises the merged Sections and validates them through the Content schema. */
 export function serializeContent(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
@@ -321,7 +162,7 @@ export function missingTopics(
 }
 
 /**
- * Reads the existing output file through the import's schema, so an invalid
+ * Reads the existing output file through the Content schema, so an invalid
  * file is a typed ContentFormatError and nothing is written over it. A missing
  * file means a first run.
  */
@@ -334,23 +175,6 @@ export function readExisting(outPath: string): ContentFile | null {
 		throw error;
 	}
 	return parseContent(text);
-}
-
-/** Detected Topics already present under the same Section number and name. */
-function countExistingMatches(
-	sections: ExtractedSection[],
-	storedSections: Map<number, ContentSection>
-): number {
-	let count = 0;
-	for (const section of sections) {
-		const stored = storedSections.get(section.number);
-		if (!stored) continue;
-		const names = new Set(stored.topics.map((topic) => topic.name));
-		for (const topic of section.topics) {
-			if (names.has(topic.name)) count += 1;
-		}
-	}
-	return count;
 }
 
 /** A stored Topic as YAML, verbatim: its Side and every Field state survive. */
@@ -391,41 +215,4 @@ function fieldEntry(field: ContentField): FieldEntry {
 /** A Field counts as authored when it carries non-whitespace text. */
 function isAuthored(field: ContentField): boolean {
 	return field.text.trim() !== '';
-}
-
-/** Counts the validated file's Sections, Topics and Field states for the report. */
-export function reportOf(content: ContentFile): ExtractionReport {
-	let topicCount = 0;
-	let authoredFieldCount = 0;
-	let notApplicableFieldCount = 0;
-	let unwrittenFieldCount = 0;
-	for (const section of content.sections) {
-		for (const topic of section.topics) {
-			topicCount += 1;
-			for (const key of FIELD_KEYS) {
-				const field = topic.fields[key];
-				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (isAuthored(field)) authoredFieldCount += 1;
-				else unwrittenFieldCount += 1;
-			}
-		}
-	}
-	return {
-		sectionCount: content.sections.length,
-		topicCount,
-		authoredFieldCount,
-		notApplicableFieldCount,
-		unwrittenFieldCount
-	};
-}
-
-/** Human-readable summary of what one content-authoring run wrote. */
-export function formatExtractionReport(
-	report: ExtractionReport,
-	verb: 'Extracted' | 'Parsed' = 'Extracted'
-): string {
-	return [
-		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
-		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
-	].join('\n');
 }

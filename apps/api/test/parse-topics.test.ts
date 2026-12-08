@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseContent } from '../src/import/content';
+import { parseContent } from '../src/content';
 import { runCliAsync, tempDir } from './cli-helpers';
 import {
 	deepSeekEnv,
@@ -59,6 +59,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(stdout).toContain(
 			'Usage: pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>'
 		);
+		expect(stdout).toContain('--force-regenerate-fields');
 	});
 
 	it('requires Brief, Sides-cache and output paths with no defaults', async () => {
@@ -174,6 +175,75 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
 	});
 
+	it('makes one sequential DeepSeek call per new Topic with the documented wire contract', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		fake = await startFakeDeepSeek(firstRunReplies());
+
+		const { status } = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', join(cwd, 'content.yaml')],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(status).toBe(0);
+		expect(fake.requests).toHaveLength(3);
+
+		const [first, second, third] = fake.requests;
+		expect(first.method).toBe('POST');
+		expect(first.url).toBe('/chat/completions');
+		expect(first.headers.authorization).toBe('Bearer test-key');
+
+		const body = first.body as Record<string, unknown>;
+		expect(body.model).toBe('deepseek-flash');
+		expect(body.thinking).toEqual({ type: 'enabled' });
+		expect(body.response_format).toEqual({ type: 'text' });
+		expect(body.tools).toEqual([{ type: 'deepseek_web_search', name: 'deepseek_web_search' }]);
+		expect(body).not.toHaveProperty('reasoning_effort');
+
+		const messages = body.messages as Array<{ role: string; content: string }>;
+		const system = messages.find((message) => message.role === 'system')?.content ?? '';
+		const user = messages.find((message) => message.role === 'user')?.content ?? '';
+		expect(system).toContain('json');
+		expect(system).toContain('"what"');
+		expect(system).toContain('"how"');
+		expect(user).toContain('Sample Ferry Pier');
+		expect(user).toContain('A fictional pier where the example ferry docks.');
+		expect(user).toContain('Built in the invented year 1901.');
+
+		// Sequential, one per Topic, in route order.
+		expect(JSON.stringify(second.body)).toContain('Fictional Clock Tower');
+		expect(JSON.stringify(third.body)).toContain('Made-up Market');
+	});
+
+	it('strips search citations from Field text', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		const replies = firstRunReplies();
+		replies[0] = {
+			content: JSON.stringify({
+				what: { text: 'A fictional pier【1】 where the ferry docks[2].' },
+				when: {},
+				where: {},
+				why: { notApplicable: true },
+				who: { notApplicable: true },
+				how: {}
+			})
+		};
+		fake = await startFakeDeepSeek(replies);
+		const out = join(cwd, 'content.yaml');
+
+		const { status } = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', out],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(status).toBe(0);
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.sections[0].topics[0].fields.what.text).toBe(
+			'A fictional pier where the ferry docks.'
+		);
+	});
+
 	it('reruns skip existing Topics, preserve their Fields and group, and refresh their Sides', async () => {
 		const cwd = tempDir('susanin-parse-topics-');
 		const cache = writeCache(cwd);
@@ -224,6 +294,111 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 			'right',
 			'left',
 			'supplementary'
+		]);
+	});
+
+	it('--force-regenerate-fields re-authors matched Topics and preserves everything else', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		const out = join(cwd, 'content.yaml');
+		const args = ['--brief', BRIEF, '--sides', cache, '--out', out];
+		fake = await startFakeDeepSeek(firstRunReplies());
+		expect((await runTopics(cwd, args, deepSeekEnv(fake.apiBase))).status).toBe(0);
+		await fake.close();
+
+		// An admin remap, a hand-authored Section and Topic the Brief does not
+		// detect, and a corrected Field that a forced run must replace.
+		const edited = parseContent(readFileSync(out, 'utf8'));
+		edited.sections[0].group = 'D';
+		edited.sections[0].topics[0].fields.what.text = 'Admin-corrected pier fact.';
+		edited.sections[0].topics.push({
+			name: 'Admin-added Fact',
+			side: null,
+			fields: {
+				what: { text: 'Admin-added detail.', notApplicable: false },
+				when: { text: '', notApplicable: false },
+				where: { text: '', notApplicable: false },
+				why: { text: '', notApplicable: true },
+				who: { text: '', notApplicable: true },
+				how: { text: '', notApplicable: false }
+			}
+		});
+		edited.sections.push({
+			number: 9,
+			name: 'Hand-authored Section',
+			group: 'C',
+			topics: [
+				{
+					name: 'Hand-authored Topic',
+					side: 'left',
+					fields: {
+						what: { text: 'Hand-authored fact.', notApplicable: false },
+						when: { text: '', notApplicable: false },
+						where: { text: '', notApplicable: false },
+						why: { text: '', notApplicable: true },
+						who: { text: '', notApplicable: true },
+						how: { text: '', notApplicable: false }
+					}
+				}
+			]
+		});
+		writeFileSync(out, stringify(edited));
+		const beforeFlag = readFileSync(out, 'utf8');
+
+		// Without the flag the rerun still spends no model calls and keeps the
+		// same content, only re-serialising it.
+		fake = await startFakeDeepSeek([sixFieldReply('Unused reply.')]);
+		const skipped = await runTopics(cwd, args, deepSeekEnv(fake.apiBase));
+		expect(skipped.status).toBe(0);
+		expect(fake.requests).toHaveLength(0);
+		expect(parseContent(readFileSync(out, 'utf8'))).toEqual(parseContent(beforeFlag));
+		await fake.close();
+		const beforeForce = readFileSync(out, 'utf8');
+
+		// The flag reprocesses exactly the three Topics the Brief detects, and
+		// still re-derives every Side from the cache.
+		writeCache(cwd, {
+			'1.Sample Ferry Pier': 'right',
+			'1.Fictional Clock Tower': 'left',
+			'2.Made-up Market': 'supplementary'
+		});
+		fake = await startFakeDeepSeek([
+			sixFieldReply('Forced pier fact.'),
+			sixFieldReply('Forced clock fact.'),
+			sixFieldReply('Forced market fact.')
+		]);
+		const forced = await runTopics(cwd, [...args, '--force-regenerate-fields'], deepSeekEnv(fake.apiBase));
+
+		expect(forced.status).toBe(0);
+		expect(fake.requests).toHaveLength(3);
+		expect(readFileSync(out, 'utf8')).not.toBe(beforeForce);
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.sections.map((section) => [section.number, section.name, section.group])).toEqual([
+			[1, 'Example Waterfront', 'D'],
+			[2, 'Sample Old Town', 'B'],
+			[9, 'Hand-authored Section', 'C']
+		]);
+		expect(content.sections.flatMap((section) => section.topics).map((topic) => topic.name)).toEqual([
+			'Sample Ferry Pier',
+			'Fictional Clock Tower',
+			'Admin-added Fact',
+			'Made-up Market',
+			'Hand-authored Topic'
+		]);
+		const topics = content.sections.flatMap((section) => section.topics);
+		expect(topics.map((topic) => topic.side)).toEqual([
+			'right',
+			'left',
+			null,
+			'supplementary',
+			'left'
+		]);
+		expect(topics.map((topic) => topic.fields.what.text)).toEqual([
+			'Forced pier fact.',
+			'Forced clock fact.',
+			'Admin-added detail.',
+			'Forced market fact.',
+			'Hand-authored fact.'
 		]);
 	});
 

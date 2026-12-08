@@ -1,44 +1,20 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { ContentFormatError, parseContent, type ContentFile } from './import/content';
-import {
-	INSTANCE_FLAGS,
-	instanceFromArgv,
-	INSTANCE_REQUIRED_MESSAGE,
-	type Instance
-} from './instance';
-
-/** The default content file lives in gitignored _local/ at the repo root. */
-export const DEFAULT_CONTENT_FILE = fileURLToPath(
-	new URL('../../../_local/content.yaml', import.meta.url)
-);
-
-export const FILE_OPTION_USAGE =
-	'  --file <path>      YAML content file (default: _local/content.yaml at the repo root)';
+import { ContentFormatError, parseContent, type ContentFile } from './content';
+import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
 
 export type ContentCliOptions = {
 	instance: Instance;
 	filePath: string;
-	/** The caller's own boolean flags that were present, e.g. --reset-progress. */
-	flags: ReadonlySet<string>;
 };
 
 /**
- * Parses the arguments every content CLI shares: exactly one instance flag,
- * --file, --help, and the caller's own boolean flags. Anything else is an
- * unknown argument. A parse error prints the message and the usage text, sets
- * a failing exit code and returns null; the caller then returns without
- * touching anything.
+ * Parses the arguments every instance-targeted content CLI shares: exactly one
+ * instance flag, a required --file, --help, and nothing else. A parse error
+ * prints the message and the usage text, sets a failing exit code and returns
+ * null; the caller then returns without touching anything.
  */
-export function parseContentCliArgs(
-	argv: string[],
-	usage: string,
-	booleanFlags: readonly string[] = []
-): ContentCliOptions | null {
-	if (argv.includes('--help')) {
-		console.log(usage);
-		process.exit(0);
-	}
+export function parseContentCliArgs(argv: string[], usage: string): ContentCliOptions | null {
+	exitOnHelp(argv, usage);
 
 	try {
 		const instance = instanceFromArgv(argv);
@@ -46,9 +22,7 @@ export function parseContentCliArgs(
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
 
-		let filePath = DEFAULT_CONTENT_FILE;
-		const flags = new Set<string>();
-
+		let filePath: string | null = null;
 		for (let index = 0; index < argv.length; index += 1) {
 			const argument = argv[index];
 			if (INSTANCE_FLAGS.includes(argument)) {
@@ -59,18 +33,31 @@ export function parseContentCliArgs(
 				filePath = nextValue(argv, ++index, '--file');
 				continue;
 			}
-			if (booleanFlags.includes(argument)) {
-				flags.add(argument);
-				continue;
-			}
 			throw new Error(`Unknown argument: ${argument}`);
 		}
 
-		return { instance, filePath, flags };
+		if (filePath === null) {
+			throw new Error('A Content file path is required: pass --file <yaml>.');
+		}
+
+		return { instance, filePath };
 	} catch (error) {
 		reportUsageError(error, usage);
 		return null;
 	}
+}
+
+/** Prints the command's usage and exits zero when --help was passed. */
+export function exitOnHelp(argv: readonly string[], usage: string): void {
+	if (!argv.includes('--help')) return;
+	console.log(usage);
+	process.exit(0);
+}
+
+/** Rejects an argument no flag consumed: an unknown flag or an unexpected bare word. */
+export function rejectUnexpectedArgument(argument: string): never {
+	if (argument.startsWith('--')) throw new Error(`Unknown argument: ${argument}`);
+	throw new Error(`Unexpected extra argument: ${argument}`);
 }
 
 /** Reports an argument error with the command's usage text and a failing exit code. */
@@ -91,33 +78,22 @@ export function reportInvalidContent(filePath: string, error: ContentFormatError
 export type ContentLoadResult =
 	| { status: 'loaded'; content: ContentFile }
 	| { status: 'missing' }
-	| { status: 'invalid' };
+	| { status: 'invalid'; error: ContentFormatError };
 
-/**
- * Reads and validates the content file with the reporting both content CLIs
- * share: a missing file is a warning and keeps a successful exit, an invalid
- * file names the path and the offending lines and sets a failing exit code.
- * The caller proceeds only on 'loaded'. Any other error propagates.
- */
-export function loadContentFile(filePath: string): ContentLoadResult {
+/** Reads a Content file once; a missing or invalid file is a status, not a throw. */
+export function readContentFile(filePath: string): ContentLoadResult {
 	let text: string;
 	try {
 		text = readFileSync(filePath, 'utf8');
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			console.warn(`Warning: content file not found at ${filePath}; nothing was imported.`);
-			return { status: 'missing' };
-		}
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' };
 		throw error;
 	}
 
 	try {
 		return { status: 'loaded', content: parseContent(text) };
 	} catch (error) {
-		if (error instanceof ContentFormatError) {
-			reportInvalidContent(filePath, error);
-			return { status: 'invalid' };
-		}
+		if (error instanceof ContentFormatError) return { status: 'invalid', error };
 		throw error;
 	}
 }

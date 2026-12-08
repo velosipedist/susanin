@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { SectionListResponse } from '@susanin/shared';
 import { accounts, topicFields, topics } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
+import {
+	clearAllFields,
+	clearSectionFields,
+	cookieForLearner,
+	createTestApi,
+	topicIn,
+	type TestApi
+} from './helpers';
 
 async function listFor(api: TestApi, cookie: string): Promise<SectionListResponse> {
 	const response = await api.app.request('/api/sections', { headers: { cookie } });
@@ -12,13 +19,14 @@ async function listFor(api: TestApi, cookie: string): Promise<SectionListRespons
 }
 
 describe('all sections list over HTTP', () => {
-	it('lists every imported section in number order and marks only the group in scope', async () => {
+	it('lists every filled section in number order and marks only the group in scope', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8201);
 
 		const list = await listFor(api, cookie);
 
 		expect(list.account).toEqual({ firstName: 'Mei', group: 'B' });
+		expect(list.totalSections).toBe(5);
 		expect(list.sections).toHaveLength(5);
 		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		expect(list.sections.filter((section) => section.inScope).map((section) => section.number)).toEqual(
@@ -54,38 +62,55 @@ describe('all sections list over HTTP', () => {
 		api.close();
 	});
 
-	it('reports a section with no authored content as all zeroes and unplayable', async () => {
+	it('omits a section with no authored content from the filled list', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8203);
+		clearSectionFields(api, 5);
+
+		const list = await listFor(api, cookie);
+
+		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 4]);
+		expect(list.totalSections).toBe(4);
+
+		const cards = await api.app.request('/api/sections/5/cards', { headers: { cookie } });
+		expect(cards.status).toBe(200);
+		expect(((await cards.json()) as { cards: unknown[] }).cards).toEqual([]);
+		api.close();
+	});
+
+	it('omits a section whose fields are all marked not applicable', async () => {
+		const api = createTestApi();
+		const cookie = await cookieForLearner(api, 8206);
 
 		const topicIds = api.db
 			.select({ id: topics.id })
 			.from(topics)
-			.where(eq(topics.sectionNumber, 5))
+			.where(eq(topics.sectionNumber, 4))
 			.all()
 			.map((topic) => topic.id);
 
 		api.db
 			.update(topicFields)
-			.set({ text: '', notApplicable: false })
+			.set({ notApplicable: true })
 			.where(inArray(topicFields.topicId, topicIds))
 			.run();
 
 		const list = await listFor(api, cookie);
-		const last = list.sections.find((section) => section.number === 5);
 
-		expect(last).toEqual({
-			number: 5,
-			name: 'Pretend Village',
-			learned: 0,
-			unlearned: 0,
-			untouched: 0,
-			inScope: false
-		});
+		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 5]);
+		expect(list.totalSections).toBe(4);
+		api.close();
+	});
 
-		const cards = await api.app.request('/api/sections/5/cards', { headers: { cookie } });
-		expect(cards.status).toBe(200);
-		expect(((await cards.json()) as { cards: unknown[] }).cards).toEqual([]);
+	it('reports a zero filled count when every section is empty', async () => {
+		const api = createTestApi();
+		const cookie = await cookieForLearner(api, 8205);
+		clearAllFields(api);
+
+		const list = await listFor(api, cookie);
+
+		expect(list.sections).toEqual([]);
+		expect(list.totalSections).toBe(0);
 		api.close();
 	});
 

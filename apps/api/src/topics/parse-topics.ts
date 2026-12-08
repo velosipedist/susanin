@@ -1,7 +1,8 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Group } from '@susanin/shared';
-import type { ContentSection, ContentTopic } from '../import/content';
+import { contentReport, type ContentReport } from '../content-report';
+import type { ContentSection, ContentTopic } from '../content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
 import {
@@ -10,43 +11,41 @@ import {
 	findStoredTopic,
 	missingTopics,
 	readExisting,
-	reportOf,
 	serializeContent,
-	type ExtractionReport,
 	type TopicEntry
 } from '../extract/extract';
 import { ExtractionError } from '../extract/fields';
 import { readPdfFile } from '../extract/pdf-text';
 import { matchSide, readSyllabusCache } from '../extract/syllabus';
+import type { SyllabusCache } from '../extract/syllabus-pdf';
+import { PipelinePrerequisiteError } from '../pipeline/checklist';
 import { bootstrapGroupMap } from './groups';
 
 export type ParseTopicsInput = {
 	briefPath: string;
 	sidesPath: string;
 	outPath: string;
-	/** Called only when a new Topic needs authoring, so an all-skipped rerun needs no API key. */
+	/** Called only when a Topic needs authoring, so an all-skipped rerun needs no API key. */
 	config: () => DeepSeekConfig;
+	/** Re-authors the Fields of existing Topics matched by the Brief instead of keeping them. */
+	forceRegenerateFields?: boolean;
 	onProgress?: (message: string) => void;
 	onWarning?: (message: string) => void;
 };
 
 /**
  * Authors the Content file from the Brief and the Sides cache. Existing Topics
- * under the same Section number and name keep their Fields and position, and
- * every Section keeps its stored group assignment; every Topic's Side is
- * re-derived from the cache on every run. New Topics get all six Fields authored
- * by the model. The file is validated and written through a temp file and atomic
- * rename after each completed Topic, so a crash keeps every finished Topic and
- * loses at most the in-flight one. Sections and Topics the Brief does not detect
- * are preserved. Never opens the database.
+ * under the same Section number and name keep their authored Fields unless
+ * forceRegenerateFields is set. Every Topic's Side is re-derived from the cache
+ * on every run. Existing group assignments survive, including an explicit null;
+ * newly detected Sections receive the bootstrap A–E split. New Topics get all
+ * six Fields authored by the model. The file is validated and written through a
+ * temp file and atomic rename after each completed Topic, so a crash keeps every
+ * finished Topic and loses at most the in-flight one. Sections and Topics the
+ * Brief does not detect are preserved. Never opens the database.
  */
-export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionReport> {
-	const sidesCache = readSyllabusCache(input.sidesPath);
-	if (sidesCache === null) {
-		throw new ExtractionError(
-			`The Sides cache was not found at ${input.sidesPath}. Run pnpm tour:parse:sides --syllabus <pdf> --out ${input.sidesPath}.`
-		);
-	}
+export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
+	const sidesCache = readSidesCache(input.sidesPath);
 
 	// Read the existing Content file before any model spend: an invalid file must
 	// fail without being overwritten.
@@ -62,11 +61,15 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 	// The split spans every detected Section before any authoring starts, so a
 	// crash or a Topic failure never leaves a later Section without its Group.
 	const bootstrapGroups = bootstrapGroupMap(sections);
+	const forceRegenerateFields = input.forceRegenerateFields === true;
 
 	const totalToProcess = sections.reduce((count, section) => {
 		const stored = storedSections.get(section.number);
 		return (
-			count + section.topics.filter((topic) => !findStoredTopic(stored, topic.name)).length
+			count +
+			section.topics.filter(
+				(topic) => forceRegenerateFields || !findStoredTopic(stored, topic.name)
+			).length
 		);
 	}, 0);
 
@@ -91,7 +94,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 				if (!match.matched) unmatched.push(`Section ${section.number} – ${topic.name}`);
 
 				let fields: ContentTopic['fields'];
-				if (previous) {
+				if (previous && !forceRegenerateFields) {
 					fields = previous.fields;
 				} else {
 					done += 1;
@@ -135,7 +138,30 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ExtractionRe
 	}
 
 	writeAtomically(input.outPath, output.text);
-	return reportOf(output.content);
+	return contentReport(output.content);
+}
+
+/**
+ * Reads the Sides cache, turning a missing file or a corrupt cache into a
+ * prerequisite error that names the parse-sides step.
+ */
+function readSidesCache(path: string): SyllabusCache {
+	let cache: SyllabusCache | null;
+	try {
+		cache = readSyllabusCache(path);
+	} catch (error) {
+		if (error instanceof ExtractionError) {
+			throw new PipelinePrerequisiteError('parse-sides', error.message);
+		}
+		throw error;
+	}
+	if (cache === null) {
+		throw new PipelinePrerequisiteError(
+			'parse-sides',
+			`The Sides cache was not found at ${path}.`
+		);
+	}
+	return cache;
 }
 
 /** Writes the current merged Content file atomically after one completed Topic. */

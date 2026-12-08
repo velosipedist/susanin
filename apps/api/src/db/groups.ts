@@ -1,6 +1,14 @@
-import { GROUPS } from '@susanin/shared';
+import { GROUPS, type Group } from '@susanin/shared';
 import type { SusaninDatabase } from './index';
 import { groups } from './schema';
+
+/** The canonical Groups A–E that the database does not yet store, in order. */
+export function missingGroups(db: SusaninDatabase): Group[] {
+	const stored = new Set(
+		db.select({ name: groups.name }).from(groups).all().map((row) => row.name)
+	);
+	return GROUPS.filter((group) => !stored.has(group));
+}
 
 /**
  * Inserts any of the five Groups A–E that are missing, leaving existing ones
@@ -16,7 +24,7 @@ export function insertMissingGroups(db: Pick<SusaninDatabase, 'insert'>): void {
 /**
  * Ensures the five Groups A–E exist, creating any that are missing and leaving
  * existing ones untouched. Groups are structure: provisioning owns them, and
- * content import follows them rather than creating them.
+ * tour:persist follows them rather than creating them.
  */
 export function ensureGroups(db: SusaninDatabase): void {
 	db.transaction((tx) => insertMissingGroups(tx));

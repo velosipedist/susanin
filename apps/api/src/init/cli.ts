@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import { confirmTypedProd } from '../confirm';
-import { openDatabase } from '../db';
+import { exitOnHelp, reportUsageError } from '../content-cli';
+import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { ensureGroups } from '../db/groups';
 import {
 	databaseFileFor,
@@ -10,7 +10,8 @@ import {
 	instanceFromArgv,
 	type Instance
 } from '../instance';
-import { formatWipeSummary, wipeCounts, wipeDatabase, type WipeCounts } from './wipe';
+import { formatPipelineChecklist } from '../pipeline/checklist';
+import { EMPTY_WIPE_COUNTS, formatWipeSummary, wipeCounts, wipeDatabase } from './wipe';
 
 const USAGE = `Usage: pnpm db:init --dev|--prod [--wipe]
 
@@ -32,10 +33,7 @@ type InitOptions = { instance: Instance; wipe: boolean };
 
 /** Reads exactly one instance flag and an optional --wipe; --help prints usage. */
 function parseInitArgs(argv: string[]): InitOptions | null {
-	if (argv.includes('--help')) {
-		console.log(USAGE);
-		process.exit(0);
-	}
+	exitOnHelp(argv, USAGE);
 
 	try {
 		const instance = instanceFromArgv(argv);
@@ -50,10 +48,7 @@ function parseInitArgs(argv: string[]): InitOptions | null {
 		}
 		return { instance, wipe: argv.includes('--wipe') };
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(USAGE);
-		process.exitCode = 1;
+		reportUsageError(error, USAGE);
 		return null;
 	}
 }
@@ -65,7 +60,11 @@ async function main(argv: string[]): Promise<void> {
 	const file = databaseFileFor(options.instance, process.env);
 
 	if (options.wipe && options.instance === 'prod') {
-		const confirmed = await confirmTypedProd(formatWipeSummary(prodWipeCounts(file)));
+		const counts =
+			databaseReadiness(file).status === 'ready'
+				? withExistingDatabase(file, wipeCounts)
+				: EMPTY_WIPE_COUNTS;
+		const confirmed = await confirmTypedProd(formatWipeSummary(counts));
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');
 			process.exitCode = 1;
@@ -78,35 +77,22 @@ async function main(argv: string[]): Promise<void> {
 		if (options.wipe) {
 			wipeDatabase(db);
 			console.log(`Wiped the ${options.instance} database and re-ran every committed migration.`);
-		}
-		ensureGroups(db);
-		if (options.wipe) {
+			ensureGroups(db);
 			console.log(
 				'Recreated the schema with only Groups A–E; no content, accounts or progress remains.'
 			);
 		} else {
+			ensureGroups(db);
 			console.log(`Initialized the ${options.instance} database: ${file}`);
 			console.log(
 				'Applied every committed migration and ensured Groups A–E; no content was installed.'
 			);
 		}
+		console.log('');
+		console.log(formatPipelineChecklist({ completed: ['db-init'], next: 'parse-sides' }));
 	} finally {
 		close();
 	}
 }
 
-/**
- * Counts what a prod wipe would destroy without creating a missing database:
- * an empty in-memory database gives the same zero counts, so an aborted first
- * boot leaves no file behind.
- */
-function prodWipeCounts(file: string): WipeCounts {
-	const { db, close } = openDatabase(existsSync(file) ? file : ':memory:');
-	try {
-		return wipeCounts(db);
-	} finally {
-		close();
-	}
-}
-
-main(process.argv.slice(2));
+void main(process.argv.slice(2));

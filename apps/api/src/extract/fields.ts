@@ -1,5 +1,5 @@
 import { FIELD_KEYS, type FieldKey } from '@susanin/shared';
-import type { ContentField } from '../import/content';
+import type { ContentField } from '../content';
 
 /** The model's answer was not usable Field JSON; nothing may be written for it. */
 export class ExtractionError extends Error {
@@ -28,8 +28,8 @@ export function assertFieldLengths(fields: Record<FieldKey, ContentField>): void
 /**
  * Parses the model's JSON reply into the six Fields. A missing or empty
  * entry stays Unwritten; an explicit notApplicable flag marks the Field; text is
- * authored with search citations stripped. Mirrors the import's field semantics:
- * notApplicable is never inferred from empty text.
+ * authored with search citations stripped. Mirrors the Content schema's field
+ * semantics: notApplicable is never inferred from empty text.
  */
 export function parseFieldJson(content: string): Record<FieldKey, ContentField> {
 	let raw: unknown;
