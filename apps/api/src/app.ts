@@ -38,6 +38,14 @@ import { constantTimeEqual } from './constant-time';
 import type { SusaninDatabase } from './db';
 import { accounts } from './db/schema';
 import { loadHome, loadSectionList } from './home';
+import {
+	finishBlindRun,
+	loadBlindRun,
+	restartBlindRun,
+	startBlindRun,
+	writeBlindReply,
+	type BlindRunOutcome
+} from './quiz-runs';
 import { loadQuizList } from './quizzes';
 import { gradeTopic, loadGroupRun, loadSectionRun } from './runs';
 import {
@@ -78,6 +86,15 @@ const verdictsSchema = z.object({
 	verdicts: z.record(z.string(), z.enum(FIELD_STATE_VALUES))
 });
 
+const quizReplySchema = z.object({
+	choices: z.array(
+		z.object({
+			slot: z.number().int().positive().nullable(),
+			optionId: z.number().int().positive()
+		})
+	)
+});
+
 const sectionOrderSchema = z.object({
 	topicIds: z.array(z.number().int().positive())
 });
@@ -86,6 +103,12 @@ const topicDeleteSchema = z.object({ resetProgress: z.boolean().optional() });
 const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
 const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
+
+/** Maps a Blind Run outcome to the learner API's `{ error }` convention. */
+function blindRunResponse(c: Context, result: BlindRunOutcome): Response {
+	if (result.status === 'error') return c.json({ error: result.error }, result.code);
+	return c.json(result.run);
+}
 
 export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono {
 	const app = new Hono();
@@ -153,6 +176,80 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		if (learner instanceof Response) return learner;
 
 		return c.json(loadQuizList(db, learner.account.id));
+	});
+
+	app.get('/api/quizzes/:code/blind-run', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = loadBlindRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code')
+		});
+		return blindRunResponse(c, result);
+	});
+
+	app.post('/api/quizzes/:code/blind-run', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = startBlindRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			startedAt: config.now()
+		});
+		return blindRunResponse(c, result);
+	});
+
+	app.post('/api/quizzes/:code/blind-run/restart', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = restartBlindRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			startedAt: config.now()
+		});
+		return blindRunResponse(c, result);
+	});
+
+	app.put('/api/quizzes/:code/blind-run/questions/:number', async (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const parsed = quizReplySchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-reply' }, 400);
+		}
+
+		const result = writeBlindReply(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			questionNumber,
+			choices: parsed.data.choices
+		});
+		return blindRunResponse(c, result);
+	});
+
+	app.post('/api/quizzes/:code/blind-run/finish', (c) => {
+		const learner = requireGroupedLearner(c, db, config);
+		if (learner instanceof Response) return learner;
+
+		const result = finishBlindRun(db, {
+			accountId: learner.account.id,
+			code: c.req.param('code'),
+			completedAt: config.now()
+		});
+
+		if (result.status === 'error') {
+			return c.json({ error: result.error }, result.code);
+		}
+		return c.json(result.counts);
 	});
 
 	app.get('/api/runs/:kind', (c) => {

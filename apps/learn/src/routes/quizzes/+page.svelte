@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { runProgressFraction } from '@susanin/shared';
 	import { loadQuizList, type QuizListResult } from '#lib/api';
 	import { statusMessage } from '#lib/status';
 
@@ -43,9 +44,38 @@
 			{#each list.quizzes as quiz (quiz.code)}
 				<li class="quiz-row">
 					<span class="quiz-name">{quiz.name}</span>
-					{#if quiz.rating !== null}
-						<span class="quiz-rating">{quiz.rating}%</span>
-					{/if}
+					<span class="quiz-side">
+						{#if quiz.rating !== null}
+							<span class="quiz-rating">{quiz.rating}%</span>
+						{/if}
+						<a
+							class="run-button"
+							class:run-ring={quiz.blind.status === 'incomplete'}
+							href={resolve('/quizzes/[code]/run', { code: quiz.code })}
+							aria-label={quiz.blind.status === 'incomplete'
+								? `Resume Quiz Run: ${quiz.name}`
+								: `Start Quiz Run: ${quiz.name}`}
+						>
+							{#if quiz.blind.status === 'incomplete'}
+								<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+									<circle class="ring-track" cx="18" cy="18" r="15"></circle>
+									<circle
+										class="ring-fill"
+										cx="18"
+										cy="18"
+										r="15"
+										pathLength="100"
+										stroke-dasharray={`${runProgressFraction(
+											quiz.blind.answered,
+											quiz.blind.total
+										) * 100} 100`}
+									></circle>
+								</svg>
+							{:else}
+								<span class="play" aria-hidden="true"></span>
+							{/if}
+						</a>
+					</span>
 				</li>
 			{/each}
 		</ol>
@@ -141,12 +171,70 @@
 		line-height: 1.25;
 	}
 
+	.quiz-side {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		flex: none;
+	}
+
 	.quiz-rating {
 		flex: none;
 		font-size: 0.92rem;
 		font-weight: 700;
 		color: #2f7d4f;
 		font-variant-numeric: tabular-nums;
+	}
+
+	.run-button {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 2.35rem;
+		height: 2.35rem;
+		border: 1px solid #cfdcf3;
+		border-radius: 50%;
+		background: #fff;
+		color: #2f5fa8;
+		text-decoration: none;
+	}
+
+	.run-button:active {
+		transform: scale(0.96);
+	}
+
+	.run-ring {
+		background: #eef3fc;
+	}
+
+	.play {
+		width: 0;
+		height: 0;
+		margin-left: 0.16rem;
+		border-top: 0.4rem solid transparent;
+		border-bottom: 0.4rem solid transparent;
+		border-left: 0.64rem solid #2f5fa8;
+	}
+
+	.ring {
+		width: 1.55rem;
+		height: 1.55rem;
+		transform: rotate(-90deg);
+	}
+
+	.ring-track,
+	.ring-fill {
+		fill: none;
+		stroke-width: 3.4;
+	}
+
+	.ring-track {
+		stroke: #d5e2f8;
+	}
+
+	.ring-fill {
+		stroke: #2f5fa8;
+		stroke-linecap: round;
 	}
 
 	.status {

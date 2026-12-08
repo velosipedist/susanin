@@ -151,6 +151,126 @@ export type QuizListResponse = {
 	quizzes: QuizSummary[];
 };
 
+/** One Option as a run screen sees it; Blind payloads never carry correctness. */
+export type QuizOptionView = {
+	id: number;
+	text: string;
+};
+
+/** One Slot's four Options in their stored, stable order. */
+export type QuizSlotView = {
+	position: number;
+	options: QuizOptionView[];
+};
+
+/** One Question with either Slots or four whole-answer Options. */
+export type QuizQuestionView = {
+	number: number;
+	text: string;
+	slots: QuizSlotView[];
+	/** Whole-answer Options for a Slot-less Question; empty when Slots exist. */
+	options: QuizOptionView[];
+};
+
+/** A chosen Option: a Slot position, or null for a Slot-less whole answer. */
+export type QuizReplyChoice = {
+	slot: number | null;
+	optionId: number;
+};
+
+/** One run's stored replies, keyed by Question number. */
+export type QuizRunReplies = Record<string, QuizReplyChoice[]>;
+
+/** The full run payload shared by Blind and Feedback run screens. */
+export type QuizRunView = {
+	code: string;
+	name: string;
+	status: QuizRunStatus;
+	answered: number;
+	total: number;
+	questions: QuizQuestionView[];
+	replies: QuizRunReplies;
+};
+
+/** The reply body for one Question: exactly one choice per expected blank. */
+export type QuizReplyBody = {
+	choices: QuizReplyChoice[];
+};
+
+/** Counts only: a Blind Result never names the Questions that failed. */
+export type QuizResultCounts = {
+	correct: number;
+	failed: number;
+	total: number;
+};
+
+/** The shape a reply rule needs: Slots in stored order, or none. */
+export type QuizQuestionShape = {
+	slots: readonly { position: number }[];
+};
+
+/** Slot positions to answer, or the single whole-answer null for a Slot-less Question. */
+export function questionSlotPositions(question: QuizQuestionShape): (number | null)[] {
+	return question.slots.length === 0 ? [null] : question.slots.map((slot) => slot.position);
+}
+
+/**
+ * True only when the reply has exactly one choice for every Slot, or exactly
+ * one whole answer for a Slot-less Question, and no choice for anything else.
+ */
+export function replyChoicesComplete(
+	question: QuizQuestionShape,
+	choices: readonly QuizReplyChoice[]
+): boolean {
+	const expected = questionSlotPositions(question);
+	if (choices.length !== expected.length) return false;
+
+	const seen = new Set<number | null>();
+	for (const choice of choices) {
+		if (!expected.includes(choice.slot) || seen.has(choice.slot)) return false;
+		seen.add(choice.slot);
+	}
+
+	return true;
+}
+
+/** The next unanswered Question after `currentIndex`, wrapping at the end. */
+export function nextUnansweredIndex(
+	questionCount: number,
+	currentIndex: number,
+	answered: readonly boolean[]
+): number | null {
+	for (let step = 1; step <= questionCount; step += 1) {
+		const candidate = (currentIndex + step) % questionCount;
+		if (!answered[candidate]) return candidate;
+	}
+	return null;
+}
+
+/** The first unanswered Question when a run starts or resumes; null when none. */
+export function firstUnansweredIndex(answered: readonly boolean[]): number | null {
+	const index = answered.findIndex((value) => !value);
+	return index === -1 ? null : index;
+}
+
+/** The Finish predicate: every Question is fully replied. */
+export function finishReady(answered: readonly boolean[]): boolean {
+	return answered.length > 0 && answered.every(Boolean);
+}
+
+/** The list ring's fraction: answered Questions over total, clamped to 0–1. */
+export function runProgressFraction(answered: number, total: number): number {
+	if (total <= 0) return 0;
+	return Math.min(1, Math.max(0, answered / total));
+}
+
+/** Blind and Feedback result counts from each Question's all-or-nothing correctness. */
+export function quizResultCounts(correctByQuestion: readonly boolean[]): QuizResultCounts {
+	const correct = correctByQuestion.filter(Boolean).length;
+	const total = correctByQuestion.length;
+	return { correct, failed: total - correct, total };
+}
+
 /**
  * The Rating is the share of Questions answered right in the latest completed
  * Blind Result, rounded to a whole percentage. No completed result means no

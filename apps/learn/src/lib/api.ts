@@ -2,6 +2,10 @@ import type {
 	GroupRunKind,
 	HomeResponse,
 	QuizListResponse,
+	QuizReplyBody,
+	QuizReplyChoice,
+	QuizResultCounts,
+	QuizRunView,
 	Run,
 	SectionListResponse,
 	SectionRun,
@@ -65,6 +69,105 @@ export async function loadSectionList(): Promise<SectionListResult> {
 /** Reads every installed Quiz with this learner's Blind and Feedback summaries. */
 export async function loadQuizList(): Promise<QuizListResult> {
 	return loadLearnerList<QuizListResponse>('/api/quizzes');
+}
+
+export type QuizRunLoadResult =
+	| { status: 'ready'; run: QuizRunView }
+	| { status: SessionStatus | 'not-found' | 'unavailable' };
+
+export type QuizReplyResult =
+	| { status: 'ready'; run: QuizRunView }
+	| { status: SessionStatus | 'rejected' | 'locked' | 'unavailable' };
+
+export type QuizFinishResult =
+	| { status: 'ready'; counts: QuizResultCounts }
+	| { status: SessionStatus | 'incomplete' | 'locked' | 'unavailable' };
+
+/** Opens a session, then starts or resumes a Blind Run for one Quiz. */
+export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
+	return sessionRun(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, { method: 'POST' });
+}
+
+/** Opens a session, then discards the unfinished Blind Run's replies. */
+export async function restartBlindRun(code: string): Promise<QuizRunLoadResult> {
+	return sessionRun(`/api/quizzes/${encodeURIComponent(code)}/blind-run/restart`, {
+		method: 'POST'
+	});
+}
+
+/** Writes one complete Question reply; Blind replies stay editable until finish. */
+export async function saveBlindReply(
+	code: string,
+	questionNumber: number,
+	choices: QuizReplyChoice[]
+): Promise<QuizReplyResult> {
+	const response = await request(
+		`/api/quizzes/${encodeURIComponent(code)}/blind-run/questions/${questionNumber}`,
+		{
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ choices } satisfies QuizReplyBody)
+		}
+	);
+
+	if (response.ok) return { status: 'ready', run: (await response.json()) as QuizRunView };
+
+	switch (response.status) {
+		case 400:
+			return { status: 'rejected' };
+		case 401:
+			return { status: 'signed-out' };
+		case 403:
+			return { status: await authFailure(response) };
+		case 409:
+			return { status: 'locked' };
+		default:
+			return { status: 'unavailable' };
+	}
+}
+
+/** Finishes a fully answered Blind Run and returns its counts only. */
+export async function finishBlindRun(code: string): Promise<QuizFinishResult> {
+	const response = await request(`/api/quizzes/${encodeURIComponent(code)}/blind-run/finish`, {
+		method: 'POST'
+	});
+
+	if (response.ok) {
+		return { status: 'ready', counts: (await response.json()) as QuizResultCounts };
+	}
+
+	switch (response.status) {
+		case 401:
+			return { status: 'signed-out' };
+		case 403:
+			return { status: await authFailure(response) };
+		case 409: {
+			const body = (await response.json().catch(() => null)) as { error?: string } | null;
+			return { status: body?.error === 'run-completed' ? 'locked' : 'incomplete' };
+		}
+		default:
+			return { status: 'unavailable' };
+	}
+}
+
+/** Opens a session, then reads one Blind Run response with mapped failures. */
+async function sessionRun(path: string, init: RequestInit): Promise<QuizRunLoadResult> {
+	const session = await openSession();
+	if (session !== 'ok') return { status: session };
+
+	const response = await request(path, init);
+	if (response.ok) return { status: 'ready', run: (await response.json()) as QuizRunView };
+
+	switch (response.status) {
+		case 401:
+			return { status: 'signed-out' };
+		case 403:
+			return { status: await authFailure(response) };
+		case 404:
+			return { status: 'not-found' };
+		default:
+			return { status: 'unavailable' };
+	}
 }
 
 /** Opens a session, then reads one learner list, mapping auth failures. */
