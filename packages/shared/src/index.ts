@@ -87,6 +87,15 @@ export type SectionRun = {
 	cards: TopicCard[];
 };
 
+/** A Quiz run is either still open for replies or finished. */
+export const QUIZ_RUN_STATUSES = ['incomplete', 'completed'] as const;
+
+export type QuizRunStatus = (typeof QUIZ_RUN_STATUSES)[number];
+
+export function isQuizRunStatus(value: unknown): value is QuizRunStatus {
+	return isOneOf(QUIZ_RUN_STATUSES, value);
+}
+
 /** How a run was started: a whole group, its gaps, or one section on its own. */
 export const RUN_KINDS = ['learn-new', 'repeat-gaps', 'section'] as const;
 

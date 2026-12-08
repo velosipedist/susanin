@@ -8,6 +8,13 @@
       "when": 1794919814323,
       "tag": "0000_cynical_george_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796751228915,
+      "tag": "0001_goofy_miracleman",
+      "breakpoints": true
     }
   ]
 }

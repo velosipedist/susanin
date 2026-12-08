@@ -32,7 +32,9 @@ start with [Installing the Tour](#installing-the-tour) and the
   reads the account, its group and the group's sections from `GET /api/home`.
 - The root route is a hub with two entries: **Tours** and **Quizzes**. Tours
   opens the study home at `/tours`; Quizzes opens `/quizzes`, which shows a clear
-  empty state until a Quiz is installed.
+  empty state until a Quiz is installed. Quizzes are installed from their YAML
+  file with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape and
+  every rerun rule are specified in [docs/quiz-format.md](docs/quiz-format.md).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
   new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the
@@ -495,7 +497,38 @@ the command to run first.
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure — the five Groups A–E |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's Questions, Slots, Options, Blind Runs, Feedback Runs and replies | Other Quizzes, the Tour, Accounts and Group memberships |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+
+## Installing a Quiz
+
+One YAML file is the source of truth for one Quiz. It carries a stable,
+URL-safe `quiz_code`, a display `name`, and numbered Questions in one of three
+forms: `answer` (single-Slot shorthand), `slots` (one or more marked Slots), or
+`choice` (no Slots, four whole-answer Options). Each Slot or `choice` needs
+exactly three Distractors before it is playable; generation is a separate,
+file-only step (`quiz:parse:distractors`, specified in
+[docs/quiz-format.md](docs/quiz-format.md)).
+
+```sh
+pnpm db:init --dev
+pnpm quiz:persist --dev --file path/to/quiz.yaml
+pnpm quiz:persist --prod --file path/to/quiz.yaml
+```
+
+Persist is deterministic: no model, no network. In one transaction it upserts
+the Quiz by `quiz_code`, replaces its display name, upserts Questions by
+`number`, replaces their Slots and Options, deletes Questions absent from the
+file, and deletes every Blind Run, Feedback Run and reply of that Quiz for every
+learner. Other Quizzes, Accounts, Group memberships and Tour content are kept.
+Option order is assigned once at persist using a deterministic shuffle, so it is
+stable across retries and resumes. A changed `quiz_code` creates a different
+Quiz and leaves the old one untouched.
+
+Dev never prompts. On prod, persist shows the exact Questions added, updated
+and deleted plus the learners, runs and replies it will destroy, and requires
+typing `prod`; any other answer or EOF aborts nonzero with nothing written. A
+missing or uninitialized database refuses and points at `db:init`.
 
 ### First boot on the VPS
 
@@ -597,8 +630,8 @@ the no-prompt path for a reorder, side change or rename, appended empty topics
 producing no card, dragged order reaching cards at once, and deletion with and
 without states and its Keep/Reset gate.
 
-The four command entry points are tested as real subprocesses in temporary
-working directories:
+The command entry points are tested as real subprocesses in temporary working
+directories:
 
 - `db:init`: first dev and prod init, additive reruns over an installed database,
   `--wipe` down to Groups-only, the runnable Groups-only state walked through the
@@ -618,6 +651,12 @@ working directories:
   Sections, progress reset with accounts and memberships kept, present/absent/null
   Group values, missing Groups, invalid Content files, dev without a prompt, and
   the prod typed confirmation's accept/reject/abort flows.
+- `quiz:persist`: required flags and file, valid and invalid YAML, added,
+  updated and deleted Questions, Slot and choice shapes, stable Option order,
+  per-Quiz progress reset with other Quizzes untouched, missing Distractors
+  pointing at `quiz:parse:distractors`, missing or uninitialized databases, dev
+  without a prompt, and the prod typed confirmation's accept/reject/abort
+  flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
@@ -659,5 +698,6 @@ shapes.
 | `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable Sides cache |
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install one Quiz from its YAML file and reset that Quiz's progress |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

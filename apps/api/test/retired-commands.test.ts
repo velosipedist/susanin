@@ -31,6 +31,13 @@ describe('retired provisioning and extraction commands', () => {
 		}
 	});
 
+	it('exposes quiz:persist at the root and in the API package', () => {
+		for (const path of [ROOT_PACKAGE, API_PACKAGE]) {
+			const { scripts } = readJson(path);
+			expect(scripts['quiz:persist']).toBeTypeOf('string');
+		}
+	});
+
 	it('removes the retired CLI entry points', () => {
 		for (const path of [
 			'../src/extract/cli.ts',
