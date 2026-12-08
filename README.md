@@ -30,10 +30,15 @@ start with [Installing the Tour](#installing-the-tour) and the
   **Open Susanin** button appears.
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
   reads the account, its group and the group's sections from `GET /api/home`.
-- The home layout is the B layout from the prototype: the Telegram first name
-  (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the in-scope stops with bars and percentages, and the pinned
-  **All N sections** footer, where N is the filled-Section count (hidden at zero).
+- The root route is a hub with two entries: **Tours** and **Quizzes**. Tours
+  opens the study home at `/tours`; Quizzes opens `/quizzes`, which shows a clear
+  empty state until a Quiz is installed.
+- The Tours home layout is the B layout from the prototype: the Telegram first
+  name (one line; half size above 15 characters), overall percentage, **Learn
+  new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the
+  pinned **All N sections** footer, where N is the filled-Section count (hidden
+  at zero). The `?section=N` deep link opens that Section's run and clears the
+  query back to `/tours`.
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
   reveal control, Next and Back. A complete card is written atomically; a partial
@@ -45,10 +50,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   boundaries, and exhausting a run returns home to a green, dismissible
   run-finished note under the overall progress bar. Repeat with no gaps stays home
   with a nothing-to-repeat message.
-- **All N sections** opens the full list of filled Sections without pagination.
-  Every row shows its number, name, progress bar and counts, marks whether it is
-  in the learner's group, and starts the same single-section run when tapped.
-  Sections with no authored content are not shown to learners.
+- **All N sections** opens the full list of filled Sections at `/tours/sections`
+  without pagination. Every row shows its number, name, progress bar and counts,
+  marks whether it is in the learner's group, and starts the same
+  single-section run when tapped. Sections with no authored content are not
+  shown to learners.
 - Content is installed explicitly through the four-step pipeline: `db:init`
   provisions structure, `tour:parse:sides` and `tour:parse:topics` build the
   Content file, and `tour:persist` replaces the database's tour content from it.
@@ -280,9 +286,10 @@ pnpm dev
 ```
 
 Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
-must be opened inside Telegram because the home requires a signed-in account:
-the only sign-in is the real Telegram `initData` exchange. There is no browser
-demo sign-in; a plain browser stays signed out and points back to the bot. For
+must be opened inside Telegram because the study screens require a signed-in
+account: the only sign-in is the real Telegram `initData` exchange. There is no
+browser demo sign-in; a plain browser stays signed out and points back to the
+bot. For
 a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
 real Mini App through the VPS.
 
@@ -347,9 +354,10 @@ mode is gone, so there is no fake-account shortcut
 3. **Onboard through the real bot.** In Telegram: `/start`, the Invite Code
    from `.env`, then a Group A–E, then the single **Open Susanin** button. The
    Mini App opens inside Telegram with the Group's Scope.
-4. **Train.** Walk **Learn new** or a single Section, grade Fields with
-   Remember / Forgot, and watch the Field States change: the home percentages
-   and Section bars move, and **Repeat gaps** picks up the Unlearned Fields.
+4. **Train.** Open **Tours** from the hub, then walk **Learn new** or a single
+   Section. Grade Fields with Remember / Forgot, and watch the Field States
+   change: the Tours percentages and Section bars move, and **Repeat gaps**
+   picks up the Unlearned Fields.
 5. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
    real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
    and verify the dashboard counts and the people list's touched-Section
