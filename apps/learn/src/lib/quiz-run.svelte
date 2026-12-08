@@ -50,7 +50,7 @@
 	let showExit = $state(false);
 	let showFinish = $state(false);
 	let showRestart = $state(false);
-	let finished = $state<{ name: string; counts: QuizResultCounts; mode: Mode } | null>(null);
+	let finished = $state<{ name: string; counts: QuizResultCounts } | null>(null);
 
 	onMount(async () => {
 		if (!code) {
@@ -187,6 +187,28 @@
 		return empty[0] ?? null;
 	}
 
+	/** Focuses the next unfilled Slot or asks for a whole answer; false when not ready. */
+	function ensureAnswered(): boolean {
+		const item = question;
+		if (!item) return false;
+
+		if (item.slots.length > 0) {
+			const empty = unfilledSlots(item, currentChoices);
+			if (empty.length > 0) {
+				activeSlot = nextUnfilledSlot(item, currentChoices, activeSlot);
+				return false;
+			}
+			return true;
+		}
+
+		if (!currentComplete) {
+			promptOptions = true;
+			error = 'Choose one Option for this Question.';
+			return false;
+		}
+		return true;
+	}
+
 	function focusFirstUnfilled() {
 		const item = question;
 		if (!item || item.slots.length === 0) {
@@ -260,8 +282,8 @@
 		}
 	}
 
-	/** Saves the current Question when it is fully answered; partial ones stay local. */
-	async function saveQuestion(): Promise<boolean> {
+	/** Saves the current Blind Question when it is fully answered; partial ones stay local. */
+	async function saveBlindQuestion(): Promise<boolean> {
 		const item = question;
 		if (!run || !item) return false;
 
@@ -280,10 +302,10 @@
 		return false;
 	}
 
-	async function ensureCurrentSaved(): Promise<boolean> {
+	async function ensureBlindSaved(): Promise<boolean> {
 		if (!currentComplete) return true;
 		busy = true;
-		const saved = await saveQuestion();
+		const saved = await saveBlindQuestion();
 		busy = false;
 		return saved;
 	}
@@ -295,36 +317,24 @@
 
 	async function blindNext() {
 		const item = question;
-		if (!run || !item || busy) return;
-
-		if (item.slots.length > 0) {
-			const empty = unfilledSlots(item, currentChoices);
-			if (empty.length > 0) {
-				activeSlot = nextUnfilledSlot(item, currentChoices, activeSlot);
-				return;
-			}
-		} else if (!currentComplete) {
-			promptOptions = true;
-			error = 'Choose one Option for this Question.';
-			return;
-		}
+		if (!run || !item || busy || !ensureAnswered()) return;
 
 		busy = true;
 		error = '';
-		const saved = await saveQuestion();
+		const saved = await saveBlindQuestion();
 		if (!saved) {
 			busy = false;
 			return;
 		}
 
-		const flags = answeredFlags(run!, replies);
+		const flags = answeredFlags(run, replies);
 		if (finishReady(flags)) {
 			showFinish = true;
 			busy = false;
 			return;
 		}
 
-		const nextIndex = nextUnansweredIndex(run!.questions.length, index, flags);
+		const nextIndex = nextUnansweredIndex(run.questions.length, index, flags);
 		if (nextIndex !== null) openQuestion(nextIndex);
 		busy = false;
 	}
@@ -335,17 +345,7 @@
 		if (!run || !item || busy) return;
 
 		if (!currentReveal) {
-			if (item.slots.length > 0) {
-				const empty = unfilledSlots(item, currentChoices);
-				if (empty.length > 0) {
-					activeSlot = nextUnfilledSlot(item, currentChoices, activeSlot);
-					return;
-				}
-			} else if (!currentComplete) {
-				promptOptions = true;
-				error = 'Choose one Option for this Question.';
-				return;
-			}
+			if (!ensureAnswered()) return;
 
 			busy = true;
 			error = '';
@@ -362,7 +362,7 @@
 
 		const flags = answeredFlags(run, replies);
 		if (finishReady(flags)) {
-			await finishFeedback();
+			await finishRun();
 			return;
 		}
 
@@ -376,14 +376,14 @@
 			openQuestion(index - 1);
 			return;
 		}
-		const saved = await ensureCurrentSaved();
+		const saved = await ensureBlindSaved();
 		if (!saved) return;
 		openQuestion(index - 1);
 	}
 
 	async function skip() {
 		if (!run || busy || allAnswered) return;
-		const saved = await ensureCurrentSaved();
+		const saved = await ensureBlindSaved();
 		if (!saved) return;
 
 		const flags = answeredFlags(run, replies);
@@ -398,7 +398,7 @@
 			await goto(resolve('/quizzes'));
 			return;
 		}
-		const saved = await ensureCurrentSaved();
+		const saved = await ensureBlindSaved();
 		if (!saved) return;
 		await goto(resolve('/quizzes'));
 	}
@@ -422,39 +422,23 @@
 	async function confirmFinish() {
 		if (!run || busy) return;
 		showFinish = false;
-		busy = true;
-		error = '';
-
-		const name = run.name;
-		const result = await finishBlindRun(run.code);
-		busy = false;
-
-		if (result.status === 'ready') {
-			finished = { name, counts: result.counts, mode };
-			run = null;
-			return;
-		}
-
-		if (result.status === 'incomplete') {
-			error = 'Answer every Question before finishing.';
-		} else if (result.status === 'locked') {
-			error = 'This Blind Run is already finished.';
-		} else {
-			error = loadFailure(result.status);
-		}
+		await finishRun();
 	}
 
-	async function finishFeedback() {
+	async function finishRun() {
 		if (!run || busy) return;
 		busy = true;
 		error = '';
 
 		const name = run.name;
-		const result = await finishFeedbackRun(run.code);
+		const result =
+			mode === 'feedback'
+				? await finishFeedbackRun(run.code)
+				: await finishBlindRun(run.code);
 		busy = false;
 
 		if (result.status === 'ready') {
-			finished = { name, counts: result.counts, mode };
+			finished = { name, counts: result.counts };
 			run = null;
 			return;
 		}
@@ -462,7 +446,10 @@
 		if (result.status === 'incomplete') {
 			error = 'Answer every Question before finishing.';
 		} else if (result.status === 'locked') {
-			error = 'This Feedback Run is already finished.';
+			error =
+				mode === 'feedback'
+					? 'This Feedback Run is already finished.'
+					: 'This Blind Run is already finished.';
 		} else {
 			error = loadFailure(result.status);
 		}
@@ -508,7 +495,7 @@
 <main class="result">
 	<header class="result-header">
 		<p class="eyebrow">
-			{finished.mode === 'feedback' ? 'Feedback complete' : 'Blind Run complete'}
+			{mode === 'feedback' ? 'Feedback complete' : 'Blind Run complete'}
 		</p>
 		<h1>{finished.name}</h1>
 	</header>
@@ -525,7 +512,7 @@
 	</section>
 
 	<div class="result-actions">
-		{#if finished.mode === 'blind' && finished.counts.failed > 0}
+		{#if mode === 'blind' && finished.counts.failed > 0}
 			<a class="result-learn" href={resolve('/quizzes/[code]/learn', { code })}>
 				Learn Failures
 			</a>

@@ -351,10 +351,12 @@ describe('Feedback Run over HTTP', () => {
 			correct: true,
 			correctOptionId: null
 		});
+		const question2 = questionAt(api, 2);
+		const secondSlotOption = optionFor(api, question2.id, slotsOf(api, question2.id)[1].id, true);
 		expect(afterSlotted.reveals['2'].choices[1]).toEqual({
 			slot: 2,
 			correct: false,
-			correctOptionId: optionFor(api, questionAt(api, 2).id, slotsOf(api, questionAt(api, 2).id)[1].id, true).id
+			correctOptionId: secondSlotOption.id
 		});
 
 		const duplicate = await writeFeedbackReply(api, cookie, 2, choicesFor(api, 2, true));
@@ -406,12 +408,10 @@ describe('Feedback Run over HTTP', () => {
 		expect(unfinished.status).toBe(409);
 		expect(await unfinished.json()).toEqual({ error: 'run-incomplete' });
 
-		expect((await writeFeedbackReply(api, cookie, 2, choicesFor(api, 2, true))).status).toBe(
-			200
-		);
-		expect((await writeFeedbackReply(api, cookie, 4, choicesFor(api, 4, false))).status).toBe(
-			200
-		);
+		const firstReply = await writeFeedbackReply(api, cookie, 2, choicesFor(api, 2, true));
+		expect(firstReply.status).toBe(200);
+		const secondReply = await writeFeedbackReply(api, cookie, 4, choicesFor(api, 4, false));
+		expect(secondReply.status).toBe(200);
 
 		const finished = await finishFeedback(api, cookie);
 		expect(finished.status).toBe(200);

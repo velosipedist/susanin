@@ -9,8 +9,7 @@ import {
 	type QuizFeedbackRunView,
 	type QuizReplyChoice,
 	type QuizResultCounts,
-	type QuizRunReplies,
-	type QuizRunStatus
+	type QuizRunReplies
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import {
@@ -24,9 +23,10 @@ import {
 import {
 	choiceSlot,
 	findQuiz,
-	loadReplies as loadBlindReplies,
+	loadBlindReplies,
 	loadStoredQuestions,
 	questionCorrect,
+	repliesByQuestion,
 	toQuestionView,
 	validateChoices,
 	type QuizRow,
@@ -84,7 +84,7 @@ function findFeedbackRun(
 	return { id: row.id, status: row.status, blindRunId: row.blindRunId };
 }
 
-/** The latest completed Blind Result, or undefined when there is none. */
+/** The completed Blind Result, or undefined when there is none. */
 function findCompletedBlindRun(
 	db: SusaninDatabase,
 	quizId: number,
@@ -130,9 +130,8 @@ function failedQuestionIds(
 	return loadStoredQuestions(db, quizId)
 		.filter((question) => {
 			const choices = replies[String(question.number)] ?? [];
-			return !(
-				replyChoicesComplete(question, choices) && questionCorrect(question, choices)
-			);
+			if (!replyChoicesComplete(question, choices)) return true;
+			return !questionCorrect(question, choices);
 		})
 		.map((question) => question.id);
 }
@@ -226,8 +225,7 @@ export function writeFeedbackReply(
 
 	const snapshot = new Set(loadSnapshotQuestionIds(db, run.id));
 	const question = loadStoredQuestions(db, quiz.id).find(
-		(candidate) =>
-			candidate.number === input.questionNumber && snapshot.has(candidate.id)
+		(candidate) => candidate.number === input.questionNumber && snapshot.has(candidate.id)
 	);
 	if (!question) return failure('question-not-found', 404);
 
@@ -362,7 +360,7 @@ function revealQuestion(
 	};
 }
 
-/** Stored Feedback replies keyed by Question number, with whole answers carrying a null Slot. */
+/** Stored Feedback replies keyed by Question number. */
 function loadFeedbackReplies(db: SusaninDatabase, runId: number): QuizRunReplies {
 	const rows = db
 		.select({
@@ -377,13 +375,5 @@ function loadFeedbackReplies(db: SusaninDatabase, runId: number): QuizRunReplies
 		.orderBy(quizQuestions.number, quizSlots.position)
 		.all();
 
-	const replies: QuizRunReplies = {};
-	for (const row of rows) {
-		const key = String(row.questionNumber);
-		const list = replies[key];
-		const choice: QuizReplyChoice = { slot: row.slotPosition ?? null, optionId: row.optionId };
-		if (list) list.push(choice);
-		else replies[key] = [choice];
-	}
-	return replies;
+	return repliesByQuestion(rows);
 }

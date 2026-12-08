@@ -15,6 +15,20 @@
 	const message = $derived(statusMessage(result?.status ?? null, 'Loading your quizzes…'));
 </script>
 
+{#snippet progressRing(answered: number, total: number)}
+	<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+		<circle class="ring-track" cx="18" cy="18" r="15"></circle>
+		<circle
+			class="ring-fill"
+			cx="18"
+			cy="18"
+			r="15"
+			pathLength="100"
+			stroke-dasharray={`${runProgressFraction(answered, total) * 100} 100`}
+		></circle>
+	</svg>
+{/snippet}
+
 <svelte:head>
 	<title>Susanin · Quizzes</title>
 </svelte:head>
@@ -57,20 +71,7 @@
 								: `Start Quiz Run: ${quiz.name}`}
 						>
 							{#if quiz.blind.status === 'incomplete'}
-								<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
-									<circle class="ring-track" cx="18" cy="18" r="15"></circle>
-									<circle
-										class="ring-fill"
-										cx="18"
-										cy="18"
-										r="15"
-										pathLength="100"
-										stroke-dasharray={`${runProgressFraction(
-											quiz.blind.answered,
-											quiz.blind.total
-										) * 100} 100`}
-									></circle>
-								</svg>
+								{@render progressRing(quiz.blind.answered, quiz.blind.total)}
 							{:else}
 								<span class="play" aria-hidden="true"></span>
 							{/if}
@@ -86,20 +87,7 @@
 									: `Start Learning: ${quiz.name}`}
 							>
 								{#if quiz.feedback.status === 'incomplete' && quiz.feedback.answered > 0}
-									<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
-										<circle class="ring-track" cx="18" cy="18" r="15"></circle>
-										<circle
-											class="ring-fill"
-											cx="18"
-											cy="18"
-											r="15"
-											pathLength="100"
-											stroke-dasharray={`${runProgressFraction(
-												quiz.feedback.answered,
-												quiz.feedback.total
-											) * 100} 100`}
-										></circle>
-									</svg>
+									{@render progressRing(quiz.feedback.answered, quiz.feedback.total)}
 								{:else}
 									<svg class="learn-glyph" viewBox="0 0 24 24" aria-hidden="true">
 										<path

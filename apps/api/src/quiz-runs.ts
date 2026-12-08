@@ -25,8 +25,8 @@ import {
 export type QuizRow = { id: number; code: string; name: string };
 export type RunRow = { id: number; status: QuizRunStatus };
 
-export type StoredOption = { id: number; text: string; isCorrect: boolean };
-export type StoredSlot = { id: number; position: number; options: StoredOption[] };
+type StoredOption = { id: number; text: string; isCorrect: boolean };
+type StoredSlot = { id: number; position: number; options: StoredOption[] };
 export type StoredQuestion = {
 	id: number;
 	number: number;
@@ -34,7 +34,7 @@ export type StoredQuestion = {
 	slots: StoredSlot[];
 	wholeOptions: StoredOption[];
 };
-export type ResolvedChoice = { slotId: number | null; optionId: number };
+type ResolvedChoice = { slotId: number | null; optionId: number };
 
 type BlindRuns = { incomplete?: RunRow; completed?: RunRow };
 
@@ -239,7 +239,7 @@ export function finishBlindRun(
 	if (!run) return missingIncompleteRun(runs);
 
 	const questions = loadStoredQuestions(db, quiz.id);
-	const replies = loadReplies(db, run.id);
+	const replies = loadBlindReplies(db, run.id);
 	const answered = questions.map((question) =>
 		replyChoicesComplete(question, replies[String(question.number)] ?? [])
 	);
@@ -315,7 +315,7 @@ export function questionCorrect(
 
 function loadPayload(db: SusaninDatabase, quiz: QuizRow, run: RunRow): QuizRunView {
 	const questions = loadStoredQuestions(db, quiz.id);
-	return buildPayload(quiz, run, questions, loadReplies(db, run.id));
+	return buildPayload(quiz, run, questions, loadBlindReplies(db, run.id));
 }
 
 function buildPayload(
@@ -422,8 +422,27 @@ export function loadStoredQuestions(db: SusaninDatabase, quizId: number): Stored
 	return questionRows.map((row) => questions.get(row.id)!);
 }
 
-/** Stored Blind replies keyed by Question number, with whole answers carrying a null Slot. */
-export function loadReplies(db: SusaninDatabase, runId: number): QuizRunReplies {
+type StoredReplyRow = {
+	questionNumber: number;
+	slotPosition: number | null;
+	optionId: number;
+};
+
+/** Groups stored reply rows by Question number, with whole answers carrying a null Slot. */
+export function repliesByQuestion(rows: readonly StoredReplyRow[]): QuizRunReplies {
+	const replies: QuizRunReplies = {};
+	for (const row of rows) {
+		const key = String(row.questionNumber);
+		const choice: QuizReplyChoice = { slot: row.slotPosition ?? null, optionId: row.optionId };
+		const list = replies[key];
+		if (list) list.push(choice);
+		else replies[key] = [choice];
+	}
+	return replies;
+}
+
+/** Stored Blind replies keyed by Question number. */
+export function loadBlindReplies(db: SusaninDatabase, runId: number): QuizRunReplies {
 	const rows = db
 		.select({
 			questionNumber: quizQuestions.number,
@@ -437,13 +456,5 @@ export function loadReplies(db: SusaninDatabase, runId: number): QuizRunReplies 
 		.orderBy(quizQuestions.number, quizSlots.position)
 		.all();
 
-	const replies: QuizRunReplies = {};
-	for (const row of rows) {
-		const key = String(row.questionNumber);
-		const list = replies[key];
-		const choice: QuizReplyChoice = { slot: row.slotPosition ?? null, optionId: row.optionId };
-		if (list) list.push(choice);
-		else replies[key] = [choice];
-	}
-	return replies;
+	return repliesByQuestion(rows);
 }

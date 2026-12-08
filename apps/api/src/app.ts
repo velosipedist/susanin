@@ -43,6 +43,7 @@ import {
 	loadFeedbackRun,
 	startFeedbackRun,
 	writeFeedbackReply,
+	type FeedbackFinishOutcome,
 	type FeedbackRunFailure,
 	type FeedbackRunOutcome
 } from './feedback-runs';
@@ -52,6 +53,7 @@ import {
 	restartBlindRun,
 	startBlindRun,
 	writeBlindReply,
+	type BlindFinishOutcome,
 	type BlindRunFailure,
 	type BlindRunOutcome
 } from './quiz-runs';
@@ -113,26 +115,25 @@ const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
 const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
 
-/** Maps a Blind Run failure to the learner API's `{ error }` convention. */
-function blindFailureResponse(c: Context, result: BlindRunFailure): Response {
+type RunFailure = BlindRunFailure | FeedbackRunFailure;
+type RunOutcome = BlindRunOutcome | FeedbackRunOutcome;
+type RunFinishOutcome = BlindFinishOutcome | FeedbackFinishOutcome;
+
+/** Maps a run failure to the learner API's `{ error }` convention. */
+function runFailureResponse(c: Context, result: RunFailure): Response {
 	return c.json({ error: result.error }, result.code);
 }
 
-/** Maps a Blind Run outcome to a run payload or the learner API's error convention. */
-function blindRunResponse(c: Context, result: BlindRunOutcome): Response {
-	if (result.status === 'error') return blindFailureResponse(c, result);
+/** Maps a run outcome to a run payload or the learner API's error convention. */
+function runResponse(c: Context, result: RunOutcome): Response {
+	if (result.status === 'error') return runFailureResponse(c, result);
 	return c.json(result.run);
 }
 
-/** Maps a Feedback Run failure to the learner API's `{ error }` convention. */
-function feedbackFailureResponse(c: Context, result: FeedbackRunFailure): Response {
-	return c.json({ error: result.error }, result.code);
-}
-
-/** Maps a Feedback Run outcome to a run payload or the learner API's error convention. */
-function feedbackRunResponse(c: Context, result: FeedbackRunOutcome): Response {
-	if (result.status === 'error') return feedbackFailureResponse(c, result);
-	return c.json(result.run);
+/** Maps a finished run's counts or the learner API's error convention. */
+function finishRunResponse(c: Context, result: RunFinishOutcome): Response {
+	if (result.status === 'error') return runFailureResponse(c, result);
+	return c.json(result.counts);
 }
 
 export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono {
@@ -211,7 +212,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			accountId: learner.account.id,
 			code: c.req.param('code')
 		});
-		return blindRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/blind-run', (c) => {
@@ -223,7 +224,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
-		return blindRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/blind-run/restart', (c) => {
@@ -235,7 +236,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
-		return blindRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.put('/api/quizzes/:code/blind-run/questions/:number', async (c) => {
@@ -258,7 +259,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			questionNumber,
 			choices: parsed.data.choices
 		});
-		return blindRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/blind-run/finish', (c) => {
@@ -270,11 +271,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
-
-		if (result.status === 'error') {
-			return blindFailureResponse(c, result);
-		}
-		return c.json(result.counts);
+		return finishRunResponse(c, result);
 	});
 
 	app.get('/api/quizzes/:code/feedback-run', (c) => {
@@ -285,7 +282,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			accountId: learner.account.id,
 			code: c.req.param('code')
 		});
-		return feedbackRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/feedback-run', (c) => {
@@ -297,7 +294,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
-		return feedbackRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.put('/api/quizzes/:code/feedback-run/questions/:number', async (c) => {
@@ -320,7 +317,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			questionNumber,
 			choices: parsed.data.choices
 		});
-		return feedbackRunResponse(c, result);
+		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/feedback-run/finish', (c) => {
@@ -332,11 +329,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
-
-		if (result.status === 'error') {
-			return feedbackFailureResponse(c, result);
-		}
-		return c.json(result.counts);
+		return finishRunResponse(c, result);
 	});
 
 	app.get('/api/runs/:kind', (c) => {
