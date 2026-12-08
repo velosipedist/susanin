@@ -1,14 +1,9 @@
 import { existsSync } from 'node:fs';
 import { confirmTypedProd } from '../confirm';
-import {
-	FILE_OPTION_USAGE,
-	INSTANCE_USAGE,
-	loadContentFile,
-	parseContentCliArgs
-} from '../content-cli';
+import { FILE_OPTION_USAGE, loadContentFile, parseContentCliArgs } from '../content-cli';
 import { openDatabase } from '../db';
 import { formatImportReport, importContent } from '../import/import-content';
-import { databaseFileFor } from '../instance';
+import { databaseFileFor, INSTANCE_USAGE } from '../instance';
 import {
 	destructionCounts,
 	formatDestructionSummary,

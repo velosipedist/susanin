@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { FIELD_KEYS, GROUPS, type Group } from '@susanin/shared';
 import type { SusaninDatabase } from '../db';
+import { countRows, fieldStateCounts } from '../db/counts';
 import { fieldStates, groupSections, groups, sections, topicFields, topics } from '../db/schema';
 import type { ContentFile } from './content';
 
@@ -37,8 +38,7 @@ export type ImportReport = {
 };
 
 export function countFieldStates(db: SusaninDatabase): number {
-	const row = db.select({ count: sql<number>`count(*)` }).from(fieldStates).get();
-	return row?.count ?? 0;
+	return countRows(db, fieldStates);
 }
 
 export type ProgressCounts = {
@@ -50,18 +50,12 @@ export type ProgressCounts = {
 
 /** The exact progress a --reset-progress wipe would destroy, for the prod prompt. */
 export function progressCounts(db: SusaninDatabase): ProgressCounts {
-	const rows = db
-		.select({ value: fieldStates.value, count: sql<number>`count(*)` })
-		.from(fieldStates)
-		.groupBy(fieldStates.value)
-		.all();
-	const learned = rows.find((row) => row.value === 'learned')?.count ?? 0;
-	const unlearned = rows.find((row) => row.value === 'unlearned')?.count ?? 0;
+	const counts = fieldStateCounts(db);
 	const accounts = db
 		.select({ count: sql<number>`count(distinct ${fieldStates.accountId})` })
 		.from(fieldStates)
 		.get();
-	return { total: learned + unlearned, learned, unlearned, accounts: accounts?.count ?? 0 };
+	return { ...counts, accounts: accounts?.count ?? 0 };
 }
 
 /**

@@ -16,6 +16,7 @@
     "api": "pnpm --filter @susanin/api dev",
     "import:content": "pnpm --filter @susanin/api import:content",
     "extract:content": "pnpm --filter @susanin/api extract:content",
+    "db:init": "pnpm --filter @susanin/api db:init",
     "db:reset": "pnpm --filter @susanin/api db:reset",
     "build": "pnpm --filter @susanin/learn build && pnpm --filter @susanin/admin build",
     "build:learn": "pnpm --filter @susanin/learn build",

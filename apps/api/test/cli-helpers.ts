@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { eq } from 'drizzle-orm';
-import type { Group } from '@susanin/shared';
+import { expect } from 'vitest';
+import { GROUPS, type Group } from '@susanin/shared';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import { ensureGroups } from '../src/db/groups';
 import {
@@ -206,6 +207,39 @@ export function addLearnerWithStates(
 		gradedAt: 2,
 		states: { what: verdict, when: verdict }
 	});
+}
+
+/**
+ * A walked-through database: two learners with verdicts, one grouped admin, one
+ * account still choosing its group, and a failed invite attempt.
+ */
+export function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
+	provisionFixture(cwd, file);
+	const { db, close } = openDatabase(file);
+	addLearnerWithStates(db, { telegramId: 9100, group: 'A', learned: true });
+	addLearnerWithStates(db, { telegramId: 9200, group: 'B', learned: false });
+	db.insert(accounts)
+		.values({ telegramId: 9300, displayName: 'Admin', groupName: 'C', isAdmin: true, createdAt: 1 })
+		.run();
+	db.insert(accounts)
+		.values({ telegramId: 9400, displayName: 'Awaiting group', groupName: null, createdAt: 1 })
+		.run();
+	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
+	close();
+}
+
+/** Asserts the database holds exactly the five Groups and no content or identity rows. */
+export function expectGroupsOnly(db: SusaninDatabase): void {
+	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
+		GROUPS.map((name) => ({ name }))
+	);
+	expect(db.select().from(accounts).all()).toEqual([]);
+	expect(db.select().from(fieldStates).all()).toEqual([]);
+	expect(db.select().from(inviteAttempts).all()).toEqual([]);
+	expect(db.select().from(sections).all()).toEqual([]);
+	expect(db.select().from(topics).all()).toEqual([]);
+	expect(db.select().from(topicFields).all()).toEqual([]);
+	expect(db.select().from(groupSections).all()).toEqual([]);
 }
 
 /** Every content and identity row, for asserting a database is untouched. */
