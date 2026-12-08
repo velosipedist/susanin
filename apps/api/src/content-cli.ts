@@ -68,12 +68,24 @@ export function parseContentCliArgs(
 
 		return { instance, filePath, flags };
 	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		console.error('');
-		console.error(usage);
-		process.exitCode = 1;
+		reportUsageError(error, usage);
 		return null;
 	}
+}
+
+/** Reports an argument error with the command's usage text and a failing exit code. */
+export function reportUsageError(error: unknown, usage: string): void {
+	console.error(error instanceof Error ? error.message : String(error));
+	console.error('');
+	console.error(usage);
+	process.exitCode = 1;
+}
+
+/** Reports an invalid Content file, naming its path and the offending lines. */
+export function reportInvalidContent(filePath: string, error: ContentFormatError): void {
+	console.error(`Invalid content file ${filePath}:`);
+	console.error(error.message);
+	process.exitCode = 1;
 }
 
 export type ContentLoadResult =
@@ -103,9 +115,7 @@ export function loadContentFile(filePath: string): ContentLoadResult {
 		return { status: 'loaded', content: parseContent(text) };
 	} catch (error) {
 		if (error instanceof ContentFormatError) {
-			console.error(`Invalid content file ${filePath}:`);
-			console.error(error.message);
-			process.exitCode = 1;
+			reportInvalidContent(filePath, error);
 			return { status: 'invalid' };
 		}
 		throw error;

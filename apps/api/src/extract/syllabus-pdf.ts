@@ -1,5 +1,5 @@
 import type { Side } from '@susanin/shared';
-import { MAX_SECTION_NUMBER } from '../import/content';
+import { parseSectionNumber } from '../import/content';
 import { filledPathBoxes } from './pdf-geometry';
 import {
 	clusterByBaseline,
@@ -33,7 +33,6 @@ const SUPPLEMENTARY_HEADER = /^supplementary\b/i;
 const RIGHT_HEADER = /^passengers?'?\s+right$/i;
 /** A numbered item's marker is a short arabic token ("1", "2.", "4.") set left of its name. */
 const ITEM_MARKER = /^\d{1,2}[.)]?$/;
-const SECTION_NUMBER = /^\d{1,2}$/;
 
 /**
  * Parses the Syllabus table PDF into the local Side cache. The table's vertical
@@ -107,9 +106,9 @@ function parsePage(
 	const markers: Array<{ y: number; number: number }> = [];
 	if (numberColumn) {
 		for (const item of items) {
-			if (!inColumn(item, numberColumn) || !SECTION_NUMBER.test(item.str.trim())) continue;
-			const number = Number(item.str.trim());
-			if (number >= 1 && number <= MAX_SECTION_NUMBER) markers.push({ y: item.y, number });
+			if (!inColumn(item, numberColumn)) continue;
+			const number = parseSectionNumber(item.str);
+			if (number !== null) markers.push({ y: item.y, number });
 		}
 	}
 	markers.sort((left, right) => right.y - left.y);

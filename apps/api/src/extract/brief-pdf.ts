@@ -1,5 +1,5 @@
 import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { MAX_SECTION_NUMBER } from '../import/content';
+import { parseSectionNumber } from '../import/content';
 import { filledPathBoxes, type Rect } from './pdf-geometry';
 import {
 	clusterByBaseline,
@@ -27,7 +27,7 @@ type Line = {
 	underlined: boolean;
 };
 
-const SECTION_HEADING = /^section\s+(\d{1,2})\s*[–—−-]\s*(.+)$/i;
+const SECTION_HEADING = /^section\s+(\d+)\s*[–—−-]\s*(.+)$/i;
 const BACK_MATTER =
 	/^(introduction|background|appendix|appendices|bibliography|glossary|index|references|further reading|sources)\b/i;
 const TOC_LEADER = /\.{3,}|…/;
@@ -218,13 +218,13 @@ function detectSections(lines: Line[]): ExtractedSection[] {
 	return [...sections.values()].sort((left, right) => left.number - right.number);
 }
 
-/** Recognises a standalone `Section N – name` line within the Tour's 1–25 range. */
+/** Recognises a standalone `Section N – name` line whose number is within the shared bound. */
 function readSectionHeading(text: string): { number: number; name: string } | null {
 	if (text.length > MAX_SECTION_HEADING_LENGTH || TOC_LEADER.test(text)) return null;
 	const match = SECTION_HEADING.exec(text);
 	if (!match) return null;
-	const number = Number(match[1]);
-	if (!Number.isInteger(number) || number < 1 || number > MAX_SECTION_NUMBER) return null;
+	const number = parseSectionNumber(match[1]);
+	if (number === null) return null;
 	const name = match[2].replace(/\s+/g, ' ').trim();
 	return name ? { number, name } : null;
 }

@@ -17,7 +17,8 @@ export type ContentTopic = {
 export type ContentSection = {
 	number: number;
 	name: string;
-	group: Group | null;
+	/** Absent when the file has no group key; null when it explicitly clears it. */
+	group?: Group | null;
 	topics: ContentTopic[];
 };
 
@@ -61,8 +62,20 @@ const topicSchema = z.strictObject({
 	fields: fieldsSchema.optional()
 });
 
-/** The Tour's Section numbers run 1–25; the Brief and Syllabus parsers detect the same range. */
-export const MAX_SECTION_NUMBER = 25;
+/** The generic Section-number bound shared by the Content file, Brief and Syllabus parsers. */
+export const MAX_SECTION_NUMBER = 999;
+
+/**
+ * Parses a Section number written in a Brief heading or Syllabus row, applying
+ * the Content file's bound so every document accepts the same range. Returns
+ * null for anything that is not an integer from 1 through MAX_SECTION_NUMBER.
+ */
+export function parseSectionNumber(token: string): number | null {
+	const trimmed = token.trim();
+	if (!/^\d+$/.test(trimmed)) return null;
+	const number = Number(trimmed);
+	return Number.isInteger(number) && number >= 1 && number <= MAX_SECTION_NUMBER ? number : null;
+}
 
 const sectionSchema = z.strictObject({
 	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),
@@ -119,12 +132,12 @@ export function parseContent(text: string): ContentFile {
 	return { sections: result.data.sections.map(toContentSection) };
 }
 
-/** Normalises one validated section; an absent group or topics list defaults. */
+/** Normalises one validated section; an absent group stays absent, not null. */
 function toContentSection(section: z.infer<typeof sectionSchema>): ContentSection {
 	return {
 		number: section.number,
 		name: section.name,
-		group: section.group ?? null,
+		...(section.group === undefined ? {} : { group: section.group }),
 		topics: (section.topics ?? []).map(toContentTopic)
 	};
 }

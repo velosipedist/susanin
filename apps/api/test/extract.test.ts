@@ -82,7 +82,7 @@ describe('Extraction at the CLI process boundary', () => {
 			'Fictional Clock Tower'
 		]);
 		// No Syllabus passed: every Side stays unset and new Sections unassigned.
-		expect(content.sections.every((section) => section.group === null)).toBe(true);
+		expect(content.sections.every((section) => section.group === undefined)).toBe(true);
 		expect(content.sections.flatMap((section) => section.topics).every((topic) => topic.side === null)).toBe(true);
 
 		const pier = content.sections[0].topics[0];

@@ -28,7 +28,7 @@ the working directory); its default is `_local/content.yaml` at the repo root.
 
 ```yaml
 sections:
-  - number: 1                 # integer 1–25, unique within the file
+  - number: 1                 # integer 1–999, unique within the file
     name: Example Waterfront  # non-empty, at most 200 characters
     group: A                  # A–E, or null/omitted for an unassigned section
     topics:                   # array order is the route order
@@ -57,7 +57,9 @@ sections:
 
 ### Sections
 
-- `number` is the route order: an integer from 1 to 25, unique within the file.
+- `number` is the route order: an integer from 1 to 999, unique within the file.
+  The same generic bound applies to Section numbers detected in the Brief and
+  Syllabus documents.
 - `name` is required, non-empty after trimming, at most 200 characters.
 - `group` is the Group assignment: one of A–E, or null/omitted to leave the
   section unassigned. The file wins over the stored cohort map (see below).

@@ -19,6 +19,7 @@ import {
 	type DeepSeekConfig
 } from './deepseek';
 import { assertFieldLengths, ExtractionError, parseFieldJson } from './fields';
+import { readPdfFile } from './pdf-text';
 import { matchSide, readSyllabusCache, syllabusCachePath, writeSyllabusCache } from './syllabus';
 import { parseSyllabusPdf, type SyllabusCache } from './syllabus-pdf';
 
@@ -48,10 +49,10 @@ const MAX_CONTENT_ATTEMPTS = 2;
 type FieldEntry = { text?: string; notApplicable?: true };
 
 /** One Topic as written to YAML; an absent Side stays omitted, never invented. */
-type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
+export type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
 
-/** One Section as written to YAML; an absent Group stays omitted, never invented. */
-type SectionEntry = { number: number; name: string; group?: Group; topics: TopicEntry[] };
+/** One Section as written to YAML; an absent Group stays omitted, an explicit null stays null. */
+type SectionEntry = { number: number; name: string; group?: Group | null; topics: TopicEntry[] };
 
 /**
  * Extraction's happy path: parse the Brief PDF, author the six Fields for every
@@ -74,7 +75,7 @@ type SectionEntry = { number: number; name: string; group?: Group; topics: Topic
  * Never opens the database.
  */
 export async function extractContent(input: ExtractInput): Promise<ExtractionReport> {
-	const sections = await parseBriefPdf(readPdf(input.briefPath, 'Brief PDF'));
+	const sections = await parseBriefPdf(readPdfFile(input.briefPath, 'Brief PDF'));
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
 	}
@@ -84,7 +85,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 	const cachePath = syllabusCachePath(input.outPath);
 	let cache: SyllabusCache | null;
 	if (input.syllabusPath) {
-		cache = await parseSyllabusPdf(readPdf(input.syllabusPath, 'Syllabus PDF'));
+		cache = await parseSyllabusPdf(readPdfFile(input.syllabusPath, 'Syllabus PDF'));
 		writeSyllabusCache(cachePath, cache);
 	} else {
 		cache = readSyllabusCache(cachePath);
@@ -125,7 +126,7 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 			const completedTopics = new Map<string, TopicEntry>();
 			completed.set(section.number, completedTopics);
 			for (const topic of section.topics) {
-				const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+				const previous = findStoredTopic(stored, topic.name);
 				if (previous && skipExisting) {
 					completedTopics.set(topic.name, storedTopicEntry(previous));
 					continue;
@@ -156,10 +157,13 @@ export async function extractContent(input: ExtractInput): Promise<ExtractionRep
 		);
 	}
 
-	const out = buildOutput(sections, storedSections, completed, input.onWarning);
-	const yamlText = stringify({ sections: out });
 	// The import's schema is the contract: validate before anything is written.
-	const validated = parseContent(yamlText);
+	const { text: yamlText, content: validated } = serializeContent(
+		sections,
+		storedSections,
+		completed,
+		{ onWarning: input.onWarning }
+	);
 
 	if (crash) {
 		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
@@ -191,7 +195,7 @@ function writeOutput(outPath: string, yamlText: string): void {
  * exactly one re-attempt; a second failure crashes immediately. Transport errors
  * are retried inside requestCompletion and propagate here as a crash.
  */
-async function authorFields(
+export async function authorFields(
 	config: DeepSeekConfig,
 	section: ExtractedSection,
 	topic: ExtractedTopic
@@ -221,18 +225,35 @@ async function authorFields(
 	}
 }
 
+/** The stored Topic with the given name under a Section, if present. */
+export function findStoredTopic(
+	stored: ContentSection | undefined,
+	name: string
+): ContentTopic | undefined {
+	return stored?.topics.find((topic) => topic.name === name);
+}
+
+export type ContentWriteOptions = {
+	onWarning?: (message: string) => void;
+	/** Initial Group per detected Section that has no stored group key. */
+	bootstrapGroups?: ReadonlyMap<number, Group>;
+};
+
 /**
  * Builds the merged YAML sections from completed work. On a successful run every
  * detected Topic is completed; on a crash an incomplete Topic keeps its stored
  * entry if present (never deleting authored content) or is omitted if new.
  * Undetected existing Topics and Sections absent from the Brief are preserved.
+ * A stored group key always wins, including an explicit null; only a missing key
+ * falls back to the bootstrap map.
  */
 function buildOutput(
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
-	onWarning?: (message: string) => void
+	options: ContentWriteOptions = {}
 ): SectionEntry[] {
+	const { onWarning, bootstrapGroups } = options;
 	const out: SectionEntry[] = [];
 	for (const section of sections) {
 		const stored = storedSections.get(section.number);
@@ -245,7 +266,7 @@ function buildOutput(
 				topics.push(entry);
 				continue;
 			}
-			const previous = stored?.topics.find((storedTopic) => storedTopic.name === topic.name);
+			const previous = findStoredTopic(stored, topic.name);
 			if (previous) topics.push(storedTopicEntry(previous));
 		}
 		// A parser regression must never delete authored content: existing Topics
@@ -257,7 +278,9 @@ function buildOutput(
 			);
 			topics.push(...undetected.map(storedTopicEntry));
 		}
-		out.push(sectionEntry(section.number, section.name, stored?.group ?? null, topics));
+		const group =
+			stored?.group !== undefined ? stored.group : bootstrapGroups?.get(section.number);
+		out.push(sectionEntry(section.number, section.name, group, topics));
 	}
 
 	// Sections absent from this Brief survive verbatim, Groups included.
@@ -271,8 +294,19 @@ function buildOutput(
 	return out;
 }
 
+/** Serialises the merged Sections and validates them through the import's schema. */
+export function serializeContent(
+	sections: ExtractedSection[],
+	storedSections: Map<number, ContentSection>,
+	completed: Map<number, Map<string, TopicEntry>>,
+	options: ContentWriteOptions = {}
+): { text: string; content: ContentFile } {
+	const text = stringify({ sections: buildOutput(sections, storedSections, completed, options) });
+	return { text, content: parseContent(text) };
+}
+
 /** Detected Topics not completed before a crash, named for the stderr summary. */
-function missingTopics(
+export function missingTopics(
 	sections: ExtractedSection[],
 	completed: Map<number, Map<string, TopicEntry>>
 ): string[] {
@@ -286,24 +320,12 @@ function missingTopics(
 	return missing;
 }
 
-/** Reads a source PDF, naming a missing file as a typed Extraction error. */
-function readPdf(path: string, label: string): Uint8Array {
-	try {
-		return new Uint8Array(readFileSync(path));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			throw new ExtractionError(`${label} not found at ${path}.`);
-		}
-		throw error;
-	}
-}
-
 /**
  * Reads the existing output file through the import's schema, so an invalid
  * file is a typed ContentFormatError and nothing is written over it. A missing
  * file means a first run.
  */
-function readExisting(outPath: string): ContentFile | null {
+export function readExisting(outPath: string): ContentFile | null {
 	let text: string;
 	try {
 		text = readFileSync(outPath, 'utf8');
@@ -340,18 +362,18 @@ function storedTopicEntry(topic: ContentTopic): TopicEntry {
 	};
 }
 
-/** One Section as YAML; an absent Group stays omitted, never invented. */
+/** One Section as YAML; an absent Group stays omitted, an explicit null is written. */
 function sectionEntry(
 	number: number,
 	name: string,
-	group: Group | null,
+	group: Group | null | undefined,
 	topics: TopicEntry[]
 ): SectionEntry {
-	return { number, name, ...(group ? { group } : {}), topics };
+	return { number, name, ...(group === undefined ? {} : { group }), topics };
 }
 
 /** All six Fields as YAML entries, in the canonical key order. */
-function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, FieldEntry> {
+export function fieldEntries(fields: Record<FieldKey, ContentField>): Record<FieldKey, FieldEntry> {
 	const entries = {} as Record<FieldKey, FieldEntry>;
 	for (const key of FIELD_KEYS) {
 		entries[key] = fieldEntry(fields[key]);
@@ -372,7 +394,7 @@ function isAuthored(field: ContentField): boolean {
 }
 
 /** Counts the validated file's Sections, Topics and Field states for the report. */
-function reportOf(content: ContentFile): ExtractionReport {
+export function reportOf(content: ContentFile): ExtractionReport {
 	let topicCount = 0;
 	let authoredFieldCount = 0;
 	let notApplicableFieldCount = 0;
@@ -397,10 +419,13 @@ function reportOf(content: ContentFile): ExtractionReport {
 	};
 }
 
-/** Human-readable summary of what one Extraction run wrote. */
-export function formatExtractionReport(report: ExtractionReport): string {
+/** Human-readable summary of what one content-authoring run wrote. */
+export function formatExtractionReport(
+	report: ExtractionReport,
+	verb: 'Extracted' | 'Parsed' = 'Extracted'
+): string {
 	return [
-		`Extracted ${report.sectionCount} sections and ${report.topicCount} topics.`,
+		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
 	].join('\n');
 }
