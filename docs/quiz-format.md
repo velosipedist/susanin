@@ -1,9 +1,10 @@
 # Quiz format
 
 A Quiz is a named set of Questions on general history beyond the Tour, shared by
-every learner. One YAML file per Quiz is the source of truth: the Quiz's name,
-its numbered Questions and Slots, and — once generated — three Distractors per
-Slot. `quiz:parse:distractors` authors missing distractors into that same file;
+every learner. One YAML file per Quiz is the source of truth: its stable
+`quiz_code`, display name, numbered Questions, their Slots (when present), and —
+once generated — three Distractors per Slot or per Slot-less Question.
+`quiz:parse:distractors` authors missing distractors into that same file;
 `quiz:persist` installs the file into one database. The two commands mirror the
 parse/persist split of the Tour pipeline ([ADR 0009](adr/0009-four-step-tour-installation.md)).
 Real quiz content stays in the gitignored `_local/` directory and is never
@@ -27,7 +28,8 @@ and ignores Groups: Quizzes are global, not scoped by Group.
 ## The YAML shape
 
 ```yaml
-name: Hong Kong General History
+quiz_code: hk-general-history  # stable, URL-safe identity for import/API/routes
+name: Hong Kong General History # display name
 questions:
   - number: 1                 # integer, unique within the Quiz
     text: In what year was the Convention of Peking signed?
@@ -49,13 +51,26 @@ questions:
           - "764"
           - "981"
           - "1,421"
+  - number: 3
+    text: Which of the following lists exactly the ways a guide should help prevent property loss?
+    choice:                   # no Slots: four whole-answer Options
+      multi_item: true        # generation hint: answers and distractors are lists
+      answer: "Keep the group together, warn about pickpockets, count bags at every stop, and remind guests to use hotel safes."
+      distractors:
+        - "Keep the group together, warn about pickpockets, and count bags at every stop."
+        - "Keep the group together, warn about pickpockets, count bags at every stop, and collect every passport at the start."
+        - "Keep the group together, warn about pickpockets, count bags at every stop, and leave bags on the bus."
 ```
 
 ### Quizzes
 
-- `name` is required, non-empty after trimming. It is the Quiz's identity on
-  persist: a file whose name matches a stored Quiz updates it; a new name
-  creates a new Quiz, leaving the old one untouched.
+- `quiz_code` is required, unique across installed Quizzes, and URL-safe:
+  lowercase ASCII letters, digits and single hyphens, 2–64 characters, starting
+  and ending alphanumeric. It is the Quiz's identity for import/persist, API
+  paths and learner routes. The YAML filename is irrelevant.
+- `name` is required, non-empty display copy. It is not the identity: changing
+  the name updates the same Quiz; changing `quiz_code` creates a different Quiz
+  and leaves the old one untouched. Display names need not be unique.
 - `questions` is required and non-empty. Their array order is irrelevant;
   Questions are shown in `number` order.
 
@@ -66,27 +81,47 @@ questions:
   identity.
 - `text` is required and non-empty. A single-slot Question's text carries no
   markers; a multi-slot Question's text carries each marker `{1}` … `{N}`
-  exactly once, where `N` is the number of Slots.
-- A Question carries exactly one of `answer` (single-slot shorthand) or `slots`
-  (one or more Slots).
+  exactly once, where `N` is the number of Slots. A Slot-less `choice` Question's
+  text carries no markers.
+- A single-slot shorthand still has one Slot even without a marker; the run
+  screen places that blank after the Question. A `choice` Question has no Slot
+  and shows no blank.
+- A Question carries exactly one of `answer` (single-slot shorthand), `slots`
+  (one or more Slots), or `choice` (no Slots, one whole-answer choice).
 - `answer` is the correct option for the whole Question; it must be non-empty.
+  For `choice`, `choice.answer` is the correct whole answer.
 
-### Slots and Distractors
+### Slots, Choices and Distractors
 
 - `slots` is a non-empty array; entry `i` answers marker `{i}` in the text.
   Every `answer` is required and non-empty.
+- `choice` is a mapping with `answer`, `distractors`, and optional
+  `multi_item`; it creates four whole-answer Options with no Slots. The Question
+  text has no markers.
+- `multi_item` is a boolean generation hint on a `choice`, default `false`. When
+  `true`, the correct answer and each Distractor are multi-item lists; generation
+  must keep that multi-item form (dropping or adding an item), not switch to
+  single values. The flag does not parse or validate list separators and is not
+  persisted; runtime treats the Options as text.
 - `distractors` holds the wrong options offered beside an answer: at Question
-  level for the shorthand, at Slot level for multi-slot Questions. A playable
-  Quiz needs exactly three per Slot — four options total, one correct.
+  level for the shorthand and for `choice`, at Slot level for multi-slot
+  Questions. A playable Quiz needs exactly three per Slot or per `choice` —
+  four options total, one correct.
 - Distractors must be non-empty, distinct from each other and from the correct
   answer (after trimming). Existing distractors are never rewritten by
   generation; only missing ones are added.
 - A distractor must be plausible and realistic in the same units, format and
   precision as its answer — never an obvious throwaway. Numeric answers should
   get a natural spread around the true value, not even steps.
+- A `choice` distractor is a near-miss whole answer in the same structure and
+  format as the correct answer. For a list answer, drop part of the list or add
+  a plausible but wrong part; for a single-value answer, use the same units and
+  precision with a natural spread. It must never be accidentally correct.
+- A `choice` Question with any marker in its text is invalid; a slotted Question
+  with a missing or duplicate marker is invalid. Unknown keys are refused.
 
-Unknown keys are refused anywhere in the file, so a typo, an unknown marker or
-a malformed Slot is an error naming the offending path rather than a silent
+Unknown keys are refused anywhere in the file, so a typo, an unknown marker or a
+malformed Slot is an error naming the offending path rather than a silent
 default.
 
 ## What quiz:parse:distractors does
@@ -94,9 +129,16 @@ default.
 - Validates the whole file first and refuses to write anything if it is
   invalid. Requires `DEEPSEEK_API_KEY` (and optionally `DEEPSEEK_API_BASE`) in
   the root `.env`, like the Tour parse step.
-- For every Question and every Slot with fewer than three Distractors, asks the
-  model for only the missing ones. A fully generated file is skipped, so
-  re-runs spend no model calls.
+- For every Question with a question-level option set (the `answer` shorthand or
+  `choice`) and every Slot with fewer than three Distractors, asks the model for
+  only the missing ones. A fully generated file is skipped, so re-runs spend no
+  model calls.
+- For a `choice`, generation produces whole-answer near-miss Options, not values
+  to fill. Match the correct answer's structure and format: for a list answer,
+  drop or add a part; for a single-value answer, use the same units and
+  precision with a natural spread. When `multi_item: true`, the correct answer
+  and every generated Distractor must remain multi-item lists; when omitted or
+  `false`, generate single-value Options.
 - Never rewrites an existing Distractor: hand-authored or previously generated
   options survive every rerun.
 - Writes the file through a temporary file and atomic rename after each
@@ -108,19 +150,22 @@ default.
 
 Persist replaces one Quiz's content in one transaction:
 
-1. The Quiz is upserted by `name`.
+1. The Quiz is upserted by `quiz_code`; its display `name` is replaced from the
+   file. A different code creates a new Quiz and leaves the old one untouched.
 2. Stored Questions whose `number` is absent from the file are deleted with
-   their Slots and Distractors.
-3. The file's Questions are upserted by `number`; their Slots and Distractors
-   are replaced from the file.
+   their Slots and Options.
+3. The file's Questions are upserted by `number`; their Slots and Options are
+   replaced from the file. A `choice` Question receives four Question-level
+   Options and no Slots; a slotted Question receives its Options through Slots.
+   Exactly one of the two shapes may exist per Question.
 4. Every Blind Run and Feedback Run of that Quiz — replies included, for every
    learner — is deleted, and the Quiz's Rating is gone until a new Blind Run
    completes. Other Quizzes' content and progress are untouched.
 5. Accounts, Group memberships and invite attempts are never touched.
 
 Persist is deterministic: it calls no model and needs no network. The file is
-the source of truth for the Quiz it names, so a confirmed persist overwrites
-any manual database edits to that Quiz.
+the source of truth for the Quiz whose `quiz_code` it contains, so a confirmed
+persist overwrites any manual database edits to that Quiz.
 
 On prod, persist first shows the exact counts it will destroy — Questions
 added, updated and deleted, and learners/runs/replies affected — and requires
@@ -129,7 +174,8 @@ written. Dev never prompts.
 
 ## Learner behaviour
 
-The Quiz list shows every Quiz to every learner, with its name, its Rating as a
+Every Quiz is addressed by its `quiz_code` in learner routes; the Quiz list shows its display
+`name`. The list shows every Quiz to every learner, with its name, its Rating as a
 percentage (shown only when a Blind Run is complete; there is no stat line
 otherwise), and two icon buttons whose labels stay neutral and whose progress
 rings are blue:
@@ -142,29 +188,37 @@ rings are blue:
   the same rule.
 
 A **Blind Run** walks every Question in number order with no right/wrong
-feedback. Per Question the learner picks one option for every Slot and presses
-Next; replies stay changeable until the run completes. Next always targets the
-next unanswered Question, so skipped Questions are revisited. On the last
-unanswered Question the button reads Finish and asks for confirmation.
-Interrupting is always safe — every reply is stored immediately and the run
-resumes where it left off — but results and the Rating appear only once every
-Question is answered. Starting a retry after a completed Blind Run replaces the
-previous Blind Result once the retry's first reply is confirmed; until then
-nothing changes. An existing Feedback Run survives a blind retry untouched; the
-new Blind Run's completion is what deletes it.
+feedback. A slotted Question needs one Option for every Slot; a Slot-less
+Question needs one whole-answer Option. Within a multi-Slot Question, choosing an
+Option auto-advances focus to the next unfilled blank, and Next is never
+disabled: while blanks remain it moves focus to the next unfilled blank; once all
+blanks are filled it navigates. A Slot-less Question has no
+slot-focus step; with its one Option chosen, Next navigates normally. Next always
+targets the next unanswered Question, so skipped Questions are revisited. Once
+the last unanswered Question is fully answered, the button reads Finish and asks
+for confirmation. Interrupting is always safe — every reply is stored immediately
+and the run resumes where it left off — but results and the Rating appear only
+once every Question is answered. Starting a retry after a completed Blind Run
+replaces the previous Blind Result once the retry's first reply is confirmed;
+until then nothing changes. An existing Feedback Run survives a blind retry
+untouched; the new Blind Run's completion is what deletes it.
 
 The **Blind results** screen shows counts only — how many Questions were
 answered right and how many failed — never which ones. With failures it offers
 "Learn Failures" and Back; with none, Back only.
 
 A **Feedback Run** practices the Questions failed in the latest Blind Result.
-The flow is the same slot picking, but submitting shows the result: green when
-every Slot is right, red/green per Slot otherwise, and Next advances. Replies
-lock once submitted, and rewinding shows them read-only. Finish needs no
-confirmation. Feedback replies are kept apart from every Blind Run and never
-change the Rating; after a pass, Learn can start a fresh pass over the same
-failed set. A completed Feedback Run's results screen shows that pass's counts
-and Back. Completing a new Blind Run deletes all Feedback Runs for that Quiz.
+A slotted Question uses the same blank-filling flow; a Slot-less Question shows
+its four whole-answer Options and submits one choice. Submitting reveals the
+result: green when every Slot is right, red/green per Slot otherwise; for a
+Slot-less Question the single answer is green or red and the correct whole answer
+is shown when wrong. Next advances, so the learner sees each result before the
+next Question. Replies lock once submitted, and rewinding shows them read-only.
+Finish needs no confirmation. Feedback replies are kept apart from every Blind
+Run and never change the Rating; after a pass, Learn can start a fresh pass over
+the same failed set. A completed Feedback Run's results screen shows that pass's
+counts and Back. Completing a new Blind Run deletes all Feedback Runs for that
+Quiz.
 
 There is no force-complete: leaving an unanswered run only interrupts it. There
 is no flashcard-style self-grading on Questions.
@@ -173,9 +227,16 @@ is no flashcard-style self-grading on Questions.
 
 - Invalid YAML or a schema violation exits nonzero naming the file and the
   offending path; nothing is written.
-- `quiz:persist` refuses a file where any Slot lacks exactly three
-  Distractors, names the Question and Slot, and points at
+- A missing or malformed `quiz_code` is a schema error naming `quiz_code`;
+  nothing is written. A code that matches an installed Quiz is the upsert path,
+  not an error.
+- `quiz:persist` refuses a file where any Slot or `choice` lacks exactly three
+  Distractors, names the Question and the Slot or `choice`, and points at
   `quiz:parse:distractors`; nothing is written.
+- A `choice` Question with a marker in its text, or a slotted Question whose
+  markers and Slots disagree, is invalid and names the offending path.
+- A non-boolean `choice.multi_item` is a schema error naming the offending path;
+  the flag is a generation hint and is not stored.
 - A missing database makes `quiz:persist` exit nonzero and point at
   `pnpm db:init --dev|--prod`.
 - A missing `DEEPSEEK_API_KEY` makes `quiz:parse:distractors` exit nonzero

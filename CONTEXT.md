@@ -57,19 +57,31 @@ One pass through a set of sections, section by section in number order, showing 
 _Avoid_: session, drill, lesson
 
 **Quiz**:
-A named set of Questions on general history beyond the Tour's sections, shared by every learner regardless of Group.
+A named set of Questions on general history beyond the Tour's sections, shared by every learner regardless of Group. Every Quiz has a unique Quiz Code used as its identity; its name is display copy.
 _Avoid_: test, exam, deck
 
+**Quiz Code**:
+A stable, URL-safe alias unique across the instance, used as the Quiz's identity at import, in API paths and in learner routes. The display name may change without changing identity.
+_Avoid_: id, slug, key
+
 **Question**:
-One item of a Quiz: a text with one or more Slots to fill, each Slot carrying its own correct answer and three Distractors.
+One item of a Quiz: a text with zero or more Slots to fill. A Question with Slots carries a correct answer and three Distractors per Slot; a Slot-less Question carries four whole-answer Options instead.
 _Avoid_: item, card, field
 
 **Slot**:
-A blank in a Question's text with its own correct answer and three Distractors; the learner fills it by choosing one of four options.
+A blank in a Question's text with its own correct answer and three Distractors; the learner fills it by choosing one of four Options. A Question may have no Slots; then the answer is chosen directly and nothing is blanked.
 _Avoid_: blank, gap, field
 
+**Slot-less Question**:
+A Question with no blanks: the learner picks one of four whole-answer Options, where the three wrong Options are near-miss answers — lists that drop a step or add a plausible but wrong part, or single values in the same units and format.
+_Avoid_: essay, free-text question, open answer
+
+**Option**:
+One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors.
+_Avoid_: answer choice, selection
+
 **Distractor**:
-A wrong option offered beside a Slot's correct answer — plausible and realistic, in the same units and format, never accidentally correct.
+A wrong Option offered beside a Slot's correct answer or a Slot-less Question's correct whole answer — plausible and realistic, in the same units and format, never accidentally correct.
 _Avoid_: wrong answer, decoy, fake option
 
 **Blind Run**:
