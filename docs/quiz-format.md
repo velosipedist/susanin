@@ -192,16 +192,17 @@ feedback. A slotted Question needs one Option for every Slot; a Slot-less
 Question needs one whole-answer Option. Within a multi-Slot Question, choosing an
 Option auto-advances focus to the next unfilled blank, and Next is never
 disabled: while blanks remain it moves focus to the next unfilled blank; once all
-blanks are filled it navigates. A Slot-less Question has no
-slot-focus step; with its one Option chosen, Next navigates normally. Next always
-targets the next unanswered Question, so skipped Questions are revisited. Once
-the last unanswered Question is fully answered, the button reads Finish and asks
-for confirmation. Interrupting is always safe — every reply is stored immediately
-and the run resumes where it left off — but results and the Rating appear only
-once every Question is answered. Starting a retry after a completed Blind Run
-replaces the previous Blind Result once the retry's first reply is confirmed;
-until then nothing changes. An existing Feedback Run survives a blind retry
-untouched; the new Blind Run's completion is what deletes it.
+blanks are filled it navigates. A Slot-less Question has no slot-focus step;
+Next stays disabled until its one Option is chosen, then navigates normally.
+Next always targets the next unanswered Question, so skipped Questions are
+revisited. Once the last unanswered Question is fully answered, the button
+reads Finish and asks for confirmation. Interrupting is always safe — every
+reply is stored immediately and the run resumes where it left off — but results
+and the Rating appear only once every Question is answered. Starting a retry
+after a completed Blind Run replaces the previous Blind Result once the retry's
+first reply is confirmed; until then nothing changes. An existing Feedback Run
+survives a blind retry untouched; the new Blind Run's completion is what
+deletes it.
 
 The **Blind results** screen shows counts only — how many Questions were
 answered right and how many failed — never which ones. With failures it offers

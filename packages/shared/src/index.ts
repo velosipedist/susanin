@@ -260,8 +260,9 @@ export function replyChoicesComplete(
 }
 
 /**
- * The Next button stays usable on a Question with Slots so it can focus the
- * next blank, but a Slot-less Question needs its whole answer first.
+ * Next stays enabled on a Question with Slots: while blanks remain it moves
+ * focus to the next one. A Slot-less Question has no focus step, so Next needs
+ * its whole answer first.
  */
 export function nextReady(
 	question: QuizQuestionShape,

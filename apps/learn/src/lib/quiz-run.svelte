@@ -657,7 +657,12 @@
 				Skip
 			</button>
 		{/if}
-		<button class="nav-next" type="button" disabled={busy || nextDisabled} onclick={() => void next()}>
+		<button
+			class="nav-next"
+			type="button"
+			disabled={busy || nextDisabled}
+			onclick={() => void next()}
+		>
 			{busy ? 'Saving…' : nextLabel}
 		</button>
 	</nav>
