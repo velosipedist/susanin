@@ -1,0 +1,571 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { and, eq } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import type { QuizReplyChoice, QuizRunView, QuizSummary } from '@susanin/shared';
+import {
+	accounts,
+	blindRuns,
+	feedbackReplyChoices,
+	feedbackRuns,
+	feedbackRunQuestions,
+	quizOptions,
+	quizQuestions,
+	quizSlots,
+	quizzes
+} from '../src/db/schema';
+import { parseQuiz } from '../src/quiz/format';
+import { persistQuiz } from '../src/quiz/persist';
+import {
+	cookieForLearner,
+	createTestApi,
+	onboardLearner,
+	signIn,
+	type TestApi
+} from './helpers';
+
+const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
+const QUIZ = 'sample-general-history';
+
+function seedFixtureQuiz(api: TestApi): void {
+	persistQuiz({ db: api.db, quiz: parseQuiz(readFileSync(FIXTURE, 'utf8')) });
+}
+
+function quizRow(api: TestApi, code = QUIZ) {
+	const row = api.db.select().from(quizzes).where(eq(quizzes.code, code)).get();
+	if (!row) throw new Error(`Missing Quiz ${code}`);
+	return row;
+}
+
+function accountIdFor(api: TestApi, telegramId: number): number {
+	const row = api.db
+		.select({ id: accounts.id })
+		.from(accounts)
+		.where(eq(accounts.telegramId, telegramId))
+		.get();
+	if (!row) throw new Error(`Missing Account ${telegramId}`);
+	return row.id;
+}
+
+function questionsOf(api: TestApi) {
+	return api.db
+		.select()
+		.from(quizQuestions)
+		.where(eq(quizQuestions.quizId, quizRow(api).id))
+		.orderBy(quizQuestions.number)
+		.all();
+}
+
+function questionAt(api: TestApi, number: number) {
+	const question = questionsOf(api).find((candidate) => candidate.number === number);
+	if (!question) throw new Error(`Missing Question ${number}`);
+	return question;
+}
+
+function slotsOf(api: TestApi, questionId: number) {
+	return api.db
+		.select()
+		.from(quizSlots)
+		.where(eq(quizSlots.questionId, questionId))
+		.orderBy(quizSlots.position)
+		.all();
+}
+
+function optionsOf(api: TestApi, questionId: number, slotId: number | null) {
+	return api.db
+		.select()
+		.from(quizOptions)
+		.where(eq(quizOptions.questionId, questionId))
+		.orderBy(quizOptions.position)
+		.all()
+		.filter((option) => option.slotId === slotId);
+}
+
+function optionFor(
+	api: TestApi,
+	questionId: number,
+	slotId: number | null,
+	correct: boolean
+) {
+	const option = optionsOf(api, questionId, slotId).find(
+		(candidate) => candidate.isCorrect === correct
+	);
+	if (!option) throw new Error(`Missing ${correct ? 'correct' : 'wrong'} Option`);
+	return option;
+}
+
+/** One complete reply for a Question, choosing correct or wrong Options everywhere. */
+function choicesFor(api: TestApi, number: number, correct: boolean): QuizReplyChoice[] {
+	const question = questionAt(api, number);
+	const slots = slotsOf(api, question.id);
+
+	if (slots.length === 0) {
+		return [{ slot: null, optionId: optionFor(api, question.id, null, correct).id }];
+	}
+
+	return slots.map((slot) => ({
+		slot: slot.position,
+		optionId: optionFor(api, question.id, slot.id, correct).id
+	}));
+}
+
+async function startRun(
+	api: TestApi,
+	cookie: string,
+	code = QUIZ
+): Promise<{ response: Response; run: QuizRunView }> {
+	const response = await api.app.request(`/api/quizzes/${code}/blind-run`, {
+		method: 'POST',
+		headers: { cookie }
+	});
+	const run = (await response.json()) as QuizRunView;
+	return { response, run };
+}
+
+async function readRun(api: TestApi, cookie: string, code = QUIZ): Promise<Response> {
+	return api.app.request(`/api/quizzes/${code}/blind-run`, { headers: { cookie } });
+}
+
+async function writeReply(
+	api: TestApi,
+	cookie: string,
+	number: number,
+	choices: QuizReplyChoice[],
+	code = QUIZ
+): Promise<Response> {
+	return api.app.request(`/api/quizzes/${code}/blind-run/questions/${number}`, {
+		method: 'PUT',
+		headers: { cookie, 'content-type': 'application/json' },
+		body: JSON.stringify({ choices })
+	});
+}
+
+async function restartRun(api: TestApi, cookie: string, code = QUIZ): Promise<Response> {
+	return api.app.request(`/api/quizzes/${code}/blind-run/restart`, {
+		method: 'POST',
+		headers: { cookie }
+	});
+}
+
+async function finishRun(api: TestApi, cookie: string, code = QUIZ): Promise<Response> {
+	return api.app.request(`/api/quizzes/${code}/blind-run/finish`, {
+		method: 'POST',
+		headers: { cookie }
+	});
+}
+
+async function answerEveryQuestion(
+	api: TestApi,
+	cookie: string,
+	failed: number[] = []
+): Promise<QuizRunView> {
+	const { run } = await startRun(api, cookie);
+	for (const question of questionsOf(api)) {
+		const response = await writeReply(
+			api,
+			cookie,
+			question.number,
+			choicesFor(api, question.number, !failed.includes(question.number))
+		);
+		expect(response.status).toBe(200);
+	}
+	return run;
+}
+
+async function listFor(api: TestApi, cookie: string): Promise<QuizSummary> {
+	const response = await api.app.request('/api/quizzes', { headers: { cookie } });
+	expect(response.status).toBe(200);
+	const body = (await response.json()) as { quizzes: QuizSummary[] };
+	return body.quizzes[0];
+}
+
+/** Guards the Blind contract: no payload may carry which Options are correct. */
+function expectNoCorrectnessFlags(value: unknown): void {
+	if (Array.isArray(value)) {
+		for (const item of value) expectNoCorrectnessFlags(item);
+		return;
+	}
+	if (!value || typeof value !== 'object') return;
+
+	for (const [key, nested] of Object.entries(value)) {
+		expect(key).not.toBe('isCorrect');
+		expect(key).not.toBe('correct');
+		expectNoCorrectnessFlags(nested);
+	}
+}
+
+function completedRuns(api: TestApi, accountId: number) {
+	return api.db
+		.select()
+		.from(blindRuns)
+		.where(
+			and(
+				eq(blindRuns.quizId, quizRow(api).id),
+				eq(blindRuns.accountId, accountId),
+				eq(blindRuns.status, 'completed')
+			)
+		)
+		.all();
+}
+
+describe('Blind Run over HTTP', () => {
+	it('starts idempotently with every Question, its Slots and stable Options, never correctness', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8401);
+		const accountId = accountIdFor(api, 8401);
+
+		const first = await startRun(api, cookie);
+		expect(first.response.status).toBe(200);
+		expect(first.run).toMatchObject({
+			code: QUIZ,
+			name: 'Sample General History',
+			status: 'incomplete',
+			answered: 0,
+			total: 4,
+			replies: {}
+		});
+		expect(first.run.questions.map((question) => question.number)).toEqual([1, 2, 3, 4]);
+		expect(first.run.questions[1].slots.map((slot) => slot.position)).toEqual([1, 2]);
+		expect(first.run.questions[1].slots[0].options).toHaveLength(4);
+		expect(first.run.questions[2].slots).toEqual([]);
+		expect(first.run.questions[2].options).toHaveLength(4);
+		expect(first.run.questions[3].options).toHaveLength(4);
+		expectNoCorrectnessFlags(first.run);
+
+		const second = await startRun(api, cookie);
+		expect(second.run).toEqual(first.run);
+		expect(
+			api.db
+				.select()
+				.from(blindRuns)
+				.where(eq(blindRuns.accountId, accountId))
+				.all()
+		).toHaveLength(1);
+
+		const stored = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountId))
+			.get()!;
+		expect(stored.startedAt).toBe(api.config.now());
+
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: null,
+			blind: { status: 'none', answered: 0, total: 4 }
+		});
+		api.close();
+	});
+
+	it('reads the current run and refuses to read before one starts', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8402);
+
+		const missing = await readRun(api, cookie);
+		expect(missing.status).toBe(404);
+		expect(await missing.json()).toEqual({ error: 'run-not-found' });
+
+		const { run } = await startRun(api, cookie);
+		const response = await readRun(api, cookie);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(run);
+		api.close();
+	});
+
+	it('resumes unfinished replies instead of resetting them', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8403);
+
+		await startRun(api, cookie);
+		const written = await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		expect(written.status).toBe(200);
+
+		const { run } = await startRun(api, cookie);
+		expect(run.answered).toBe(1);
+		expect(run.replies['1']).toEqual(choicesFor(api, 1, true));
+		api.close();
+	});
+
+	it('accepts one Option per Slot, one whole answer, and upserts while incomplete', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8404);
+
+		await startRun(api, cookie);
+		const slotted = await writeReply(api, cookie, 2, choicesFor(api, 2, true));
+		expect(slotted.status).toBe(200);
+		const slottedRun = (await slotted.json()) as QuizRunView;
+		expect(slottedRun.answered).toBe(1);
+		expect(slottedRun.replies['2']).toEqual(choicesFor(api, 2, true));
+
+		const changed = choicesFor(api, 2, true);
+		changed[0] = choicesFor(api, 2, false)[0];
+		const upsert = await writeReply(api, cookie, 2, changed);
+		expect(upsert.status).toBe(200);
+		const upsertRun = (await upsert.json()) as QuizRunView;
+		expect(upsertRun.answered).toBe(1);
+		expect(upsertRun.replies['2']).toEqual(changed);
+
+		const whole = await writeReply(api, cookie, 3, choicesFor(api, 3, true));
+		expect(whole.status).toBe(200);
+		const wholeRun = (await whole.json()) as QuizRunView;
+		expect(wholeRun.answered).toBe(2);
+		expect(wholeRun.replies['3']).toEqual([
+			{ slot: null, optionId: choicesFor(api, 3, true)[0].optionId }
+		]);
+		expectNoCorrectnessFlags(wholeRun);
+
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: null,
+			blind: { status: 'incomplete', answered: 2, total: 4 }
+		});
+		api.close();
+	});
+
+	it('refuses missing Slots, unknown or misplaced Options, unknown Questions and completed runs', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8405);
+		await startRun(api, cookie);
+
+		const missingSlot = await writeReply(api, cookie, 2, choicesFor(api, 2, true).slice(0, 1));
+		expect(missingSlot.status).toBe(400);
+		expect(await missingSlot.json()).toEqual({ error: 'invalid-reply' });
+
+		const otherSlot = slotsOf(api, questionAt(api, 2).id)[1];
+		const otherSlotOption = optionsOf(api, questionAt(api, 2).id, otherSlot.id)[0];
+		const misplaced = await writeReply(api, cookie, 2, [
+			{ slot: 1, optionId: otherSlotOption.id },
+			choicesFor(api, 2, true)[1]
+		]);
+		expect(misplaced.status).toBe(400);
+		expect(await misplaced.json()).toEqual({ error: 'invalid-reply' });
+
+		const unknownOption = await writeReply(api, cookie, 2, [
+			{ slot: 1, optionId: 999999 },
+			choicesFor(api, 2, true)[1]
+		]);
+		expect(unknownOption.status).toBe(400);
+		expect(await unknownOption.json()).toEqual({ error: 'invalid-reply' });
+
+		const unknownQuestion = await writeReply(api, cookie, 99, choicesFor(api, 1, true));
+		expect(unknownQuestion.status).toBe(404);
+		expect(await unknownQuestion.json()).toEqual({ error: 'question-not-found' });
+
+		const unknownQuiz = await api.app.request('/api/quizzes/no-such-quiz/blind-run', {
+			method: 'POST',
+			headers: { cookie }
+		});
+		expect(unknownQuiz.status).toBe(404);
+		expect(await unknownQuiz.json()).toEqual({ error: 'quiz-not-found' });
+
+		await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		for (const question of questionsOf(api).slice(1)) {
+			await writeReply(api, cookie, question.number, choicesFor(api, question.number, true));
+		}
+		expect((await finishRun(api, cookie)).status).toBe(200);
+
+		const locked = await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		expect(locked.status).toBe(409);
+		expect(await locked.json()).toEqual({ error: 'run-completed' });
+		api.close();
+	});
+
+	it('finishes only a fully answered run, returns counts only, and deletes Feedback', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8406);
+		const accountId = accountIdFor(api, 8406);
+
+		await startRun(api, cookie);
+		await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		const incomplete = await finishRun(api, cookie);
+		expect(incomplete.status).toBe(409);
+		expect(await incomplete.json()).toEqual({ error: 'run-incomplete' });
+
+		const feedback = api.db
+			.insert(feedbackRuns)
+			.values({
+				quizId: quizRow(api).id,
+				accountId,
+				blindRunId: null,
+				status: 'incomplete',
+				startedAt: 5
+			})
+			.returning({ id: feedbackRuns.id })
+			.get()!;
+		const firstQuestion = questionAt(api, 1);
+		api.db
+			.insert(feedbackRunQuestions)
+			.values({ runId: feedback.id, questionId: firstQuestion.id })
+			.run();
+		api.db
+			.insert(feedbackReplyChoices)
+			.values({
+				runId: feedback.id,
+				questionId: firstQuestion.id,
+				slotId: slotsOf(api, firstQuestion.id)[0].id,
+				optionId: optionsOf(api, firstQuestion.id, slotsOf(api, firstQuestion.id)[0].id)[0].id
+			})
+			.run();
+
+		for (const question of questionsOf(api).slice(1)) {
+			const response = await writeReply(
+				api,
+				cookie,
+				question.number,
+				choicesFor(api, question.number, question.number !== 2)
+			);
+			expect(response.status).toBe(200);
+		}
+
+		const finished = await finishRun(api, cookie);
+		expect(finished.status).toBe(200);
+		const counts = (await finished.json()) as Record<string, unknown>;
+		expect(counts).toEqual({ correct: 3, failed: 1, total: 4 });
+		expect(counts).not.toHaveProperty('failedQuestions');
+
+		const stored = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountId))
+			.get()!;
+		expect(stored.status).toBe('completed');
+		expect(stored.completedAt).toBe(api.config.now());
+
+		expect(
+			api.db.select().from(feedbackRuns).where(eq(feedbackRuns.accountId, accountId)).all()
+		).toEqual([]);
+		expect(
+			api.db
+				.select()
+				.from(feedbackReplyChoices)
+				.where(eq(feedbackReplyChoices.runId, feedback.id))
+				.all()
+		).toEqual([]);
+
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 }
+		});
+
+		const again = await finishRun(api, cookie);
+		expect(again.status).toBe(409);
+		expect(await again.json()).toEqual({ error: 'run-completed' });
+		api.close();
+	});
+
+	it('keeps the old Blind Result visible until a retry writes its first reply', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8407);
+		const accountId = accountIdFor(api, 8407);
+
+		await answerEveryQuestion(api, cookie, [4]);
+		const completed = await finishRun(api, cookie);
+		expect(await completed.json()).toEqual({ correct: 3, failed: 1, total: 4 });
+		expect(completedRuns(api, accountId)).toHaveLength(1);
+
+		const { run: retry } = await startRun(api, cookie);
+		expect(retry.answered).toBe(0);
+		expect(completedRuns(api, accountId)).toHaveLength(1);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 }
+		});
+
+		const firstReply = await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		expect(firstReply.status).toBe(200);
+		expect(completedRuns(api, accountId)).toEqual([]);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: null,
+			blind: { status: 'incomplete', answered: 1, total: 4 }
+		});
+
+		for (const question of questionsOf(api).slice(1)) {
+			await writeReply(api, cookie, question.number, choicesFor(api, question.number, true));
+		}
+		expect(await (await finishRun(api, cookie)).json()).toEqual({
+			correct: 4,
+			failed: 0,
+			total: 4
+		});
+		expect(completedRuns(api, accountId)).toHaveLength(1);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 100,
+			blind: { status: 'completed', answered: 4, total: 4 }
+		});
+		api.close();
+	});
+
+	it('starts over without touching a completed Blind Result', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8408);
+		const accountId = accountIdFor(api, 8408);
+
+		await answerEveryQuestion(api, cookie);
+		expect((await finishRun(api, cookie)).status).toBe(200);
+		const completed = completedRuns(api, accountId);
+		expect(completed).toHaveLength(1);
+
+		await startRun(api, cookie);
+		const restarted = await restartRun(api, cookie);
+		expect(restarted.status).toBe(200);
+		const run = (await restarted.json()) as QuizRunView;
+		expect(run).toMatchObject({ status: 'incomplete', answered: 0, total: 4, replies: {} });
+		expect(completedRuns(api, accountId)).toEqual(completed);
+
+		const response = await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		expect(response.status).toBe(200);
+		const cleared = await restartRun(api, cookie);
+		expect(cleared.status).toBe(200);
+		const clearedRun = (await cleared.json()) as QuizRunView;
+		expect(clearedRun.replies).toEqual({});
+		expect(clearedRun.answered).toBe(0);
+		api.close();
+	});
+
+	it('requires the grouped learner session on every Blind route', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+
+		for (const init of [
+			{ method: 'GET' },
+			{ method: 'POST' },
+			{ method: 'POST', path: 'finish' },
+			{ method: 'POST', path: 'restart' },
+			{ method: 'PUT', path: 'questions/1' }
+		]) {
+			const path = init.path ?? '';
+			const response = await api.app.request(
+				`/api/quizzes/${QUIZ}/blind-run${path ? `/${path}` : ''}`,
+				{ method: init.method }
+			);
+			expect(response.status).toBe(401);
+			expect(await response.json()).toEqual({ error: 'unauthorized' });
+		}
+
+		const ungrouped = await signIn(api, { telegramId: 8409, firstName: 'Mei' });
+		expect(ungrouped.response.status).toBe(403);
+		expect(await ungrouped.response.json()).toEqual({ error: 'onboarding-required' });
+
+		await onboardLearner(api, { telegramId: 8410, firstName: 'Mei', group: 'B' });
+		const { cookie } = await signIn(api, { telegramId: 8410, firstName: 'Mei' });
+		api.db
+			.update(accounts)
+			.set({ groupName: null })
+			.where(eq(accounts.telegramId, 8410))
+			.run();
+
+		const grouped = await api.app.request(`/api/quizzes/${QUIZ}/blind-run`, {
+			method: 'POST',
+			headers: { cookie }
+		});
+		expect(grouped.status).toBe(403);
+		expect(await grouped.json()).toEqual({ error: 'group-required' });
+		api.close();
+	});
+});

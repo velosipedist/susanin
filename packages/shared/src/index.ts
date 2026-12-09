@@ -87,6 +87,15 @@ export type SectionRun = {
 	cards: TopicCard[];
 };
 
+/** A Quiz run is either still open for replies or finished. */
+export const QUIZ_RUN_STATUSES = ['incomplete', 'completed'] as const;
+
+export type QuizRunStatus = (typeof QUIZ_RUN_STATUSES)[number];
+
+export function isQuizRunStatus(value: unknown): value is QuizRunStatus {
+	return isOneOf(QUIZ_RUN_STATUSES, value);
+}
+
 /** How a run was started: a whole group, its gaps, or one section on its own. */
 export const RUN_KINDS = ['learn-new', 'repeat-gaps', 'section'] as const;
 
@@ -113,6 +122,213 @@ export type RunSectionInput = {
 	section: { number: number; name: string };
 	topics: readonly TopicInput[];
 };
+
+/** A Quiz run as the list sees it: absent, open with replies, or completed. */
+export type QuizSummaryStatus = QuizRunStatus | 'none';
+
+/** One run type's progress for one learner on one Quiz. */
+export type QuizRunSummary = {
+	status: QuizSummaryStatus;
+	answered: number;
+	total: number;
+};
+
+/** A Feedback Run's summary, with whether Learn should be offered at all. */
+export type QuizFeedbackSummary = QuizRunSummary & {
+	available: boolean;
+};
+
+/** One Quiz row on the learner list. */
+export type QuizSummary = {
+	code: string;
+	name: string;
+	rating: number | null;
+	blind: QuizRunSummary;
+	feedback: QuizFeedbackSummary;
+};
+
+export type QuizListResponse = {
+	quizzes: QuizSummary[];
+};
+
+/** One Option as a run screen sees it; Blind payloads never carry correctness. */
+export type QuizOptionView = {
+	id: number;
+	text: string;
+};
+
+/** One Slot's four Options in their stored, stable order. */
+export type QuizSlotView = {
+	position: number;
+	options: QuizOptionView[];
+};
+
+/** One Question with either Slots or four whole-answer Options. */
+export type QuizQuestionView = {
+	number: number;
+	text: string;
+	slots: QuizSlotView[];
+	/** Whole-answer Options for a Slot-less Question; empty when Slots exist. */
+	options: QuizOptionView[];
+};
+
+/** A chosen Option: a Slot position, or null for a Slot-less whole answer. */
+export type QuizReplyChoice = {
+	slot: number | null;
+	optionId: number;
+};
+
+/** One run's stored replies, keyed by Question number. */
+export type QuizRunReplies = Record<string, QuizReplyChoice[]>;
+
+/** The full run payload shared by Blind and Feedback run screens. */
+export type QuizRunView = {
+	code: string;
+	name: string;
+	status: QuizRunStatus;
+	answered: number;
+	total: number;
+	questions: QuizQuestionView[];
+	replies: QuizRunReplies;
+};
+
+/**
+ * One submitted Feedback choice: whether it was right and, when wrong, the
+ * correct Option for that Slot. A Slot-less Question carries a null Slot.
+ */
+export type QuizFeedbackChoiceReveal = {
+	slot: number | null;
+	correct: boolean;
+	/** The correct Option id, revealed only for a wrong choice. */
+	correctOptionId: number | null;
+};
+
+/** Right/wrong detail for one submitted Feedback Question, all-or-nothing overall. */
+export type QuizFeedbackReveal = {
+	correct: boolean;
+	choices: QuizFeedbackChoiceReveal[];
+};
+
+/** Reveals for the Questions already submitted in a Feedback Run, keyed by number. */
+export type QuizFeedbackReveals = Record<string, QuizFeedbackReveal>;
+
+/** A Feedback Run payload: the shared run view plus the submitted answers' reveals. */
+export type QuizFeedbackRunView = QuizRunView & {
+	reveals: QuizFeedbackReveals;
+};
+
+/** The reply body for one Question: exactly one choice per expected blank. */
+export type QuizReplyBody = {
+	choices: QuizReplyChoice[];
+};
+
+/** Counts only: a Blind Result never names the Questions that failed. */
+export type QuizResultCounts = {
+	correct: number;
+	failed: number;
+	total: number;
+};
+
+/** The shape a reply rule needs: Slots in stored order, or none. */
+export type QuizQuestionShape = {
+	slots: readonly { position: number }[];
+};
+
+/** Slot positions to answer, or the single whole-answer null for a Slot-less Question. */
+export function questionSlotPositions(question: QuizQuestionShape): (number | null)[] {
+	return question.slots.length === 0 ? [null] : question.slots.map((slot) => slot.position);
+}
+
+/**
+ * True only when the reply has exactly one choice for every Slot, or exactly
+ * one whole answer for a Slot-less Question, and no choice for anything else.
+ */
+export function replyChoicesComplete(
+	question: QuizQuestionShape,
+	choices: readonly QuizReplyChoice[]
+): boolean {
+	const expected = questionSlotPositions(question);
+	if (choices.length !== expected.length) return false;
+
+	const seen = new Set<number | null>();
+	for (const choice of choices) {
+		if (!expected.includes(choice.slot) || seen.has(choice.slot)) return false;
+		seen.add(choice.slot);
+	}
+
+	return true;
+}
+
+/** The next unanswered Question after `currentIndex`, wrapping at the end. */
+export function nextUnansweredIndex(
+	questionCount: number,
+	currentIndex: number,
+	answered: readonly boolean[]
+): number | null {
+	for (let step = 1; step <= questionCount; step += 1) {
+		const candidate = (currentIndex + step) % questionCount;
+		if (!answered[candidate]) return candidate;
+	}
+	return null;
+}
+
+/** The first unanswered Question when a run starts or resumes; null when none. */
+export function firstUnansweredIndex(answered: readonly boolean[]): number | null {
+	const index = answered.findIndex((value) => !value);
+	return index === -1 ? null : index;
+}
+
+/** The Finish predicate: every Question is fully replied. */
+export function finishReady(answered: readonly boolean[]): boolean {
+	return answered.length > 0 && answered.every(Boolean);
+}
+
+/** The list ring's fraction: answered Questions over total, clamped to 0–1. */
+export function runProgressFraction(answered: number, total: number): number {
+	if (total <= 0) return 0;
+	return Math.min(1, Math.max(0, answered / total));
+}
+
+/** Blind and Feedback result counts from each Question's all-or-nothing correctness. */
+export function quizResultCounts(correctByQuestion: readonly boolean[]): QuizResultCounts {
+	const correct = correctByQuestion.filter(Boolean).length;
+	const total = correctByQuestion.length;
+	return { correct, failed: total - correct, total };
+}
+
+/**
+ * The Rating is the share of Questions answered right in the latest completed
+ * Blind Result, rounded to a whole percentage. No completed result means no
+ * Rating at all — null, never zero.
+ */
+export function quizRating(result: { correct: number; total: number } | null): number | null {
+	if (!result || result.total <= 0) return null;
+	return Math.round((result.correct / result.total) * 100);
+}
+
+/**
+ * An unfinished Blind Run stays invisible — `none` — until its first reply.
+ * A completed run always reports `completed`.
+ */
+export function blindRunSummaryStatus(
+	status: QuizRunStatus | null,
+	hasReply: boolean
+): QuizSummaryStatus {
+	if (!status) return 'none';
+	if (status === 'completed') return 'completed';
+	return hasReply ? 'incomplete' : 'none';
+}
+
+/**
+ * Learn appears while the latest Blind Result has failed Questions or a
+ * Feedback pass is still open. A perfect Blind Result hides it.
+ */
+export function feedbackAvailable(
+	failedInLatestBlindResult: number | null,
+	feedbackStatus: QuizRunStatus | null
+): boolean {
+	return feedbackStatus === 'incomplete' || (failedInLatestBlindResult ?? 0) > 0;
+}
 
 /**
  * Keeps authored, applicable fields in canonical What, When, Where, Why, Who,

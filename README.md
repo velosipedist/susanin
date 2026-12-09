@@ -13,9 +13,13 @@ Learn new / Repeat gaps runs, the no-pagination Section list, and an admin
 dashboard behind Telegram OIDC sign-in with a section and topic editor whose
 save-time Keep/Reset choice protects graded progress — plus two named database
 instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
-browser demo mode.
-[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md) and
-[ADR 0009](docs/adr/0009-four-step-tour-installation.md) record those decisions.
+browser demo mode. Quizzes (PRD #47) add a root study hub, a global written-test
+list, persisted Blind Runs whose latest completed result determines the Quiz's
+Rating, and Feedback practice over exactly the failed Questions.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
+[ADR 0009](docs/adr/0009-four-step-tour-installation.md) and
+[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md) record the instance,
+installation and Quiz decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
 [Manual E2E walkthrough](#manual-e2e-walkthrough).
@@ -30,10 +34,34 @@ start with [Installing the Tour](#installing-the-tour) and the
   **Open Susanin** button appears.
 - The Mini App exchanges Telegram `initData` for a signed session cookie and
   reads the account, its group and the group's sections from `GET /api/home`.
-- The home layout is the B layout from the prototype: the Telegram first name
-  (one line; half size above 15 characters), overall percentage, **Learn new**,
-  **Repeat gaps**, the in-scope stops with bars and percentages, and the pinned
-  **All N sections** footer, where N is the filled-Section count (hidden at zero).
+- The root route is a hub with two entries: **Tours** and **Quizzes**. Tours
+  opens the study home at `/tours`; Quizzes opens `/quizzes`, which lists every
+  installed Quiz with its name and its Rating once a Blind Run is completed.
+  `GET /api/quizzes` serves that list and keeps the Rating null until a completed
+  Blind Run exists; Quizzes are visible to every Group. Quizzes are prepared
+  from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
+  installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape
+  and every rerun rule are specified in
+  [docs/quiz-format.md](docs/quiz-format.md).
+- **Quiz Run** starts or resumes a Blind Run over every Question in number order
+  with no right/wrong feedback. Each Question needs one Option per Slot, or one
+  whole-answer Option when it has no Slots. Every reply is stored immediately,
+  skipped Questions are revisited, and only finishing every Question gives the
+  Quiz a new Rating. Starting a Blind retry leaves the previous Rating and
+  Feedback pass untouched until the retry's first reply; that reply clears the
+  old Rating, and completing the retry sets the new Rating and clears the old
+  Feedback pass.
+- **Learn** starts or resumes a Feedback pass over exactly the Questions failed
+  in the latest completed Blind Run, reveals right/wrong per Slot or for the
+  whole answer, locks each submitted reply, and never changes the Rating. The
+  list, run and results behaviour is specified in
+  [docs/quiz-format.md](docs/quiz-format.md#learner-behaviour).
+- The Tours home layout is the B layout from the prototype: the Telegram first
+  name (one line; half size above 15 characters), overall percentage, **Learn
+  new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the
+  pinned **All N sections** footer, where N is the filled-Section count (hidden
+  at zero). The `?section=N` deep link opens that Section's run and clears the
+  query back to `/tours`.
 - Tapping a home stop opens a single-section run: one card per authored topic,
   the direction-aware side label, six facts with Remember, Forgot and a separate
   reveal control, Next and Back. A complete card is written atomically; a partial
@@ -45,10 +73,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   boundaries, and exhausting a run returns home to a green, dismissible
   run-finished note under the overall progress bar. Repeat with no gaps stays home
   with a nothing-to-repeat message.
-- **All N sections** opens the full list of filled Sections without pagination.
-  Every row shows its number, name, progress bar and counts, marks whether it is
-  in the learner's group, and starts the same single-section run when tapped.
-  Sections with no authored content are not shown to learners.
+- **All N sections** opens the full list of filled Sections at `/tours/sections`
+  without pagination. Every row shows its number, name, progress bar and counts,
+  marks whether it is in the learner's group, and starts the same
+  single-section run when tapped. Sections with no authored content are not
+  shown to learners.
 - Content is installed explicitly through the four-step pipeline: `db:init`
   provisions structure, `tour:parse:sides` and `tour:parse:topics` build the
   Content file, and `tour:persist` replaces the database's tour content from it.
@@ -280,11 +309,11 @@ pnpm dev
 ```
 
 Open the app from Telegram using the bot's **Open Susanin** button. The Mini App
-must be opened inside Telegram because the home requires a signed-in account:
-the only sign-in is the real Telegram `initData` exchange. There is no browser
-demo sign-in; a plain browser stays signed out and points back to the bot. For
-a phone, run the stack with `--with-ssh-tunnel` so the bot's button opens the
-real Mini App through the VPS.
+must be opened inside Telegram because the study screens require a signed-in
+account: the only sign-in is the real Telegram `initData` exchange. There is no
+browser demo sign-in; a plain browser stays signed out and points back to the
+bot. For a phone, run the stack with `--with-ssh-tunnel` so the bot's button
+opens the real Mini App through the VPS.
 
 ## 6. Serve the admin app
 
@@ -338,7 +367,10 @@ mode is gone, so there is no fake-account shortcut
    `pnpm tour:persist --dev --file <content.yaml>`
    ([shape](docs/content-format.md)). With a Content file the result is
    walkthrough-ready; a Groups-only database is still runnable — Onboarding
-   completes, Scope is empty, no cards.
+   completes, Scope is empty, no cards. Optionally install one Quiz:
+   `pnpm quiz:parse:distractors --file <quiz.yaml>`, then
+   `pnpm quiz:persist --dev --file <quiz.yaml>`
+   ([shape](docs/quiz-format.md)).
 2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
    `WEBAPP_TUNNEL_URL`, `WEBAPP_TUNNEL_PORT` and `TUNNEL_SSH_HOST` set (see
    [Expose the learner app through the VPS](#expose-the-learner-app-through-the-vps)).
@@ -347,10 +379,18 @@ mode is gone, so there is no fake-account shortcut
 3. **Onboard through the real bot.** In Telegram: `/start`, the Invite Code
    from `.env`, then a Group A–E, then the single **Open Susanin** button. The
    Mini App opens inside Telegram with the Group's Scope.
-4. **Train.** Walk **Learn new** or a single Section, grade Fields with
-   Remember / Forgot, and watch the Field States change: the home percentages
-   and Section bars move, and **Repeat gaps** picks up the Unlearned Fields.
-5. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
+4. **Train.** Open **Tours** from the hub, then walk **Learn new** or a single
+   Section. Grade Fields with Remember / Forgot, and watch the Field States
+   change: the Tours percentages and Section bars move, and **Repeat gaps**
+   picks up the Unlearned Fields.
+5. **Rehearse the written test.** Open **Quizzes** from the hub and tap
+   **Quiz Run** to start a Blind Run. Answer every Question, use Skip to defer
+   one, edit a reply with Back, and finish the last Question to see the counts
+   and the Quiz's Rating. If any Question failed, tap **Learn Failures** to
+   practise exactly those Questions; feedback shows right/wrong per Slot or for
+   the whole answer and locks once submitted. Completing another Blind Run
+   replaces the Rating and clears the old Feedback practice.
+6. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
    real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
    and verify the dashboard counts and the people list's touched-Section
    counts.
@@ -372,9 +412,14 @@ with committed migrations in `apps/api/drizzle/`:
   six-field invariant)
 - field states keyed by account/topic/field with `graded_at`; absence means
   Untouched, and a whole topic's verdicts are written in one transaction
+- quizzes (unique `quiz_code`, display name), quiz questions, Slots, and four
+  Options per Slot or per Slot-less Question, with exactly one correct Option
+- Blind Runs with one reply choice per Slot or whole answer, and Feedback Runs
+  with the failed Questions they snapshot and their write-once replies
 
 Progress counts only authored fields that are not marked not applicable.
-Learned, Unlearned and Untouched are counted; percentages are derived.
+Learned, Unlearned and Untouched are counted; percentages are derived. A Quiz's
+Rating is derived from the latest completed Blind Run and is never stored.
 
 ## Installing the Tour
 
@@ -488,7 +533,52 @@ the command to run first.
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure — the five Groups A–E |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's Questions, Slots, Options, Blind Runs, Feedback Runs and replies | Other Quizzes, the Tour, Accounts and Group memberships |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+
+## Installing a Quiz
+
+One YAML file is the source of truth for one Quiz. It carries a stable,
+URL-safe `quiz_code`, a display `name`, and numbered Questions in one of three
+forms: `answer` (single-Slot shorthand), `slots` (one or more marked Slots), or
+`choice` (no Slots, four whole-answer Options). Each Slot or `choice` needs
+exactly three Distractors before it is playable; generation is a separate,
+file-only step (`quiz:parse:distractors`, specified in
+[docs/quiz-format.md](docs/quiz-format.md)).
+
+```sh
+# 1. Author only the missing Distractors in place (file only; no database).
+pnpm quiz:parse:distractors --file path/to/quiz.yaml
+
+# 2. Install the Quiz into one database.
+pnpm db:init --dev
+pnpm quiz:persist --dev --file path/to/quiz.yaml
+pnpm quiz:persist --prod --file path/to/quiz.yaml
+```
+
+Parse is the only model step: it validates the whole file first, requires
+`DEEPSEEK_API_KEY` in the root `.env`, and asks DeepSeek only for the missing
+Distractors of each Slot, shorthand `answer` or `choice`, exactly the missing
+count. Existing Distractors are never rewritten and complete Questions are
+skipped, so reruns spend no model calls. Every reply is checked for duplicate or
+answer-equal values, and the prompt forbids accidental correctness and absurd
+options; the file is written through a temporary file and atomic rename after
+each completed Question, so a crash loses at most the in-flight Question. It
+never opens a database or takes an instance flag.
+
+Persist is deterministic: no model, no network. In one transaction it upserts
+the Quiz by `quiz_code`, replaces its display name, upserts Questions by
+`number`, replaces their Slots and Options, deletes Questions absent from the
+file, and deletes every Blind Run, Feedback Run and reply of that Quiz for every
+learner. Other Quizzes, Accounts, Group memberships and Tour content are kept.
+Option order is assigned once at persist using a deterministic shuffle, so it is
+stable across retries and resumes. A changed `quiz_code` creates a different
+Quiz and leaves the old one untouched.
+
+Dev never prompts. On prod, persist shows the exact Questions added, updated
+and deleted plus the learners, runs and replies it will destroy, and requires
+typing `prod`; any other answer or EOF aborts nonzero with nothing written. A
+missing or uninitialized database refuses and points at `db:init`.
 
 ### First boot on the VPS
 
@@ -590,8 +680,8 @@ the no-prompt path for a reorder, side change or rename, appended empty topics
 producing no card, dragged order reaching cards at once, and deletion with and
 without states and its Keep/Reset gate.
 
-The four command entry points are tested as real subprocesses in temporary
-working directories:
+The command entry points are tested as real subprocesses in temporary working
+directories:
 
 - `db:init`: first dev and prod init, additive reruns over an installed database,
   `--wipe` down to Groups-only, the runnable Groups-only state walked through the
@@ -611,6 +701,19 @@ working directories:
   Sections, progress reset with accounts and memberships kept, present/absent/null
   Group values, missing Groups, invalid Content files, dev without a prompt, and
   the prod typed confirmation's accept/reject/abort flows.
+- `quiz:parse:distractors`: help and file-only flag validation, invalid YAML
+  naming the path, missing-only generation with exactly the missing count,
+  existing Distractors preserved, complete Questions skipped without model
+  calls, a missing or malformed `DEEPSEEK_API_KEY`, crash-safe flushing after
+  each Question, an unusable reply never writing its Question, `choice`
+  generation, and the `multi_item` list hint, all against the fake DeepSeek
+  server.
+- `quiz:persist`: required flags and file, valid and invalid YAML, added,
+  updated and deleted Questions, Slot and choice shapes, stable Option order,
+  per-Quiz progress reset with other Quizzes untouched, missing Distractors
+  pointing at `quiz:parse:distractors`, missing or uninitialized databases, dev
+  without a prompt, and the prod typed confirmation's accept/reject/abort
+  flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
@@ -652,5 +755,7 @@ shapes.
 | `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable Sides cache |
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
+| `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install one Quiz from its YAML file and reset that Quiz's progress |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

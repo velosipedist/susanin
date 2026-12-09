@@ -4,13 +4,10 @@
 	import { loadSectionList, type SectionListResult } from '#lib/api';
 	import { sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
-	import { initTelegram, PAGE_COLOR } from '#lib/telegram';
 
 	let result = $state<SectionListResult | null>(null);
 
 	onMount(async () => {
-		initTelegram();
-
 		result = await loadSectionList();
 	});
 
@@ -24,13 +21,12 @@
 
 <svelte:head>
 	<title>Susanin · All sections</title>
-	<meta name="theme-color" content={PAGE_COLOR} />
 </svelte:head>
 
 {#if list}
 <main class="sections">
 	<header class="sections-header">
-		<a class="back" href={resolve('/')} aria-label="Back to home">
+		<a class="back" href={resolve('/tours')} aria-label="Back to Tours">
 			<span aria-hidden="true">‹</span>
 		</a>
 		<div class="sections-title">
@@ -53,7 +49,7 @@
 			<li class="section-item">
 				<a
 					class="section-row"
-					href={resolve(`/?section=${row.number}`)}
+					href={resolve(`/tours?section=${row.number}`)}
 					aria-label="Train section {row.number}, {row.name}"
 				>
 					<span class="section-number" class:section-number-in={row.inScope}>

@@ -1,6 +1,12 @@
 import type {
 	GroupRunKind,
 	HomeResponse,
+	QuizFeedbackRunView,
+	QuizListResponse,
+	QuizReplyBody,
+	QuizReplyChoice,
+	QuizResultCounts,
+	QuizRunView,
 	Run,
 	SectionListResponse,
 	SectionRun,
@@ -16,6 +22,10 @@ export type HomeResult =
 
 export type SectionListResult =
 	| { status: 'ready'; list: SectionListResponse }
+	| { status: SessionStatus };
+
+export type QuizListResult =
+	| { status: 'ready'; list: QuizListResponse }
 	| { status: SessionStatus };
 
 /**
@@ -54,10 +64,167 @@ export async function loadHomeForSession(): Promise<HomeResult> {
 
 /** Reads every filled section, marking the account's group in scope. */
 export async function loadSectionList(): Promise<SectionListResult> {
+	return loadLearnerList<SectionListResponse>('/api/sections');
+}
+
+/** Reads every installed Quiz with this learner's Blind and Feedback summaries. */
+export async function loadQuizList(): Promise<QuizListResult> {
+	return loadLearnerList<QuizListResponse>('/api/quizzes');
+}
+
+type RunLoadResult<T extends QuizRunView> =
+	| { status: 'ready'; run: T }
+	| { status: SessionStatus | 'not-found' };
+
+export type QuizRunLoadResult = RunLoadResult<QuizRunView>;
+
+type RunReplyResult<T extends QuizRunView> =
+	| { status: 'ready'; run: T }
+	| { status: SessionStatus | 'rejected' | 'locked' };
+
+export type QuizReplyResult = RunReplyResult<QuizRunView>;
+
+export type QuizFinishResult =
+	| { status: 'ready'; counts: QuizResultCounts }
+	| { status: SessionStatus | 'incomplete' | 'locked' };
+
+/** Opens a session, then starts or resumes a Blind Run for one Quiz. */
+export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
+	return sessionRun<QuizRunView>(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, {
+		method: 'POST'
+	});
+}
+
+/** Opens a session, then discards the unfinished Blind Run's replies. */
+export async function restartBlindRun(code: string): Promise<QuizRunLoadResult> {
+	return sessionRun<QuizRunView>(
+		`/api/quizzes/${encodeURIComponent(code)}/blind-run/restart`,
+		{ method: 'POST' }
+	);
+}
+
+/** Writes one complete Question reply; Blind replies stay editable until finish. */
+export async function saveBlindReply(
+	code: string,
+	questionNumber: number,
+	choices: QuizReplyChoice[]
+): Promise<QuizReplyResult> {
+	return saveRunReply<QuizRunView>(
+		`/api/quizzes/${encodeURIComponent(code)}/blind-run/questions/${questionNumber}`,
+		choices
+	);
+}
+
+/** Finishes a fully answered Blind Run and returns its counts only. */
+export async function finishBlindRun(code: string): Promise<QuizFinishResult> {
+	return finishRun(`/api/quizzes/${encodeURIComponent(code)}/blind-run/finish`);
+}
+
+export type FeedbackRunLoadResult =
+	| RunLoadResult<QuizFeedbackRunView>
+	| { status: 'not-available' };
+
+export type FeedbackReplyResult = RunReplyResult<QuizFeedbackRunView>;
+
+/** Opens a session, then starts or resumes a Feedback Run for one Quiz. */
+export async function startFeedbackRun(code: string): Promise<FeedbackRunLoadResult> {
 	const session = await openSession();
 	if (session !== 'ok') return { status: session };
 
-	const response = await request('/api/sections');
+	const response = await request(`/api/quizzes/${encodeURIComponent(code)}/feedback-run`, {
+		method: 'POST'
+	});
+
+	if (response.ok) {
+		return { status: 'ready', run: (await response.json()) as QuizFeedbackRunView };
+	}
+	if (response.status === 404) return { status: 'not-found' };
+	if (response.status === 409) return { status: 'not-available' };
+
+	return { status: await sessionFailure(response) };
+}
+
+/** Writes one Feedback Question reply; the server locks it once submitted. */
+export async function saveFeedbackReply(
+	code: string,
+	questionNumber: number,
+	choices: QuizReplyChoice[]
+): Promise<FeedbackReplyResult> {
+	return saveRunReply<QuizFeedbackRunView>(
+		`/api/quizzes/${encodeURIComponent(code)}/feedback-run/questions/${questionNumber}`,
+		choices
+	);
+}
+
+/** Finishes a fully answered Feedback pass and returns that pass's counts only. */
+export async function finishFeedbackRun(code: string): Promise<QuizFinishResult> {
+	return finishRun(`/api/quizzes/${encodeURIComponent(code)}/feedback-run/finish`);
+}
+
+/** Writes one run Question reply and maps its refusals. */
+async function saveRunReply<T extends QuizRunView>(
+	path: string,
+	choices: QuizReplyChoice[]
+): Promise<RunReplyResult<T>> {
+	const response = await request(path, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ choices } satisfies QuizReplyBody)
+	});
+
+	if (response.ok) return { status: 'ready', run: (await response.json()) as T };
+
+	switch (response.status) {
+		case 400:
+			return { status: 'rejected' };
+		case 409:
+			return { status: 'locked' };
+		default:
+			return { status: await sessionFailure(response) };
+	}
+}
+
+/** Finishes a fully answered run and maps its refusals. */
+async function finishRun(path: string): Promise<QuizFinishResult> {
+	const response = await request(path, { method: 'POST' });
+
+	if (response.ok) {
+		return { status: 'ready', counts: (await response.json()) as QuizResultCounts };
+	}
+
+	switch (response.status) {
+		case 409: {
+			const body = (await response.json().catch(() => null)) as { error?: string } | null;
+			return { status: body?.error === 'run-completed' ? 'locked' : 'incomplete' };
+		}
+		default:
+			return { status: await sessionFailure(response) };
+	}
+}
+
+/** Opens a session, then reads one run response with mapped failures. */
+async function sessionRun<T extends QuizRunView>(
+	path: string,
+	init: RequestInit
+): Promise<RunLoadResult<T>> {
+	const session = await openSession();
+	if (session !== 'ok') return { status: session };
+
+	const response = await request(path, init);
+	if (response.ok) return { status: 'ready', run: (await response.json()) as T };
+	if (response.status === 404) return { status: 'not-found' };
+
+	return { status: await sessionFailure(response) };
+}
+
+/** Opens a session, then reads one learner list, mapping auth failures. */
+async function loadLearnerList<T>(
+	path: string
+): Promise<{ status: 'ready'; list: T } | { status: SessionStatus }> {
+	const session = await openSession();
+	if (session !== 'ok') return { status: session };
+
+	const response = await request(path);
 
 	if (!response.ok) {
 		return {
@@ -65,7 +232,7 @@ export async function loadSectionList(): Promise<SectionListResult> {
 		};
 	}
 
-	return { status: 'ready', list: (await response.json()) as SectionListResponse };
+	return { status: 'ready', list: (await response.json()) as T };
 }
 
 type LoadedRun<T> =
@@ -139,4 +306,16 @@ async function authFailure(
 	if (body?.error === 'onboarding-required') return 'onboarding-required';
 	if (body?.error === 'group-required') return 'group-required';
 	return 'signed-out';
+}
+
+/** Maps a request refused for session reasons; anything else is unavailable. */
+async function sessionFailure(response: Response): Promise<SessionStatus> {
+	switch (response.status) {
+		case 401:
+			return 'signed-out';
+		case 403:
+			return authFailure(response);
+		default:
+			return 'unavailable';
+	}
 }

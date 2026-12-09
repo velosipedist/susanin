@@ -11,10 +11,19 @@ import { openDatabase, type SusaninDatabase } from '../src/db';
 import { ensureGroups } from '../src/db/groups';
 import {
 	accounts,
+	blindReplyChoices,
+	blindRuns,
+	feedbackReplyChoices,
+	feedbackRunQuestions,
+	feedbackRuns,
 	fieldStates,
 	groupSections,
 	groups,
 	inviteAttempts,
+	quizOptions,
+	quizQuestions,
+	quizSlots,
+	quizzes,
 	sections,
 	topicFields,
 	topics
@@ -245,6 +254,15 @@ export function expectGroupsOnly(db: SusaninDatabase): void {
 	expect(db.select().from(topics).all()).toEqual([]);
 	expect(db.select().from(topicFields).all()).toEqual([]);
 	expect(db.select().from(groupSections).all()).toEqual([]);
+	expect(db.select().from(quizzes).all()).toEqual([]);
+	expect(db.select().from(quizQuestions).all()).toEqual([]);
+	expect(db.select().from(quizSlots).all()).toEqual([]);
+	expect(db.select().from(quizOptions).all()).toEqual([]);
+	expect(db.select().from(blindRuns).all()).toEqual([]);
+	expect(db.select().from(blindReplyChoices).all()).toEqual([]);
+	expect(db.select().from(feedbackRuns).all()).toEqual([]);
+	expect(db.select().from(feedbackRunQuestions).all()).toEqual([]);
+	expect(db.select().from(feedbackReplyChoices).all()).toEqual([]);
 }
 
 /** Every content and identity row, for asserting a database is untouched. */
@@ -257,7 +275,24 @@ export function snapshot(db: SusaninDatabase) {
 		states: db.select().from(fieldStates).all(),
 		assignments: db.select().from(groupSections).all(),
 		accounts: db.select().from(accounts).all(),
-		attempts: db.select().from(inviteAttempts).all()
+		attempts: db.select().from(inviteAttempts).all(),
+		quizzes: db.select().from(quizzes).orderBy(quizzes.id).all(),
+		quizQuestions: db.select().from(quizQuestions).orderBy(quizQuestions.id).all(),
+		quizSlots: db.select().from(quizSlots).orderBy(quizSlots.id).all(),
+		quizOptions: db.select().from(quizOptions).orderBy(quizOptions.id).all(),
+		blindRuns: db.select().from(blindRuns).orderBy(blindRuns.id).all(),
+		blindReplies: db.select().from(blindReplyChoices).orderBy(blindReplyChoices.id).all(),
+		feedbackRuns: db.select().from(feedbackRuns).orderBy(feedbackRuns.id).all(),
+		feedbackQuestions: db
+			.select()
+			.from(feedbackRunQuestions)
+			.orderBy(feedbackRunQuestions.runId, feedbackRunQuestions.questionId)
+			.all(),
+		feedbackReplies: db
+			.select()
+			.from(feedbackReplyChoices)
+			.orderBy(feedbackReplyChoices.id)
+			.all()
 	};
 }
 
