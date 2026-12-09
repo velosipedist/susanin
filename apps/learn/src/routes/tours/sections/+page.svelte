@@ -36,6 +36,12 @@
 				{list.totalSections === 1 ? 'section' : 'sections'}
 			</h1>
 		</div>
+		<a class="back home" href={resolve('/')} aria-label="Back to hub">
+			<svg class="home-glyph" viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M3.5 10.8 12 4l8.5 6.8"></path>
+				<path d="M5.8 9.4V20h12.4V9.4"></path>
+			</svg>
+		</a>
 	</header>
 
 	<p class="intro">
@@ -131,6 +137,23 @@
 
 	.back span {
 		margin-top: -0.15rem;
+	}
+
+	.home {
+		margin-left: auto;
+	}
+
+	.home-glyph {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+
+	.home-glyph path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.sections-title {

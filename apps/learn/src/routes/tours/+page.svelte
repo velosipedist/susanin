@@ -364,8 +364,13 @@
 {:else if home && overall}
 <main class="home">
 	<header class="hero">
-		<p class="eyebrow">Susanin · Group {group}</p>
-		<h1 class="name" class:name-long={longName}>{firstName}</h1>
+		<a class="back" href={resolve('/')} aria-label="Back to hub">
+			<span aria-hidden="true">‹</span>
+		</a>
+		<div class="hero-title">
+			<p class="eyebrow">Susanin · Group {group}</p>
+			<h1 class="name" class:name-long={longName}>{firstName}</h1>
+		</div>
 	</header>
 
 	<section class="overall" aria-label="Overall progress">
@@ -545,7 +550,33 @@
 	}
 
 	.hero {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
 		margin-bottom: 1.1rem;
+	}
+
+	.back {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 2.4rem;
+		height: 2.4rem;
+		border-radius: 50%;
+		background: #fff;
+		border: 1px solid #e1e7dc;
+		color: #14221a;
+		font-size: 1.7rem;
+		line-height: 1;
+		text-decoration: none;
+	}
+
+	.back span {
+		margin-top: -0.15rem;
+	}
+
+	.hero-title {
+		min-width: 0;
 	}
 
 	.eyebrow {
