@@ -53,6 +53,69 @@
 			</p>
 		</section>
 	{:else}
+		<details class="guide">
+			<summary class="guide-summary">
+				<span class="guide-title">How quizzes work</span>
+				<span class="guide-mark" aria-hidden="true">?</span>
+			</summary>
+			<div class="guide-body">
+				<ol class="guide-steps">
+					<li>
+						<strong>Start with Quiz Run.</strong> Answer every question without seeing right or
+						wrong. Not sure? Tap <strong>Don't know</strong> to save that question for Learn. If a
+						question has blanks, tap each blank and choose an option until all are filled. Leave
+						any time; your place is saved. Use Back before finishing to change an answer.
+					</li>
+					<li>
+						<strong>Then use Learn.</strong> After you finish your first Quiz Run, Learn appears if
+						you missed any questions. Choose an answer and tap Next to see right or wrong; tap Next
+						again to move on, or Finish on the last question. Back lets you review earlier answers,
+						but they stay locked. Learn never changes your rating.
+					</li>
+					<li>
+						<strong>Run again to improve.</strong> Your rating appears when you finish a Quiz Run.
+					</li>
+				</ol>
+
+				<h3 class="guide-legend-title">List icons</h3>
+				<ul class="guide-legend">
+					<li>
+						<span class="legend-button" aria-hidden="true"><span class="play"></span></span>
+						<span>Quiz Run</span>
+					</li>
+					<li>
+						<span class="legend-button" aria-hidden="true">
+							<svg class="learn-glyph" viewBox="0 0 24 24">
+								<path d="M4 5.6c2.7-.7 5.3-.2 8 1.4v11.8c-2.7-1.6-5.3-2.1-8-1.4z"></path>
+								<path d="M20 5.6c-2.7-.7-5.3-.2-8 1.4v11.8c2.7-1.6 5.3-2.1 8-1.4z"></path>
+							</svg>
+						</span>
+						<span>Learn</span>
+					</li>
+					<li>
+						<span class="legend-button" aria-hidden="true">
+							<svg class="ring" viewBox="0 0 36 36">
+								<circle class="ring-track" cx="18" cy="18" r="15"></circle>
+								<circle
+									class="ring-fill"
+									cx="18"
+									cy="18"
+									r="15"
+									pathLength="100"
+									stroke-dasharray="65 100"
+								></circle>
+							</svg>
+						</span>
+						<span>In progress</span>
+					</li>
+					<li>
+						<span class="legend-value" aria-hidden="true">72%</span>
+						<span>Your rating</span>
+					</li>
+				</ul>
+			</div>
+		</details>
+
 		<ol class="quiz-list">
 			{#each list.quizzes as quiz (quiz.code)}
 				<li class="quiz-row">
@@ -144,6 +207,144 @@
 		font-size: 1.65rem;
 		line-height: 1.1;
 		letter-spacing: -0.025em;
+	}
+
+	.guide {
+		margin-bottom: 0.9rem;
+		background: #fffbdd;
+		border: 1px solid #e1e7dc;
+		border-radius: 18px;
+		overflow: hidden;
+		box-shadow: 0 8px 22px rgba(20, 34, 26, 0.05);
+	}
+
+	.guide-summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.85rem 1.1rem;
+		list-style: none;
+		cursor: pointer;
+	}
+
+	.guide-summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.guide-title {
+		font-size: 0.9rem;
+		font-weight: 400;
+		line-height: 1.2;
+		color: #6d602f;
+	}
+
+	.guide-mark {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.35rem;
+		height: 1.35rem;
+		border: 1px solid #c9bb75;
+		border-radius: 50%;
+		background: #fff;
+		color: #6d602f;
+		font-size: 0.82rem;
+		font-weight: 800;
+		line-height: 1;
+		transition:
+			background 150ms ease,
+			border-color 150ms ease,
+			color 150ms ease;
+	}
+
+	.guide[open] .guide-summary {
+		border-bottom: 1px solid #efe6b8;
+	}
+
+	.guide[open] .guide-mark {
+		border-color: #2f5fa8;
+		background: #2f5fa8;
+		color: #fff;
+	}
+
+	.guide-body {
+		padding: 0.85rem 1.1rem 1rem;
+	}
+
+	.guide-steps {
+		display: grid;
+		gap: 0.55rem;
+		margin: 0;
+		padding-left: 1.1rem;
+		font-size: 0.8rem;
+		line-height: 1.45;
+		color: #6d602f;
+	}
+
+	.guide-steps li::marker {
+		font-weight: 700;
+		color: #2f5fa8;
+	}
+
+	.guide-steps strong {
+		color: #6d602f;
+	}
+
+	.guide-legend-title {
+		margin: 0.9rem 0 0;
+		padding-top: 0.75rem;
+		border-top: 1px solid #efe6b8;
+		font-size: 0.68rem;
+		font-weight: 700;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: #6d602f;
+	}
+
+	.guide-legend {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.45rem 0.75rem;
+		margin: 0.45rem 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 0.76rem;
+		color: #6d602f;
+	}
+
+	.guide-legend li {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-width: 0;
+	}
+
+	.legend-button {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.55rem;
+		height: 1.55rem;
+		border: 1px solid #cfdcf3;
+		border-radius: 50%;
+		background: #fff;
+		color: #2f5fa8;
+	}
+
+	.legend-button .ring {
+		width: 1.1rem;
+		height: 1.1rem;
+	}
+
+	.legend-value {
+		flex: none;
+		min-width: 1.55rem;
+		text-align: center;
+		font-size: 0.76rem;
+		font-weight: 700;
+		color: #2f7d4f;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.quiz-list {

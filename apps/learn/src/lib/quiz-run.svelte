@@ -495,82 +495,69 @@
 </main>
 {:else if run && question}
 <main class="run">
-	<header class="run-header">
-		<button class="chevron" type="button" aria-label="Leave this run" onclick={() => (showExit = true)}>
-			<span aria-hidden="true">‹</span>
-		</button>
-		<p class="run-count">Question {index + 1} of {total}</p>
-		{#if mode === 'blind'}
-			<button class="restart" type="button" onclick={() => (showRestart = true)}>Start over</button>
-		{:else}
-			<span class="run-kind">Feedback</span>
-		{/if}
-	</header>
+	<div class="question-sheet">
+		<header class="run-header">
+			<button
+				class="chevron"
+				type="button"
+				aria-label="Leave this run"
+				onclick={() => (showExit = true)}
+			>
+				<span aria-hidden="true">‹</span>
+			</button>
+			<p class="run-count">Question {index + 1} of {total}</p>
+			{#if mode === 'blind'}
+				<button class="restart" type="button" onclick={() => (showRestart = true)}>
+					Start over
+				</button>
+			{:else}
+				<span class="run-kind">Feedback</span>
+			{/if}
+		</header>
 
-	<div
-		class="run-bar"
-		role="progressbar"
-		aria-label="Run progress"
-		aria-valuemin="0"
-		aria-valuemax="100"
-		aria-valuenow={progress}
-	>
-		<span class="run-bar-fill" style:width={`${progress}%`}></span>
+		<div
+			class="run-bar"
+			role="progressbar"
+			aria-label="Run progress"
+			aria-valuemin="0"
+			aria-valuemax="100"
+			aria-valuenow={progress}
+		>
+			<span class="run-bar-fill" style:width={`${progress}%`}></span>
+		</div>
+
+		<article class="question-card" aria-labelledby="question-title">
+			<h1 class="question-text" id="question-title">
+				{#each segments as segment}
+					{#if segment.kind === 'text'}{segment.text}{:else}
+						{@const blank = displaySetFor(segment.position)}
+						<button
+							class="blank"
+							class:blank-filled={blank.chosenText !== ''}
+							class:blank-active={visibleSlot === segment.position}
+							class:blank-correct={blank.feedback === 'correct'}
+							class:blank-wrong={blank.feedback === 'wrong'}
+							type="button"
+							disabled={busy}
+							aria-label="Blank {segment.position}{blank.chosenText
+								? `, ${blank.chosenText}`
+								: ''}"
+							onclick={() => selectSlot(segment.position)}
+						>
+							{blank.chosenText}
+						</button>
+					{/if}
+				{/each}
+			</h1>
+		</article>
 	</div>
-
-	<article class="question-card" aria-labelledby="question-title">
-		<p class="question-eyebrow">Question {question.number}</p>
-		<h1 class="question-text" id="question-title">
-			{#each segments as segment}
-				{#if segment.kind === 'text'}{segment.text}{:else}
-					{@const blank = displaySetFor(segment.position)}
-					<button
-						class="blank"
-						class:blank-filled={blank.chosenText !== ''}
-						class:blank-active={visibleSlot === segment.position}
-						class:blank-correct={blank.feedback === 'correct'}
-						class:blank-wrong={blank.feedback === 'wrong'}
-						type="button"
-						disabled={busy}
-						aria-label="Blank {segment.position}{blank.chosenText
-							? `, ${blank.chosenText}`
-							: ''}"
-						onclick={() => selectSlot(segment.position)}
-					>
-						{blank.chosenText}
-					</button>
-				{/if}
-			{/each}
-		</h1>
-		{#if submitted}
-			<p class="question-hint">
-				{#if question.slots.length > 0}
-					This reply is locked. Tap a blank to review its Options.
-				{:else}
-					This reply is locked. The correct answer is highlighted below.
-				{/if}
-			</p>
-		{:else if question.slots.length > 0}
-			<p class="question-hint">Choose one Option for every blank.</p>
-		{:else}
-			<p class="question-hint">Choose the correct whole answer.</p>
-		{/if}
-	</article>
 
 	{#if question.slots.length === 0 || visibleSlot !== null}
 		<section class="options-panel" class:options-prompt={promptOptions}>
-			<h2 class="options-title">
-				{#if visibleSlot !== null && submitted}
-					Blank {visibleSlot}
-				{:else if visibleSlot !== null}
-					Blank {visibleSlot}: choose an Option
-				{:else if submitted}
-					Answer
-				{:else}
-					Choose an Option
-				{/if}
-			</h2>
-			<ol class="option-list">
+			<ol
+				class="option-list"
+				aria-label={visibleSlot !== null ? `Options for Blank ${visibleSlot}` : 'Answer options'}
+			>
 				{#each visibleOptions as displayed}
 					<li>
 						<button
@@ -701,7 +688,13 @@
 		max-width: 430px;
 		min-height: 100dvh;
 		margin: 0 auto;
-		padding: 0.9rem 1.15rem calc(6.5rem + env(safe-area-inset-bottom));
+		padding: 0 1.15rem calc(6.5rem + env(safe-area-inset-bottom));
+	}
+
+	.question-sheet {
+		margin: 0 -1.15rem;
+		padding: 0.9rem 1.15rem 1.25rem;
+		background: #fff;
 	}
 
 	.run-header {
@@ -778,34 +771,15 @@
 	}
 
 	.question-card {
-		background: #fff;
-		border: 1px solid #e1e7dc;
-		border-radius: 24px;
-		padding: 1.2rem 1.1rem;
-		box-shadow: 0 10px 26px rgba(20, 34, 26, 0.06);
-	}
-
-	.question-eyebrow {
-		margin: 0;
-		font-size: 0.72rem;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: #5f6f63;
+		padding: 0;
 	}
 
 	.question-text {
-		margin: 0.45rem 0 0;
-		font-size: 1.1rem;
+		margin: 0;
+		font-size: 0.935rem;
 		font-weight: 600;
 		line-height: 1.55;
 		letter-spacing: -0.01em;
-	}
-
-	.question-hint {
-		margin: 0.9rem 0 0;
-		font-size: 0.78rem;
-		color: #6d7c71;
 	}
 
 	.blank {
@@ -814,17 +788,17 @@
 		justify-content: center;
 		min-width: 6em;
 		max-width: 100%;
-		min-height: 1.9em;
+		min-height: 1.45em;
 		margin: 0 0.12em;
-		padding: 0.08em 0.45em;
+		padding: 0 0.45em;
 		border: 0;
 		border-bottom: 2px solid #9db3dc;
-		border-radius: 6px 6px 0 0;
+		border-radius: 0;
 		background: #eef3fc;
 		font: inherit;
 		font-size: 0.92em;
 		font-weight: 650;
-		line-height: 1.3;
+		line-height: 1.25;
 		color: #23467f;
 		vertical-align: baseline;
 		cursor: pointer;
@@ -836,8 +810,8 @@
 	}
 
 	.blank-active {
-		outline: 2px solid #2f5fa8;
-		outline-offset: 2px;
+		border-bottom-color: #2f5fa8;
+		background: #d9e6fb;
 	}
 
 	.blank-correct {
@@ -853,25 +827,13 @@
 	}
 
 	.options-panel {
-		margin-top: 0.9rem;
-		background: #fff;
-		border: 1px solid #e1e7dc;
-		border-radius: 22px;
-		padding: 1rem;
-		box-shadow: 0 8px 22px rgba(20, 34, 26, 0.05);
+		margin-top: 1rem;
+		padding: 0;
 	}
 
 	.options-prompt {
 		outline: 2px solid #2f5fa8;
 		outline-offset: 2px;
-	}
-
-	.options-title {
-		margin: 0 0 0.65rem;
-		font-size: 0.8rem;
-		font-weight: 700;
-		letter-spacing: 0.02em;
-		color: #4d5d52;
 	}
 
 	.option-list {
@@ -885,9 +847,9 @@
 	.option {
 		display: flex;
 		align-items: flex-start;
-		gap: 0.65rem;
+		gap: 0.5rem;
 		width: 100%;
-		padding: 0.72rem 0.75rem;
+		padding: 0.68rem 0.6rem;
 		border: 1px solid #dce4d7;
 		border-radius: 14px;
 		background: #fff;
@@ -921,12 +883,12 @@
 		display: grid;
 		place-items: center;
 		flex: none;
-		width: 1.45rem;
-		height: 1.45rem;
+		width: 1.35rem;
+		height: 1.35rem;
 		border-radius: 50%;
 		background: #f1f4ee;
 		color: #5f6f63;
-		font-size: 0.72rem;
+		font-size: 0.7rem;
 		font-weight: 700;
 	}
 
