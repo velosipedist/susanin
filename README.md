@@ -533,7 +533,7 @@ the command to run first.
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row, then recreates the schema from migrations | Nothing but the structure — the five Groups A–E |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | All tour content, group→section assignments, Field States and progress | Accounts, Group memberships and invite attempts |
-| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's Questions, Slots, Options, Blind Runs, Feedback Runs and replies | Other Quizzes, the Tour, Accounts and Group memberships |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's reset or removed Questions, their Slots, Options and replies, and Feedback Runs whose snapshot empties | Unchanged Questions and their Option ids, Blind Runs, Feedback Runs with surviving snapshots, other Quizzes, the Tour, Accounts and Group memberships |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
 ## Installing a Quiz
@@ -567,18 +567,28 @@ each completed Question, so a crash loses at most the in-flight Question. It
 never opens a database or takes an instance flag.
 
 Persist is deterministic: no model, no network. In one transaction it upserts
-the Quiz by `quiz_code`, replaces its display name, upserts Questions by
-`number`, replaces their Slots and Options, deletes Questions absent from the
-file, and deletes every Blind Run, Feedback Run and reply of that Quiz for every
-learner. Other Quizzes, Accounts, Group memberships and Tour content are kept.
-Option order is assigned once at persist using a deterministic shuffle, so it is
-stable across retries and resumes. A changed `quiz_code` creates a different
-Quiz and leaves the old one untouched.
+the Quiz by `quiz_code`, replaces its display name, and matches Questions by
+their stable `number`. A Question whose Slot shape and correct answers are
+unchanged keeps its Option ids and every Blind and Feedback reply; its Question
+text and Distractor texts are updated in place. A changed correct answer, Slot
+count or position, slotted or Slot-less shape, or malformed stored Option set
+resets that Question alone, deleting its Slots, Options and replies. Added
+Questions have no replies; removed Questions are deleted with theirs. Blind Runs
+and Feedback Runs survive, with a Feedback Run losing reset or removed Questions
+from its snapshot and being deleted when that snapshot empties. A completed
+Blind Run stays completed, and its Rating is derived over the currently
+installed Questions, so reset or added Questions count as unanswered. Other
+Quizzes, Accounts, Group memberships and Tour content are kept. Option order is
+assigned once at persist using a deterministic shuffle, so the stored order is
+stable across retries and resumes; kept Option rows preserve their ids and
+positions. A changed `quiz_code` creates a different Quiz and leaves the old one
+untouched.
 
-Dev never prompts. On prod, persist shows the exact Questions added, updated
-and deleted plus the learners, runs and replies it will destroy, and requires
-typing `prod`; any other answer or EOF aborts nonzero with nothing written. A
-missing or uninitialized database refuses and points at `db:init`.
+Dev never prompts. On prod, persist shows the exact Questions kept and edited,
+reset, added and removed, plus replies kept and reset, learners losing a reply,
+and Feedback Runs pruned or removed, and requires typing `prod`; any other
+answer or EOF aborts nonzero with nothing written. A missing or uninitialized
+database refuses and points at `db:init`.
 
 ### First boot on the VPS
 
@@ -708,12 +718,13 @@ directories:
   each Question, an unusable reply never writing its Question, `choice`
   generation, and the `multi_item` list hint, all against the fake DeepSeek
   server.
-- `quiz:persist`: required flags and file, valid and invalid YAML, added,
-  updated and deleted Questions, Slot and choice shapes, stable Option order,
-  per-Quiz progress reset with other Quizzes untouched, missing Distractors
-  pointing at `quiz:parse:distractors`, missing or uninitialized databases, dev
-  without a prompt, and the prod typed confirmation's accept/reject/abort
-  flows.
+- `quiz:persist`: required flags and file, valid and invalid YAML, added, kept,
+  edited, reset and removed Questions, Slot and choice shapes, stable Option
+  order and ids, reply survival through text and Distractor edits, answer-change
+  resets, Feedback Run pruning and removal, completed Blind Runs kept with a
+  recomputed Rating, other Quizzes untouched, missing Distractors pointing at
+  `quiz:parse:distractors`, missing or uninitialized databases, dev without a
+  prompt, and the prod typed confirmation's accept/reject/abort flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
@@ -756,6 +767,6 @@ shapes.
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
-| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install one Quiz from its YAML file and reset that Quiz's progress |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

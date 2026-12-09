@@ -8,7 +8,9 @@ once generated — three Distractors per Slot or per Slot-less Question.
 `quiz:persist` installs the file into one database. The two commands mirror the
 parse/persist split of the Tour pipeline ([ADR 0009](adr/0009-four-step-tour-installation.md)).
 Real quiz content stays in the gitignored `_local/` directory and is never
-committed; the decision record is [ADR 0010](adr/0010-quiz-rating-blind-runs.md).
+committed; the decision records are [ADR 0010](adr/0010-quiz-rating-blind-runs.md)
+and, for progress-preserving re-persists,
+[ADR 0011](adr/0011-quiz-persist-keeps-progress.md).
 
 ## Running the commands
 
@@ -148,29 +150,46 @@ default.
 
 ## What quiz:persist writes
 
-Persist replaces one Quiz's content in one transaction:
+Persist updates one Quiz's content in one transaction, matching Questions by
+their stable `number`:
 
 1. The Quiz is upserted by `quiz_code`; its display `name` is replaced from the
    file. A different code creates a new Quiz and leaves the old one untouched.
-2. Stored Questions whose `number` is absent from the file are deleted with
-   their Slots and Options.
-3. The file's Questions are upserted by `number`; their Slots and Options are
-   replaced from the file. A `choice` Question receives four Question-level
-   Options and no Slots; a slotted Question receives its Options through Slots.
-   Exactly one of the two shapes may exist per Question.
-4. Every Blind Run and Feedback Run of that Quiz — replies included, for every
-   learner — is deleted, and the Quiz's Rating is gone until a new Blind Run
-   completes. Other Quizzes' content and progress are untouched.
-5. Accounts, Group memberships and invite attempts are never touched.
+2. A stored Question is kept when its stored shape is well formed, its Slot
+   count and positions match the file, and every correct answer is unchanged.
+   Its Question text and Distractor texts are updated in place; its correct
+   Option row, every Option id, its Slots and all Blind and Feedback replies
+   survive. Distractors are matched by text, with any remaining rows absorbing
+   new texts, so stored positions need no reordering.
+3. A Question whose correct answer, Slot count or position, or slotted/Slot-less
+   shape changed — or whose stored Option data is malformed — is reset as a
+   whole: its Slots, Options and every Blind and Feedback reply go, and fresh
+   deterministic Options are written. Every Slot of that Question resets
+   together.
+4. Questions whose `number` is absent from the file are deleted with their
+   Slots, Options, replies and Feedback snapshot rows. Added Questions receive
+   fresh deterministic Options and have no replies.
+5. Blind Runs and Feedback Runs survive. An incomplete Blind Run keeps its
+   surviving replies; a completed Blind Run stays completed and its Rating is
+   derived over the currently installed Questions, with reset and added
+   Questions counted as unanswered. Feedback Runs keep unaffected failed
+   Questions and replies; reset or removed Questions leave their snapshot, and
+   a Feedback Run whose snapshot becomes empty is deleted.
+6. Other Quizzes' content and progress, Accounts, Group memberships and invite
+   attempts are never touched.
 
+A Question's number is its identity: renumbering a Question makes it new content
+at the new number rather than a content match. Text-only and Distractor-only
+edits keep progress because only the correct-answer structure decides a reset.
 Persist is deterministic: it calls no model and needs no network. The file is
 the source of truth for the Quiz whose `quiz_code` it contains, so a confirmed
-persist overwrites any manual database edits to that Quiz.
+persist overwrites any manual database edits to that Quiz's content.
 
-On prod, persist first shows the exact counts it will destroy — Questions
-added, updated and deleted, and learners/runs/replies affected — and requires
-the operator to type `prod`; any other answer or EOF aborts nonzero with nothing
-written. Dev never prompts.
+On prod, persist first shows the exact Questions kept (including how many were
+edited), reset, added and removed, plus replies kept and reset, learners losing
+a reply, and Feedback Runs pruned or removed. It then requires the operator to
+type `prod`; any other answer or EOF aborts nonzero with nothing written. Dev
+never prompts.
 
 ## Learner behaviour
 
@@ -203,6 +222,13 @@ after a completed Blind Run replaces the previous Blind Result once the retry's
 first reply is confirmed; until then nothing changes. An existing Feedback Run
 survives a blind retry untouched; the new Blind Run's completion is what
 deletes it.
+
+A content re-persist keeps progress for Questions whose correct answers did not
+change. Text and Distractor edits leave replies in place; a changed correct
+answer, Slot shape or removed Question drops those replies. An interrupted run
+resumes with its surviving replies, and a completed Blind Run stays completed.
+Its Rating is recalculated over the currently installed Questions, so reset or
+added Questions count as unanswered rather than as failures.
 
 The **Blind results** screen shows counts only — how many Questions were
 answered right and how many failed — never which ones. With failures it offers
