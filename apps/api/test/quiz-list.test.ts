@@ -6,6 +6,7 @@ import {
 	blindRunSummaryStatus,
 	feedbackAvailable,
 	quizRating,
+	type QuizFeedbackRunView,
 	type QuizListResponse
 } from '@susanin/shared';
 import {
@@ -57,6 +58,21 @@ function seedSecondQuiz(api: TestApi): void {
 			]
 		}
 	});
+}
+
+function fixtureWithTrailColourQuestion() {
+	const quiz = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+	quiz.questions.push({
+		kind: 'choice',
+		number: 5,
+		text: 'What is the invented Sample Trail colour?',
+		choice: {
+			answer: 'teal',
+			distractors: ['amber', 'violet', 'scarlet'],
+			multiItem: false
+		}
+	});
+	return quiz;
 }
 
 function quizId(api: TestApi, code: string): number {
@@ -360,7 +376,7 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
-	it("shows a continuation of only Don't know markers as the current incomplete run", async () => {
+	it("shows a continuation holding only Don't know markers as the current incomplete run", async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
 		const cookie = await cookieForLearner(api, 8317);
@@ -374,18 +390,7 @@ describe('Quiz list over HTTP', () => {
 			markBlindQuestion(api, { runId, questionId: question.id });
 		}
 
-		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
-		changed.questions.push({
-			kind: 'choice',
-			number: 5,
-			text: 'What is the invented Sample Trail colour?',
-			choice: {
-				answer: 'teal',
-				distractors: ['amber', 'violet', 'scarlet'],
-				multiItem: false
-			}
-		});
-		persistQuiz({ db: api.db, quiz: changed });
+		persistQuiz({ db: api.db, quiz: fixtureWithTrailColourQuestion() });
 
 		const list = await listFor(api, cookie);
 
@@ -444,7 +449,7 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
-	it("keeps a preserved Don't know failed in the Rating and Feedback after a content edit", async () => {
+	it("counts a preserved Don't know as failed in the Rating and Feedback after a content edit", async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
 		const cookie = await cookieForLearner(api, 8316);
@@ -480,7 +485,7 @@ describe('Quiz list over HTTP', () => {
 			{ method: 'POST', headers: { cookie } }
 		);
 		expect(response.status).toBe(200);
-		const feedback = (await response.json()) as { questions: { number: number }[] };
+		const feedback = (await response.json()) as QuizFeedbackRunView;
 		expect(feedback.questions.map((question) => question.number)).toEqual([1]);
 		api.close();
 	});
@@ -514,20 +519,10 @@ describe('Quiz list over HTTP', () => {
 		const accountId = accountIdFor(api, 8313);
 		addCompletedBlindResult(api, { quizCode: 'sample-general-history', accountId });
 
-		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const changed = fixtureWithTrailColourQuestion();
 		const q2 = changed.questions.find((question) => question.number === 2)!;
 		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
 		q2.slots[1].answer = '1,105';
-		changed.questions.push({
-			kind: 'choice',
-			number: 5,
-			text: 'What is the invented Sample Trail colour?',
-			choice: {
-				answer: 'teal',
-				distractors: ['amber', 'violet', 'scarlet'],
-				multiItem: false
-			}
-		});
 		persistQuiz({ db: api.db, quiz: changed });
 
 		const list = await listFor(api, cookie);

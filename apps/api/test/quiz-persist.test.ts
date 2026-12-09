@@ -209,6 +209,30 @@ function markBlindDontKnow(db: SusaninDatabase, runId: number, questionId: numbe
 	db.insert(blindDontKnows).values({ runId, questionId }).run();
 }
 
+/**
+ * Creates a completed Blind Run with one Don't know marker and every other
+ * Question answered correctly.
+ */
+function seedCompletedRunWithDontKnow(
+	db: SusaninDatabase,
+	input: { quizId: number; telegramId: number; markedNumber: number }
+) {
+	const accountId = addAccount(db, input.telegramId);
+	const completedId = addBlindRun(db, {
+		quizId: input.quizId,
+		accountId,
+		status: 'completed'
+	});
+	const markedQuestion = questionAt(db, input.quizId, input.markedNumber);
+	markBlindDontKnow(db, completedId, markedQuestion.id);
+	for (const question of questionsOf(db, input.quizId)) {
+		if (question.number !== input.markedNumber) {
+			answerBlind(db, completedId, question.id, true);
+		}
+	}
+	return { accountId, completedId, markedQuestion };
+}
+
 function blindDontKnowRows(db: SusaninDatabase, runId: number) {
 	return db
 		.select()
@@ -829,13 +853,11 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		const quiz = quizRow(db, 'sample-general-history')!;
-		const accountId = addAccount(db, 8117);
-		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
-		const markedQuestion = questionAt(db, quiz.id, 1);
-		markBlindDontKnow(db, completedId, markedQuestion.id);
-		for (const question of questionsOf(db, quiz.id)) {
-			if (question.number !== 1) answerBlind(db, completedId, question.id, true);
-		}
+		const { accountId, completedId, markedQuestion } = seedCompletedRunWithDontKnow(db, {
+			quizId: quiz.id,
+			telegramId: 8117,
+			markedNumber: 1
+		});
 		close();
 
 		const edited = readFixture();
@@ -853,10 +875,8 @@ describe('quiz:persist at the CLI process boundary', () => {
 		const kept = openDatabase(devFile(cwd));
 		try {
 			const updated = quizRow(kept.db, 'sample-general-history')!;
-			expect(questionAt(kept.db, updated.id, 1).text).toBe(
-				'Edited: in what year was the invented Treaty of Sample Bay signed?'
-			);
 			const q1 = questionAt(kept.db, updated.id, 1);
+			expect(q1.text).toBe('Edited: in what year was the invented Treaty of Sample Bay signed?');
 			const q1Slot = slotsOf(kept.db, q1.id)[0];
 			expect(
 				optionRows(kept.db, q1.id, q1Slot.id)
@@ -901,13 +921,11 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		const quiz = quizRow(db, 'sample-general-history')!;
-		const accountId = addAccount(db, 8119);
-		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
-		const markedQuestion = questionAt(db, quiz.id, 2);
-		markBlindDontKnow(db, completedId, markedQuestion.id);
-		for (const question of questionsOf(db, quiz.id)) {
-			if (question.number !== 2) answerBlind(db, completedId, question.id, true);
-		}
+		const { accountId, completedId } = seedCompletedRunWithDontKnow(db, {
+			quizId: quiz.id,
+			telegramId: 8119,
+			markedNumber: 2
+		});
 		close();
 
 		const changed = readFixture();
@@ -944,13 +962,11 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		const quiz = quizRow(db, 'sample-general-history')!;
-		const accountId = addAccount(db, 8120);
-		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
-		const markedQuestion = questionAt(db, quiz.id, 1);
-		markBlindDontKnow(db, completedId, markedQuestion.id);
-		for (const question of questionsOf(db, quiz.id)) {
-			if (question.number !== 1) answerBlind(db, completedId, question.id, true);
-		}
+		const { accountId, completedId } = seedCompletedRunWithDontKnow(db, {
+			quizId: quiz.id,
+			telegramId: 8120,
+			markedNumber: 1
+		});
 		close();
 
 		const changed = readFixture();
@@ -980,13 +996,11 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		const quiz = quizRow(db, 'sample-general-history')!;
-		const accountId = addAccount(db, 8118);
-		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
-		const markedQuestion = questionAt(db, quiz.id, 1);
-		markBlindDontKnow(db, completedId, markedQuestion.id);
-		for (const question of questionsOf(db, quiz.id)) {
-			if (question.number !== 1) answerBlind(db, completedId, question.id, true);
-		}
+		const { accountId, completedId, markedQuestion } = seedCompletedRunWithDontKnow(db, {
+			quizId: quiz.id,
+			telegramId: 8118,
+			markedNumber: 1
+		});
 		close();
 
 		const changed = readFixture();

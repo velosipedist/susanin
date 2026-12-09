@@ -218,11 +218,11 @@ rings are blue:
   Blind Result has failures or a Feedback Run is in progress; its ring follows
   the same rule.
 
-A Don't know marker is an answered, failed Question in the list summary: an
-open run holding only markers is the current run and shows incomplete, its
-markers count toward the answered total and progress ring, and a completed
-result whose only failures are markers still offers Learn. The Rating never
-counts a marker as right.
+In the list summary a Don't know marker counts as an answered, failed Question.
+An open run holding only markers is still the current run and shows incomplete;
+its markers count toward the answered total and progress ring, and a completed
+result whose only failures are markers still offers Learn. The Rating counts a
+marker as wrong, never as right.
 
 On every entrance to either run mode — a **Blind Run** (Quiz Run) or a
 **Feedback Run** (Learn) — the app shuffles each Question's whole-answer
