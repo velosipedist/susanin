@@ -555,6 +555,63 @@ describe('Blind Run over HTTP', () => {
 		api.close();
 	});
 
+	it('loads the seeded continuation after a changed answer and replaces the result on finish', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8412);
+		const accountId = accountIdFor(api, 8412);
+
+		await answerEveryQuestion(api, cookie);
+		expect(await (await finishRun(api, cookie)).json()).toEqual({
+			correct: 4,
+			failed: 0,
+			total: 4
+		});
+		const [oldCompleted] = completedRuns(api, accountId);
+		expect(oldCompleted.status).toBe('completed');
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		expect(completedRuns(api, accountId)).toEqual([oldCompleted]);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 75,
+			blind: { status: 'incomplete', answered: 3, total: 4 }
+		});
+
+		const loaded = await readRun(api, cookie);
+		expect(loaded.status).toBe(200);
+		const continuation = (await loaded.json()) as QuizRunView;
+		expect(continuation).toMatchObject({ status: 'incomplete', answered: 3, total: 4 });
+		expect(Object.keys(continuation.replies).sort()).toEqual(['1', '3', '4']);
+
+		const resumed = await readRun(api, cookie);
+		expect(resumed.status).toBe(200);
+		expect((await resumed.json()) as QuizRunView).toEqual(continuation);
+
+		const firstReply = await writeReply(api, cookie, 2, choicesFor(api, 2, true));
+		expect(firstReply.status).toBe(200);
+		expect(completedRuns(api, accountId)).toEqual([]);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: null,
+			blind: { status: 'incomplete', answered: 4, total: 4 }
+		});
+
+		const finished = await finishRun(api, cookie);
+		expect(finished.status).toBe(200);
+		expect(await finished.json()).toEqual({ correct: 4, failed: 0, total: 4 });
+		const [replacement] = completedRuns(api, accountId);
+		expect(replacement.id).not.toBe(oldCompleted.id);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 100,
+			blind: { status: 'completed', answered: 4, total: 4 }
+		});
+		api.close();
+	});
+
 	it('starts over without touching a completed Blind Result', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);

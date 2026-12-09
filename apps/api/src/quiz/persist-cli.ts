@@ -27,8 +27,11 @@ updated in place. A changed correct answer, Slot count or position, slotted or
 Slot-less shape, or malformed stored Option set resets only that Question and
 its replies. Added Questions have no replies; removed Questions are deleted with
 their replies. Blind Runs and Feedback Runs survive; Feedback Runs lose reset or
-removed Questions and are deleted when their snapshot becomes empty. Other
-Quizzes, Accounts, Group memberships and Tour content are kept. Every Slot and
+removed Questions and are deleted when their snapshot becomes empty. A completed
+Blind Run that no longer covers every current Question gets a continuation open
+run carrying its surviving replies when the Account has no open run; the
+completed result stays until the continuation's first reply. Other Quizzes,
+Accounts, Group memberships and Tour content are kept. Every Slot and
 choice must have exactly three Distractors; run
 pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
 Option order is assigned deterministically at persist. The command is

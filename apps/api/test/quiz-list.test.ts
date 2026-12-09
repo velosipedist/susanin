@@ -381,16 +381,21 @@ describe('Quiz list over HTTP', () => {
 
 		expect(list.quizzes[0]).toMatchObject({
 			rating: 40,
-			blind: { status: 'completed', answered: 3, total: 5 },
+			blind: { status: 'incomplete', answered: 3, total: 5 },
 			feedback: { available: true, status: 'none', answered: 0, total: 0 }
 		});
-		expect(
-			api.db
-				.select()
-				.from(blindRuns)
-				.where(eq(blindRuns.quizId, quizId(api, 'sample-general-history')))
-				.all()
-		).toEqual([expect.objectContaining({ status: 'completed' })]);
+		const runs = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.quizId, quizId(api, 'sample-general-history')))
+			.all();
+		expect(runs).toHaveLength(2);
+		expect(runs).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ status: 'completed' }),
+				expect.objectContaining({ status: 'incomplete' })
+			])
+		);
 		api.close();
 	});
 
