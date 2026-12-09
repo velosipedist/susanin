@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	finishReady,
 	firstUnansweredIndex,
+	nextReady,
 	nextUnansweredIndex,
 	questionSlotPositions,
 	quizResultCounts,
@@ -33,6 +34,15 @@ describe('Quiz reply rules', () => {
 		expect(replyChoicesComplete(slotted, choices([1, 10], [3, 20]))).toBe(false);
 		expect(replyChoicesComplete(slotted, choices([1, 10], [2, 20], [null, 30]))).toBe(false);
 		expect(replyChoicesComplete(whole, choices([1, 10]))).toBe(false);
+	});
+
+	it('keeps Next available for Slots, but requires a whole answer for a Slot-less Question', () => {
+		expect(nextReady(slotted, [])).toBe(true);
+		expect(nextReady(slotted, choices([1, 10]))).toBe(true);
+		expect(nextReady(slotted, choices([1, 10], [2, 20]))).toBe(true);
+
+		expect(nextReady(whole, [])).toBe(false);
+		expect(nextReady(whole, choices([null, 30]))).toBe(true);
 	});
 });
 

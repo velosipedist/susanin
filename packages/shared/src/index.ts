@@ -259,6 +259,17 @@ export function replyChoicesComplete(
 	return true;
 }
 
+/**
+ * The Next button stays usable on a Question with Slots so it can focus the
+ * next blank, but a Slot-less Question needs its whole answer first.
+ */
+export function nextReady(
+	question: QuizQuestionShape,
+	choices: readonly QuizReplyChoice[]
+): boolean {
+	return question.slots.length > 0 || replyChoicesComplete(question, choices);
+}
+
 /** The next unanswered Question after `currentIndex`, wrapping at the end. */
 export function nextUnansweredIndex(
 	questionCount: number,

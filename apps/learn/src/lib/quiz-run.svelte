@@ -5,6 +5,7 @@
 	import {
 		finishReady,
 		firstUnansweredIndex,
+		nextReady,
 		nextUnansweredIndex,
 		replyChoicesComplete,
 		runProgressFraction,
@@ -92,6 +93,7 @@
 		question && question.slots.length === 0 ? null : (sheetSlot?.position ?? null)
 	);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
+	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
 
 	function loadMessage(status: RunLoad['status'] | null): string {
 		if (!status) return 'Loading your Quiz Run…';
@@ -655,7 +657,7 @@
 				Skip
 			</button>
 		{/if}
-		<button class="nav-next" type="button" disabled={busy} onclick={() => void next()}>
+		<button class="nav-next" type="button" disabled={busy || nextDisabled} onclick={() => void next()}>
 			{busy ? 'Saving…' : nextLabel}
 		</button>
 	</nav>
@@ -1130,10 +1132,14 @@
 		color: #fff;
 	}
 
-	.nav-skip:disabled,
-	.nav-next:disabled {
+	.nav-skip:disabled {
 		opacity: 0.7;
 		cursor: progress;
+	}
+
+	.nav-next:disabled {
+		opacity: 0.4;
+		cursor: default;
 	}
 
 	.result {
