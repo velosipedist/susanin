@@ -19,9 +19,12 @@ import {
 	type QuizFile,
 	type QuizOptionSet,
 	type QuizPlayabilityIssue,
-	type QuizQuestion
+	type QuizQuestion,
+	type QuizShorthandQuestion,
+	type QuizSlotContent,
+	type QuizSlotsQuestion
 } from './format';
-import { loadStoredQuestions, type StoredQuestion } from '../quiz-runs';
+import { loadStoredQuestions, type StoredOption, type StoredQuestion } from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
 type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
@@ -48,18 +51,24 @@ export type QuizPersistReport = QuizPersistCounts & {
 
 type OptionTextUpdate = { optionId: number; text: string };
 
+type AddedQuestionChange = { action: 'added'; question: QuizQuestion };
+
+type KeptQuestionChange = {
+	action: 'kept';
+	question: QuizQuestion;
+	questionId: number;
+	textChanged: boolean;
+	edited: boolean;
+	optionTextUpdates: OptionTextUpdate[];
+};
+
+type ResetQuestionChange = { action: 'reset'; question: QuizQuestion; questionId: number };
+
 /** One file Question and what persist will do with its stored counterpart. */
 export type QuizQuestionChange =
-	| { action: 'added'; question: QuizQuestion }
-	| {
-			action: 'kept';
-			question: QuizQuestion;
-			questionId: number;
-			textChanged: boolean;
-			edited: boolean;
-			optionTextUpdates: OptionTextUpdate[];
-	  }
-	| { action: 'reset'; question: QuizQuestion; questionId: number };
+	| AddedQuestionChange
+	| KeptQuestionChange
+	| ResetQuestionChange;
 
 /** The single content diff shared by the prod preview, the write and the report. */
 export type QuizPersistPlan = {
@@ -143,61 +152,70 @@ export function quizPersistPlan(db: SusaninDatabase, quiz: QuizFile): QuizPersis
 	};
 }
 
+/** The file's option sets for a slotted Question; shorthand is one Slot at position 1. */
+function slotSets(question: QuizShorthandQuestion | QuizSlotsQuestion): QuizSlotContent[] {
+	if (question.kind === 'shorthand') {
+		return [{ position: 1, answer: question.answer, distractors: question.distractors }];
+	}
+	return question.slots;
+}
+
+/** The single correct Option of a well-formed four-Option set, or null. */
+function correctOption(options: readonly StoredOption[]): StoredOption | null {
+	if (options.length !== OPTIONS_PER_SET) return null;
+	const correct = options.filter((option) => option.isCorrect);
+	return correct.length === 1 ? correct[0] : null;
+}
+
 /** The keep plan for one Question, or null when its answer shape changed or is malformed. */
 function keptQuestionChange(
 	question: QuizQuestion,
 	stored: StoredQuestion
-): QuizQuestionChange | null {
+): KeptQuestionChange | null {
 	if (question.kind === 'choice') {
-		if (stored.slots.length > 0 || stored.wholeOptions.length !== OPTIONS_PER_SET) {
-			return null;
-		}
-		const correct = stored.wholeOptions.filter((option) => option.isCorrect);
-		if (correct.length !== 1 || correct[0].text !== question.choice.answer) return null;
+		if (stored.slots.length > 0) return null;
 
-		const optionTextUpdates = distractorTextUpdates(
-			stored.wholeOptions,
-			question.choice.distractors
-		);
-		return {
-			action: 'kept',
+		const correct = correctOption(stored.wholeOptions);
+		if (!correct || correct.text !== question.choice.answer) return null;
+
+		return buildKeptChange(
 			question,
-			questionId: stored.id,
-			textChanged: stored.text !== question.text,
-			edited: stored.text !== question.text || optionTextUpdates.length > 0,
-			optionTextUpdates
-		};
+			stored,
+			distractorTextUpdates(stored.wholeOptions, question.choice.distractors)
+		);
 	}
 
-	const sets =
-		question.kind === 'shorthand'
-			? [{ position: 1, answer: question.answer, distractors: question.distractors }]
-			: question.slots;
-
+	const sets = slotSets(question);
 	if (stored.wholeOptions.length > 0 || stored.slots.length !== sets.length) return null;
 
 	const optionTextUpdates: OptionTextUpdate[] = [];
-	let edited = stored.text !== question.text;
-
 	for (const set of sets) {
 		const storedSlot = stored.slots.find((slot) => slot.position === set.position);
-		if (!storedSlot || storedSlot.options.length !== OPTIONS_PER_SET) return null;
+		if (!storedSlot) return null;
 
-		const correct = storedSlot.options.filter((option) => option.isCorrect);
-		if (correct.length !== 1 || correct[0].text !== storedSlot.answer) return null;
+		const correct = correctOption(storedSlot.options);
+		if (!correct || correct.text !== storedSlot.answer) return null;
 		if (storedSlot.answer !== set.answer) return null;
 
-		const updates = distractorTextUpdates(storedSlot.options, set.distractors);
-		if (updates.length > 0) edited = true;
-		optionTextUpdates.push(...updates);
+		optionTextUpdates.push(...distractorTextUpdates(storedSlot.options, set.distractors));
 	}
 
+	return buildKeptChange(question, stored, optionTextUpdates);
+}
+
+/** A kept Question's edit flags and the Option texts persist rewrites in place. */
+function buildKeptChange(
+	question: QuizQuestion,
+	stored: StoredQuestion,
+	optionTextUpdates: OptionTextUpdate[]
+): KeptQuestionChange {
+	const textChanged = stored.text !== question.text;
 	return {
 		action: 'kept',
 		question,
 		questionId: stored.id,
-		textChanged: stored.text !== question.text,
-		edited,
+		textChanged,
+		edited: textChanged || optionTextUpdates.length > 0,
 		optionTextUpdates
 	};
 }
@@ -207,12 +225,10 @@ function keptQuestionChange(
  * only the unmatched rows, so every retained Option keeps its id and position.
  */
 function distractorTextUpdates(
-	storedOptions: readonly { id: number; text: string; isCorrect: boolean }[],
+	storedOptions: readonly StoredOption[],
 	newTexts: readonly string[]
 ): OptionTextUpdate[] {
-	const remaining = storedOptions
-		.filter((option) => !option.isCorrect)
-		.map((option) => ({ id: option.id, text: option.text }));
+	const remaining = storedOptions.filter((option) => !option.isCorrect);
 	const missing: string[] = [];
 
 	for (const text of newTexts) {
@@ -221,76 +237,48 @@ function distractorTextUpdates(
 		else remaining.splice(index, 1);
 	}
 
-	const storedText = new Map(storedOptions.map((option) => [option.id, option.text]));
-	return remaining
-		.map((option, index) => ({ optionId: option.id, text: missing[index] ?? option.text }))
-		.filter((update) => update.text !== storedText.get(update.optionId));
+	const updates: OptionTextUpdate[] = [];
+	for (const [index, option] of remaining.entries()) {
+		const text = missing[index];
+		if (text !== undefined && text !== option.text) {
+			updates.push({ optionId: option.id, text });
+		}
+	}
+	return updates;
 }
 
 type ReplyImpact = Pick<QuizPersistCounts, 'repliesKept' | 'repliesReset' | 'learnersLosingReply'>;
 
-/** Counts replies on kept Questions and the learners whose replies are reset. */
+/** Tallies kept and reset replies and the learners whose reply is reset. */
 function readReplyImpact(
 	db: SusaninDatabase,
 	quizId: number,
 	lostQuestionIds: ReadonlySet<number>
 ): ReplyImpact {
 	const blind = db
-		.select({ id: blindRuns.id, accountId: blindRuns.accountId })
-		.from(blindRuns)
+		.select({ questionId: blindReplyChoices.questionId, accountId: blindRuns.accountId })
+		.from(blindReplyChoices)
+		.innerJoin(blindRuns, eq(blindRuns.id, blindReplyChoices.runId))
 		.where(eq(blindRuns.quizId, quizId))
 		.all();
 	const feedback = db
-		.select({ id: feedbackRuns.id, accountId: feedbackRuns.accountId })
-		.from(feedbackRuns)
+		.select({ questionId: feedbackReplyChoices.questionId, accountId: feedbackRuns.accountId })
+		.from(feedbackReplyChoices)
+		.innerJoin(feedbackRuns, eq(feedbackRuns.id, feedbackReplyChoices.runId))
 		.where(eq(feedbackRuns.quizId, quizId))
 		.all();
-	const blindAccounts = new Map(blind.map((run) => [run.id, run.accountId]));
-	const feedbackAccounts = new Map(feedback.map((run) => [run.id, run.accountId]));
-	const blindIds = blind.map((run) => run.id);
-	const feedbackIds = feedback.map((run) => run.id);
-
-	const blindReplies =
-		blindIds.length === 0
-			? []
-			: db
-					.select({ runId: blindReplyChoices.runId, questionId: blindReplyChoices.questionId })
-					.from(blindReplyChoices)
-					.where(inArray(blindReplyChoices.runId, blindIds))
-					.all();
-	const feedbackReplies =
-		feedbackIds.length === 0
-			? []
-			: db
-					.select({
-						runId: feedbackReplyChoices.runId,
-						questionId: feedbackReplyChoices.questionId
-					})
-					.from(feedbackReplyChoices)
-					.where(inArray(feedbackReplyChoices.runId, feedbackIds))
-					.all();
 
 	let repliesKept = 0;
 	let repliesReset = 0;
 	const learnersLosingReply = new Set<number>();
 
-	for (const reply of blindReplies) {
+	for (const reply of [...blind, ...feedback]) {
 		if (!lostQuestionIds.has(reply.questionId)) {
 			repliesKept += 1;
 			continue;
 		}
 		repliesReset += 1;
-		const accountId = blindAccounts.get(reply.runId);
-		if (accountId !== undefined) learnersLosingReply.add(accountId);
-	}
-	for (const reply of feedbackReplies) {
-		if (!lostQuestionIds.has(reply.questionId)) {
-			repliesKept += 1;
-			continue;
-		}
-		repliesReset += 1;
-		const accountId = feedbackAccounts.get(reply.runId);
-		if (accountId !== undefined) learnersLosingReply.add(accountId);
+		learnersLosingReply.add(reply.accountId);
 	}
 
 	return {
@@ -312,43 +300,33 @@ function readFeedbackImpact(
 	quizId: number,
 	lostQuestionIds: ReadonlySet<number>
 ): FeedbackImpact {
-	const runs = db
-		.select({ id: feedbackRuns.id })
-		.from(feedbackRuns)
-		.where(eq(feedbackRuns.quizId, quizId))
-		.all();
-	if (runs.length === 0) return { pruned: 0, removed: 0, runIdsToRemove: [] };
-
-	const runIds = runs.map((run) => run.id);
 	const snapshot = db
 		.select({
 			runId: feedbackRunQuestions.runId,
 			questionId: feedbackRunQuestions.questionId
 		})
 		.from(feedbackRunQuestions)
-		.where(inArray(feedbackRunQuestions.runId, runIds))
+		.innerJoin(feedbackRuns, eq(feedbackRuns.id, feedbackRunQuestions.runId))
+		.where(eq(feedbackRuns.quizId, quizId))
 		.all();
-	const byRun = new Map<number, number[]>();
+
+	const questionsByRun = new Map<number, number[]>();
 	for (const row of snapshot) {
-		const questions = byRun.get(row.runId);
+		const questions = questionsByRun.get(row.runId);
 		if (questions) questions.push(row.questionId);
-		else byRun.set(row.runId, [row.questionId]);
+		else questionsByRun.set(row.runId, [row.questionId]);
 	}
 
 	let pruned = 0;
-	let removed = 0;
 	const runIdsToRemove: number[] = [];
-	for (const run of runs) {
-		const questions = byRun.get(run.id) ?? [];
-		if (!questions.some((questionId) => lostQuestionIds.has(questionId))) continue;
-		if (questions.some((questionId) => !lostQuestionIds.has(questionId))) pruned += 1;
-		else {
-			removed += 1;
-			runIdsToRemove.push(run.id);
-		}
+	for (const [runId, questions] of questionsByRun) {
+		const lost = questions.filter((questionId) => lostQuestionIds.has(questionId)).length;
+		if (lost === 0) continue;
+		if (lost === questions.length) runIdsToRemove.push(runId);
+		else pruned += 1;
 	}
 
-	return { pruned, removed, runIdsToRemove };
+	return { pruned, removed: runIdsToRemove.length, runIdsToRemove };
 }
 
 /** The destruction and preservation summary shown before the typed prod confirmation. */
@@ -424,34 +402,17 @@ export function persistQuiz(input: {
 		}
 
 		for (const change of plan.changes) {
-			if (change.action === 'added') {
-				insertQuestion(tx, input.quiz.code, quizId, change.question);
-				continue;
+			switch (change.action) {
+				case 'added':
+					insertQuestion(tx, input.quiz.code, quizId, change.question);
+					break;
+				case 'kept':
+					updateKeptQuestion(tx, change);
+					break;
+				case 'reset':
+					resetQuestion(tx, input.quiz.code, change);
+					break;
 			}
-
-			if (change.action === 'kept') {
-				if (change.textChanged) {
-					tx.update(quizQuestions)
-						.set({ text: change.question.text })
-						.where(eq(quizQuestions.id, change.questionId))
-						.run();
-				}
-				for (const update of change.optionTextUpdates) {
-					tx.update(quizOptions)
-						.set({ text: update.text })
-						.where(eq(quizOptions.id, update.optionId))
-						.run();
-				}
-				continue;
-			}
-
-			tx.delete(quizOptions).where(eq(quizOptions.questionId, change.questionId)).run();
-			tx.delete(quizSlots).where(eq(quizSlots.questionId, change.questionId)).run();
-			tx.update(quizQuestions)
-				.set({ text: change.question.text })
-				.where(eq(quizQuestions.id, change.questionId))
-				.run();
-			insertQuestionSets(tx, input.quiz.code, change.questionId, change.question);
 		}
 
 		if (plan.resetQuestionIds.length > 0) {
@@ -490,6 +451,33 @@ function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
 	return inserted.id;
 }
 
+/** Updates a kept Question's text and Distractor texts without touching any ids. */
+function updateKeptQuestion(tx: QuizWriter, change: KeptQuestionChange): void {
+	if (change.textChanged) {
+		tx.update(quizQuestions)
+			.set({ text: change.question.text })
+			.where(eq(quizQuestions.id, change.questionId))
+			.run();
+	}
+	for (const update of change.optionTextUpdates) {
+		tx.update(quizOptions)
+			.set({ text: update.text })
+			.where(eq(quizOptions.id, update.optionId))
+			.run();
+	}
+}
+
+/** Replaces a reset Question's Slots and Options, cascading its replies. */
+function resetQuestion(tx: QuizWriter, quizCode: string, change: ResetQuestionChange): void {
+	tx.delete(quizOptions).where(eq(quizOptions.questionId, change.questionId)).run();
+	tx.delete(quizSlots).where(eq(quizSlots.questionId, change.questionId)).run();
+	tx.update(quizQuestions)
+		.set({ text: change.question.text })
+		.where(eq(quizQuestions.id, change.questionId))
+		.run();
+	insertQuestionSets(tx, quizCode, change.questionId, change.question);
+}
+
 /** Inserts one new Question's text, Slots and Options. */
 function insertQuestion(
 	tx: QuizWriter,
@@ -526,12 +514,7 @@ function insertQuestionSets(
 		return;
 	}
 
-	const sets =
-		question.kind === 'shorthand'
-			? [{ position: 1, answer: question.answer, distractors: question.distractors }]
-			: question.slots;
-
-	for (const set of sets) {
+	for (const set of slotSets(question)) {
 		const slot = tx
 			.insert(quizSlots)
 			.values({ questionId, position: set.position, answer: set.answer })

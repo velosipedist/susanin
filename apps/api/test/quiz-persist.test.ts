@@ -406,6 +406,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 		const q2OptionsBefore = q2SlotsBefore.flatMap((slot) =>
 			optionRows(db, questionAt(db, quiz.id, 2).id, slot.id)
 		);
+		const q4OptionsBefore = optionsForQuestion(db, questionAt(db, quiz.id, 4).id);
 		close();
 
 		const changed = readFixture();
@@ -416,10 +417,13 @@ describe('quiz:persist at the CLI process boundary', () => {
 		q2.text = 'The edited invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres.';
 		const q2Slots = q2.slots as { answer: string; distractors: string[] }[];
 		q2Slots[0].distractors[0] = 'the far north';
+		const q4 = changed.questions.find((question) => question.number === 4)!;
+		q4.text = 'How many edited invented Sample Points does a completed Imaginary Trail earn?';
+		(q4.choice as { distractors: string[] }).distractors[0] = '11';
 
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
 		expect(status).toBe(0);
-		expect(stdout).toContain('(0 added, 4 kept, 2 edited, 0 reset, 0 removed).');
+		expect(stdout).toContain('(0 added, 4 kept, 3 edited, 0 reset, 0 removed).');
 		expect(stdout).toContain('Kept 7 reply(s); reset 0 reply(s); 0 learner(s) lost at least one reply.');
 
 		const after = openDatabase(devFile(cwd));
@@ -462,6 +466,19 @@ describe('quiz:persist at the CLI process boundary', () => {
 					.map((option) => option.text)
 					.sort()
 			).toEqual(['the east', 'the far north', 'the west']);
+
+			const q4Question = questionAt(after.db, updated.id, 4);
+			expect(q4Question.text).toContain('edited invented Sample Points');
+			const q4OptionsAfter = optionsForQuestion(after.db, q4Question.id);
+			expect(q4OptionsAfter.map((option) => option.id)).toEqual(
+				q4OptionsBefore.map((option) => option.id)
+			);
+			expect(
+				q4OptionsAfter
+					.filter((option) => !option.isCorrect)
+					.map((option) => option.text)
+					.sort()
+			).toEqual(['11', '18', '36']);
 		} finally {
 			after.close();
 		}

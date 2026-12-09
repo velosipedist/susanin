@@ -8,8 +8,7 @@ import {
 	formatQuizPersistSummary,
 	persistQuiz,
 	quizPersistPlan,
-	QuizNotPlayableError,
-	type QuizPersistPlan
+	QuizNotPlayableError
 } from './persist';
 
 const USAGE = `Usage: pnpm quiz:persist --dev|--prod --file <yaml>
@@ -73,9 +72,12 @@ async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	let plan: QuizPersistPlan | undefined;
-	if (options.instance === 'prod') {
-		plan = withExistingDatabase(file, (db) => quizPersistPlan(db, loaded.quiz));
+	const plan =
+		options.instance === 'prod'
+			? withExistingDatabase(file, (db) => quizPersistPlan(db, loaded.quiz))
+			: undefined;
+
+	if (plan) {
 		const confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');

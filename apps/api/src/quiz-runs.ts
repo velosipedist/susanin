@@ -25,7 +25,7 @@ import {
 export type QuizRow = { id: number; code: string; name: string };
 export type RunRow = { id: number; status: QuizRunStatus };
 
-type StoredOption = { id: number; text: string; isCorrect: boolean };
+export type StoredOption = { id: number; text: string; isCorrect: boolean };
 type StoredSlot = { id: number; position: number; answer: string; options: StoredOption[] };
 export type StoredQuestion = {
 	id: number;
