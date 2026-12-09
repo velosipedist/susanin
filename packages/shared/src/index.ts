@@ -248,8 +248,7 @@ export function focusedSlotPosition(
 	question: QuizQuestionShape,
 	focused: number | null
 ): number | null {
-	if (question.slots.length === 0) return null;
-	const positions = question.slots.map((slot) => slot.position);
+	const positions = questionSlotPositions(question);
 	if (focused !== null && positions.includes(focused)) return focused;
 	return positions[0] ?? null;
 }

@@ -82,19 +82,8 @@
 		question ? replyChoicesComplete(question, currentChoices) : false
 	);
 	const segments = $derived(question ? questionSegments(question) : []);
-	const sheetSlot = $derived(
-		question && question.slots.length > 0
-			? (question.slots.find(
-					(slot) => slot.position === focusedSlotPosition(question, activeSlot)
-				) ?? null)
-			: null
-	);
-	const visibleOptions = $derived(
-		question && question.slots.length === 0 ? question.options : (sheetSlot?.options ?? [])
-	);
-	const visibleSlot = $derived(
-		question && question.slots.length === 0 ? null : (sheetSlot?.position ?? null)
-	);
+	const visibleSlot = $derived(question ? focusedSlotPosition(question, activeSlot) : null);
+	const visibleOptions = $derived(question ? optionsForSlot(visibleSlot) : []);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
 	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
 
@@ -277,9 +266,8 @@
 		error = '';
 		promptOptions = false;
 
-		if (item.slots.length > 0) {
-			activeSlot =
-				nextUnfilledSlot(item, choices, typeof slot === 'number' ? slot : null) ?? slot;
+		if (slot !== null) {
+			activeSlot = nextUnfilledSlot(item, choices, slot) ?? slot;
 		}
 	}
 
@@ -554,7 +542,7 @@
 					<button
 						class="blank"
 						class:blank-filled={chosenText(segment.position) !== ''}
-						class:blank-active={sheetSlot?.position === segment.position}
+						class:blank-active={visibleSlot === segment.position}
 						class:blank-correct={revealForSlot(segment.position)?.correct === true}
 						class:blank-wrong={revealForSlot(segment.position)?.correct === false}
 						type="button"
@@ -571,9 +559,11 @@
 		</h1>
 		{#if submitted}
 			<p class="question-hint">
-				{question.slots.length > 0
-					? 'This reply is locked. Tap a blank to review its Options.'
-					: 'This reply is locked. The correct answer is highlighted below.'}
+				{#if question.slots.length > 0}
+					This reply is locked. Tap a blank to review its Options.
+				{:else}
+					This reply is locked. The correct answer is highlighted below.
+				{/if}
 			</p>
 		{:else if question.slots.length > 0}
 			<p class="question-hint">Choose one Option for every blank.</p>
@@ -582,11 +572,13 @@
 		{/if}
 	</article>
 
-	{#if question.slots.length === 0 || sheetSlot}
+	{#if question.slots.length === 0 || visibleSlot !== null}
 		<section class="options-panel" class:options-prompt={promptOptions}>
 			<h2 class="options-title">
-				{#if sheetSlot}
-					Blank {sheetSlot.position}{submitted ? '' : ': choose an Option'}
+				{#if visibleSlot !== null && submitted}
+					Blank {visibleSlot}
+				{:else if visibleSlot !== null}
+					Blank {visibleSlot}: choose an Option
 				{:else if submitted}
 					Answer
 				{:else}

@@ -49,11 +49,12 @@ describe('Quiz reply rules', () => {
 });
 
 describe('Quiz slot focus rules', () => {
-	it('always shows one Slot of a Question with Slots, even once every Slot is answered', () => {
+	it('keeps one Slot of a Question with Slots focused, falling back to the first', () => {
 		expect(focusedSlotPosition(slotted, null)).toBe(1);
 		expect(focusedSlotPosition(slotted, 2)).toBe(2);
 		expect(focusedSlotPosition(slotted, 9)).toBe(1);
 		expect(focusedSlotPosition(whole, null)).toBeNull();
+		expect(focusedSlotPosition(whole, 2)).toBeNull();
 	});
 });
 
