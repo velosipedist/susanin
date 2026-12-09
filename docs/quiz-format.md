@@ -212,11 +212,17 @@ otherwise), and two icon buttons whose labels stay neutral and whose progress
 rings are blue:
 
 - **Quiz Run** starts or resumes a Blind Run. It shows a circular progress ring
-  when the run has at least one reply, and a play icon when there is no run or
-  the last Blind Run is complete.
+  when the run has at least one reply or Don't know marker, and a play icon when
+  there is no run or the last Blind Run is complete.
 - **Learn** starts or resumes a Feedback Run. It is hidden unless the latest
   Blind Result has failures or a Feedback Run is in progress; its ring follows
   the same rule.
+
+A Don't know marker is an answered, failed Question in the list summary: an
+open run holding only markers is the current run and shows incomplete, its
+markers count toward the answered total and progress ring, and a completed
+result whose only failures are markers still offers Learn. The Rating never
+counts a marker as right.
 
 On every entrance to either run mode — a **Blind Run** (Quiz Run) or a
 **Feedback Run** (Learn) — the app shuffles each Question's whole-answer

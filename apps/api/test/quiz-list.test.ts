@@ -360,6 +360,63 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
+	it("shows a continuation of only Don't know markers as the current incomplete run", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8317);
+		const accountId = accountIdFor(api, 8317);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId,
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			markBlindQuestion(api, { runId, questionId: question.id });
+		}
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		changed.questions.push({
+			kind: 'choice',
+			number: 5,
+			text: 'What is the invented Sample Trail colour?',
+			choice: {
+				answer: 'teal',
+				distractors: ['amber', 'violet', 'scarlet'],
+				multiItem: false
+			}
+		});
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 0,
+			blind: { status: 'incomplete', answered: 4, total: 5 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+		const runs = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.quizId, quizId(api, 'sample-general-history')))
+			.all();
+		const continuation = runs.find((run) => run.status === 'incomplete')!;
+		expect(
+			api.db
+				.select()
+				.from(blindDontKnows)
+				.where(eq(blindDontKnows.runId, continuation.id))
+				.all()
+		).toHaveLength(4);
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(eq(blindReplyChoices.runId, continuation.id))
+				.all()
+		).toEqual([]);
+		api.close();
+	});
+
 	it("excludes a Don't know marker from the Rating and offers Feedback for it", async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
