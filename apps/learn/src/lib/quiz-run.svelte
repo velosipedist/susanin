@@ -244,7 +244,6 @@
 		const item = question;
 		if (!item || busy || submitted) return;
 
-		const slot = focusedSlotPosition(item, activeSlot);
 		const choices = applyOptionChoice(
 			item,
 			replies[String(item.number)] ?? [],
@@ -255,8 +254,8 @@
 		error = '';
 		promptOptions = false;
 
-		if (slot !== null) {
-			activeSlot = nextUnfilledSlot(item, choices, slot) ?? slot;
+		if (visibleSlot !== null) {
+			activeSlot = nextUnfilledSlot(item, choices, visibleSlot) ?? visibleSlot;
 		}
 	}
 
