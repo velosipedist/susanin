@@ -85,15 +85,19 @@ A wrong Option offered beside a Slot's correct answer or a Slot-less Question's 
 _Avoid_: wrong answer, decoy, fake option
 
 **Blind Run**:
-A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed; when it no longer covers every current Question and the learner has no open run, persist seeds a continuation Blind Run with the surviving replies.
+A learner's attempt to answer or mark Don't know on every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed; when it no longer covers every current Question and the learner has no open run, persist seeds a continuation Blind Run with the surviving replies.
 _Avoid_: test, exam, session, blind stage
 
 **Quiz Run**:
 The learner-visible button copy for a Blind Run; it is not a separate kind of run.
 _Avoid_: quiz attempt, quiz session
 
+**Don't know**:
+A learner's explicit refusal to guess on a Blind Run Question. It resolves the Question without choosing an Option, counts as failed in the Blind Result and as not-right in the Rating, and places the Question in the Feedback Run. It is a reply, not navigation: it can be replaced by an answer until the Blind Run finishes.
+_Avoid_: skip, defer, unsure
+
 **Blind Result**:
-The outcome of a completed Blind Run: the Questions answered right and the Questions failed. It is the only source of the Quiz's Rating, and its failed Questions are the starting point for Feedback Runs.
+The outcome of a completed Blind Run: the Questions answered right and the Questions failed. A Question marked Don't know is failed. It is the only source of the Quiz's Rating, and its failed Questions are the starting point for Feedback Runs.
 _Avoid_: score, stage 1 result
 
 **Feedback Run**:
