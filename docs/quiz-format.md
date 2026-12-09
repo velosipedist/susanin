@@ -173,10 +173,10 @@ their stable `number`:
    surviving replies and Don't know markers; a completed Blind Run stays
    completed and its Rating is derived over the currently installed Questions,
    with reset and added Questions counted as unanswered. A Don't know marker is
-   a reply: a kept Question keeps its marker, while a reset or removed Question
-   loses it. Feedback Runs keep unaffected failed Questions and replies; reset
-   or removed Questions leave their snapshot, and a Feedback Run whose snapshot
-   becomes empty is deleted.
+   a reply: text and Distractor edits keep it on a kept Question, while a reset
+   or removed Question loses it. Feedback Runs keep unaffected failed Questions
+   and replies; reset or removed Questions leave their snapshot, and a Feedback
+   Run whose snapshot becomes empty is deleted.
 6. A completed Blind Run that no longer covers every current Question gets a
    continuation open Blind Run, seeded with the completed run's surviving
    replies and Don't know markers, when the Account has no open Blind Run. An

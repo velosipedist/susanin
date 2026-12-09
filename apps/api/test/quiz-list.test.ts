@@ -387,6 +387,47 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
+	it("keeps a preserved Don't know failed in the Rating and Feedback after a content edit", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8316);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8316),
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			if (question.number === 1) {
+				markBlindQuestion(api, { runId, questionId: question.id });
+			} else {
+				answerBlindQuestion(api, { runId, questionId: question.id, correct: true });
+			}
+		}
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		if (q1.kind !== 'shorthand') throw new Error('Expected shorthand Question 1');
+		q1.text = 'Edited: in what year was the invented Treaty of Sample Bay signed?';
+		q1.distractors[0] = '1849';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const list = await listFor(api, cookie);
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+
+		const response = await api.app.request(
+			'/api/quizzes/sample-general-history/feedback-run',
+			{ method: 'POST', headers: { cookie } }
+		);
+		expect(response.status).toBe(200);
+		const feedback = (await response.json()) as { questions: { number: number }[] };
+		expect(feedback.questions.map((question) => question.number)).toEqual([1]);
+		api.close();
+	});
+
 	it('derives the Rating from the latest completed Blind Result and unlocks Learn', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
