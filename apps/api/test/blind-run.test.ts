@@ -288,6 +288,61 @@ describe('Blind Run over HTTP', () => {
 		api.close();
 	});
 
+	it('keeps replies by Option id through text and Distractor edits, then drops a reset Question', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8411);
+
+		await startRun(api, cookie);
+		const chosenWrong = choicesFor(api, 1, false);
+		expect((await writeReply(api, cookie, 1, chosenWrong)).status).toBe(200);
+		const chosenSlotted = choicesFor(api, 2, true);
+		expect((await writeReply(api, cookie, 2, chosenSlotted)).status).toBe(200);
+
+		const edited = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q1 = edited.questions.find((question) => question.number === 1)!;
+		if (q1.kind !== 'shorthand') throw new Error('Expected shorthand Question 1');
+		q1.text = 'Edited: in what year was the invented Treaty of Sample Bay signed?';
+		q1.distractors = ['1849', '1869', '1909'];
+		const q2 = edited.questions.find((question) => question.number === 2)!;
+		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.text = 'Edited harbour text {1} and {2}.';
+		q2.slots[0].distractors[0] = 'the far north';
+		persistQuiz({ db: api.db, quiz: edited });
+
+		const editedRead = await readRun(api, cookie);
+		expect(editedRead.status).toBe(200);
+		const editedRun = (await editedRead.json()) as QuizRunView;
+		expect(editedRun.replies['1']).toEqual(chosenWrong);
+		expect(editedRun.replies['2']).toEqual(chosenSlotted);
+		const editedQ1 = editedRun.questions.find((question) => question.number === 1)!;
+		expect(editedQ1.text).toBe(
+			'Edited: in what year was the invented Treaty of Sample Bay signed?'
+		);
+		expect(editedQ1.slots[0].options.map((option) => option.id)).toEqual(
+			optionsOf(api, questionAt(api, 1).id, slotsOf(api, questionAt(api, 1).id)[0].id).map(
+				(option) => option.id
+			)
+		);
+		expect(
+			editedQ1.slots[0].options.find((option) => option.id === chosenWrong[0].optionId)?.text
+		).toBe('1849');
+
+		const reset = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const resetQ2 = reset.questions.find((question) => question.number === 2)!;
+		if (resetQ2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		resetQ2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: reset });
+
+		const resetRead = await readRun(api, cookie);
+		expect(resetRead.status).toBe(200);
+		const resetRun = (await resetRead.json()) as QuizRunView;
+		expect(resetRun.answered).toBe(1);
+		expect(resetRun.replies['1']).toEqual(chosenWrong);
+		expect(resetRun.replies['2']).toBeUndefined();
+		api.close();
+	});
+
 	it('accepts one Option per Slot, one whole answer, and upserts while incomplete', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
@@ -497,6 +552,97 @@ describe('Blind Run over HTTP', () => {
 			rating: 100,
 			blind: { status: 'completed', answered: 4, total: 4 }
 		});
+		api.close();
+	});
+
+	it('loads the seeded continuation after a changed answer and replaces the result on finish', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8412);
+		const accountId = accountIdFor(api, 8412);
+
+		await answerEveryQuestion(api, cookie);
+		expect(await (await finishRun(api, cookie)).json()).toEqual({
+			correct: 4,
+			failed: 0,
+			total: 4
+		});
+		const [oldCompleted] = completedRuns(api, accountId);
+		expect(oldCompleted.status).toBe('completed');
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		expect(completedRuns(api, accountId)).toEqual([oldCompleted]);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 75,
+			blind: { status: 'incomplete', answered: 3, total: 4 }
+		});
+
+		const loaded = await readRun(api, cookie);
+		expect(loaded.status).toBe(200);
+		const continuation = (await loaded.json()) as QuizRunView;
+		expect(continuation).toMatchObject({ status: 'incomplete', answered: 3, total: 4 });
+		expect(Object.keys(continuation.replies).sort()).toEqual(['1', '3', '4']);
+
+		const resumed = await readRun(api, cookie);
+		expect(resumed.status).toBe(200);
+		expect((await resumed.json()) as QuizRunView).toEqual(continuation);
+
+		const firstReply = await writeReply(api, cookie, 2, choicesFor(api, 2, true));
+		expect(firstReply.status).toBe(200);
+		expect(completedRuns(api, accountId)).toEqual([]);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: null,
+			blind: { status: 'incomplete', answered: 4, total: 4 }
+		});
+
+		const finished = await finishRun(api, cookie);
+		expect(finished.status).toBe(200);
+		expect(await finished.json()).toEqual({ correct: 4, failed: 0, total: 4 });
+		const [replacement] = completedRuns(api, accountId);
+		expect(replacement.id).not.toBe(oldCompleted.id);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 100,
+			blind: { status: 'completed', answered: 4, total: 4 }
+		});
+		api.close();
+	});
+
+	it('keeps a completed result that only lost Questions and needs no continuation', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8413);
+		const accountId = accountIdFor(api, 8413);
+
+		await answerEveryQuestion(api, cookie);
+		expect(await (await finishRun(api, cookie)).json()).toEqual({
+			correct: 4,
+			failed: 0,
+			total: 4
+		});
+
+		const reduced = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		reduced.questions = reduced.questions.filter((question) => question.number !== 4);
+		persistQuiz({ db: api.db, quiz: reduced });
+
+		expect(
+			api.db.select().from(blindRuns).where(eq(blindRuns.accountId, accountId)).all()
+		).toHaveLength(1);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 100,
+			blind: { status: 'completed', answered: 3, total: 3 }
+		});
+
+		const loaded = await readRun(api, cookie);
+		expect(loaded.status).toBe(200);
+		const completed = (await loaded.json()) as QuizRunView;
+		expect(completed).toMatchObject({ status: 'completed', answered: 3, total: 3 });
+		expect(completed.questions.map((question) => question.number)).toEqual([1, 2, 3]);
+		expect(Object.keys(completed.replies).sort()).toEqual(['1', '2', '3']);
 		api.close();
 	});
 

@@ -292,6 +292,60 @@ describe('Feedback Run over HTTP', () => {
 		api.close();
 	});
 
+	it('prunes reset Questions from a Feedback Run and deletes it when empty', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8508);
+		const accountId = accountIdFor(api, 8508);
+		await completeBlindRun(api, cookie, [2, 4]);
+
+		const started = await startFeedback(api, cookie);
+		expect(started.status).toBe(200);
+		const run = (await started.json()) as QuizFeedbackRunView;
+		expect(run.questions.map((question) => question.number)).toEqual([2, 4]);
+		expect((await writeFeedbackReply(api, cookie, 2, choicesFor(api, 2, true))).status).toBe(200);
+
+		const pruned = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q2 = pruned.questions.find((question) => question.number === 2)!;
+		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: pruned });
+
+		const afterPrune = await readFeedback(api, cookie);
+		expect(afterPrune.status).toBe(200);
+		const prunedRun = (await afterPrune.json()) as QuizFeedbackRunView;
+		expect(prunedRun.questions.map((question) => question.number)).toEqual([4]);
+		expect(prunedRun).toMatchObject({
+			status: 'incomplete',
+			answered: 0,
+			total: 1,
+			replies: {},
+			reveals: {}
+		});
+		expect(
+			api.db
+				.select()
+				.from(feedbackReplyChoices)
+				.where(eq(feedbackReplyChoices.runId, feedbackRunRow(api, accountId)!.id))
+				.all()
+		).toEqual([]);
+
+		const emptied = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const emptiedQ2 = emptied.questions.find((question) => question.number === 2)!;
+		if (emptiedQ2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		emptiedQ2.slots[1].answer = '1,105';
+		const emptiedQ4 = emptied.questions.find((question) => question.number === 4)!;
+		if (emptiedQ4.kind !== 'choice') throw new Error('Expected choice Question 4');
+		emptiedQ4.choice.answer = '25';
+		persistQuiz({ db: api.db, quiz: emptied });
+
+		expect(feedbackRunRow(api, accountId)).toBeUndefined();
+		const gone = await readFeedback(api, cookie);
+		expect(gone.status).toBe(404);
+		expect(await gone.json()).toEqual({ error: 'run-not-found' });
+		api.close();
+	});
+
 	it('refuses to start after a perfect Blind Result', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);

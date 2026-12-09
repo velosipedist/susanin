@@ -10,7 +10,6 @@
 		nextUnansweredIndex,
 		replyChoicesComplete,
 		runProgressFraction,
-		type QuizFeedbackChoiceReveal,
 		type QuizFeedbackReveals,
 		type QuizFeedbackRunView,
 		type QuizOptionView,
@@ -32,6 +31,7 @@
 		type QuizRunLoadResult,
 		type SessionStatus
 	} from '#lib/api';
+	import { createQuizDisplay, type QuizDisplay, type QuizDisplayOptionSet } from '#lib/quiz-display';
 	import { statusMessage } from '#lib/status';
 
 	type Segment = { kind: 'text'; text: string } | { kind: 'slot'; position: number };
@@ -42,6 +42,7 @@
 
 	let load = $state<RunLoad | null>(null);
 	let run = $state<QuizRunView | QuizFeedbackRunView | null>(null);
+	let display = $state<QuizDisplay | null>(null);
 	let replies = $state<QuizRunReplies>({});
 	let reveals = $state<QuizFeedbackReveals>({});
 	let index = $state(0);
@@ -77,13 +78,20 @@
 	const currentReveal = $derived(
 		question && mode === 'feedback' ? (reveals[String(question.number)] ?? null) : null
 	);
+	const emptyDisplaySet: QuizDisplayOptionSet = { options: [], chosenText: '', feedback: null };
+
+	function displaySetFor(slot: number | null): QuizDisplayOptionSet {
+		if (!question || !display) return emptyDisplaySet;
+		return display.resolve(question.number, slot, currentChoices, currentReveal);
+	}
+
 	const submitted = $derived(currentReveal !== null);
 	const currentComplete = $derived(
 		question ? replyChoicesComplete(question, currentChoices) : false
 	);
 	const segments = $derived(question ? questionSegments(question) : []);
 	const visibleSlot = $derived(question ? focusedSlotPosition(question, activeSlot) : null);
-	const visibleOptions = $derived(question ? optionsForSlot(visibleSlot) : []);
+	const visibleOptions = $derived(displaySetFor(visibleSlot).options);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
 	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
 
@@ -117,6 +125,7 @@
 
 	function adoptRun(next: QuizRunView | QuizFeedbackRunView) {
 		applyRun(next);
+		display = createQuizDisplay(next.questions);
 		error = '';
 		const flags = answeredFlags(next, next.replies);
 		const first = firstUnansweredIndex(flags);
@@ -217,31 +226,6 @@
 		error = '';
 		promptOptions = false;
 		focusFirstUnfilled();
-	}
-
-	function chosenOptionId(slot: number | null): number | null {
-		return currentChoices.find((choice) => choice.slot === slot)?.optionId ?? null;
-	}
-
-	function optionsForSlot(slot: number | null): QuizOptionView[] {
-		if (slot === null) return question?.options ?? [];
-		return question?.slots.find((candidate) => candidate.position === slot)?.options ?? [];
-	}
-
-	function chosenText(slot: number | null): string {
-		const optionId = chosenOptionId(slot);
-		return optionsForSlot(slot).find((option) => option.id === optionId)?.text ?? '';
-	}
-
-	function revealForSlot(slot: number | null): QuizFeedbackChoiceReveal | null {
-		return currentReveal?.choices.find((choice) => choice.slot === slot) ?? null;
-	}
-
-	function optionFeedback(option: QuizOptionView, slot: number | null): 'correct' | 'wrong' | null {
-		const reveal = revealForSlot(slot);
-		if (!reveal) return null;
-		if (chosenOptionId(slot) === option.id) return reveal.correct ? 'correct' : 'wrong';
-		return !reveal.correct && reveal.correctOptionId === option.id ? 'correct' : null;
 	}
 
 	function selectSlot(position: number) {
@@ -470,10 +454,6 @@
 		}
 		return replyFailure(status);
 	}
-
-	function optionLetter(index: number): string {
-		return String.fromCharCode(65 + index);
-	}
 </script>
 
 <svelte:head>
@@ -539,20 +519,21 @@
 		<h1 class="question-text" id="question-title">
 			{#each segments as segment}
 				{#if segment.kind === 'text'}{segment.text}{:else}
+					{@const blank = displaySetFor(segment.position)}
 					<button
 						class="blank"
-						class:blank-filled={chosenText(segment.position) !== ''}
+						class:blank-filled={blank.chosenText !== ''}
 						class:blank-active={visibleSlot === segment.position}
-						class:blank-correct={revealForSlot(segment.position)?.correct === true}
-						class:blank-wrong={revealForSlot(segment.position)?.correct === false}
+						class:blank-correct={blank.feedback === 'correct'}
+						class:blank-wrong={blank.feedback === 'wrong'}
 						type="button"
 						disabled={busy}
-						aria-label="Blank {segment.position}{chosenText(segment.position)
-							? `, ${chosenText(segment.position)}`
+						aria-label="Blank {segment.position}{blank.chosenText
+							? `, ${blank.chosenText}`
 							: ''}"
 						onclick={() => selectSlot(segment.position)}
 					>
-						{chosenText(segment.position)}
+						{blank.chosenText}
 					</button>
 				{/if}
 			{/each}
@@ -586,19 +567,19 @@
 				{/if}
 			</h2>
 			<ol class="option-list">
-				{#each visibleOptions as option, optionIndex}
+				{#each visibleOptions as displayed}
 					<li>
 						<button
 							class="option"
-							class:option-chosen={chosenOptionId(visibleSlot) === option.id}
-							class:option-correct={optionFeedback(option, visibleSlot) === 'correct'}
-							class:option-wrong={optionFeedback(option, visibleSlot) === 'wrong'}
+							class:option-chosen={displayed.chosen}
+							class:option-correct={displayed.feedback === 'correct'}
+							class:option-wrong={displayed.feedback === 'wrong'}
 							type="button"
 							disabled={busy || submitted}
-							onclick={() => choose(option)}
+							onclick={() => choose(displayed.option)}
 						>
-							<span class="option-letter" aria-hidden="true">{optionLetter(optionIndex)}</span>
-							<span class="option-text">{option.text}</span>
+							<span class="option-letter" aria-hidden="true">{displayed.letter}</span>
+							<span class="option-text">{displayed.option.text}</span>
 						</button>
 					</li>
 				{/each}

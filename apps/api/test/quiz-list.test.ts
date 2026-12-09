@@ -354,6 +354,51 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
+	it('recomputes the Rating over current Questions after a re-persist', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8313);
+		const accountId = accountIdFor(api, 8313);
+		addCompletedBlindResult(api, { quizCode: 'sample-general-history', accountId });
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		changed.questions.push({
+			kind: 'choice',
+			number: 5,
+			text: 'What is the invented Sample Trail colour?',
+			choice: {
+				answer: 'teal',
+				distractors: ['amber', 'violet', 'scarlet'],
+				multiItem: false
+			}
+		});
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 40,
+			blind: { status: 'incomplete', answered: 3, total: 5 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+		const runs = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.quizId, quizId(api, 'sample-general-history')))
+			.all();
+		expect(runs).toHaveLength(2);
+		expect(runs).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ status: 'completed' }),
+				expect.objectContaining({ status: 'incomplete' })
+			])
+		);
+		api.close();
+	});
+
 	it('hides Learn after a perfect Blind Result', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);

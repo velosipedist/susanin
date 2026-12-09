@@ -7,7 +7,7 @@ import {
 	formatQuizPersistReport,
 	formatQuizPersistSummary,
 	persistQuiz,
-	quizPersistCounts,
+	quizPersistPlan,
 	QuizNotPlayableError
 } from './persist';
 
@@ -20,17 +20,27 @@ Options:
   --help            Show this message
 
 Installs exactly the Quiz named by the file's quiz_code in one transaction:
-upserts the Quiz by code, replaces its display name, upserts Questions by
-number, replaces Slots and Options, deletes Questions absent from the file, and
-deletes every Blind Run, Feedback Run and reply of that Quiz for every learner.
-Other Quizzes, Accounts, Group memberships and Tour content are kept. Every
-Slot and choice must have exactly three Distractors; run
+upserts the Quiz by code, replaces its display name, and matches Questions by
+number. A Question whose correct answers and Slot shape are unchanged keeps its
+Option ids and every Blind and Feedback reply; its text and Distractor texts are
+updated in place. A changed correct answer, Slot count or position, slotted or
+Slot-less shape, or malformed stored Option set resets only that Question and
+its replies. Added Questions have no replies; removed Questions are deleted with
+their replies. Blind Runs and Feedback Runs survive; Feedback Runs lose reset or
+removed Questions and are deleted when their snapshot becomes empty. A completed
+Blind Run that no longer covers every current Question gets a continuation open
+run carrying its surviving replies when the Account has no open run; the
+completed result stays until the continuation's first reply. Other Quizzes,
+Accounts, Group memberships and Tour content are kept. Every Slot and
+choice must have exactly three Distractors; run
 pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
-Option order is assigned deterministically at persist. The command is
+Fresh installs and reset Questions get a deterministic stored Option order;
+unchanged Questions keep their stored Option order and ids. The command is
 deterministic: it calls no model and needs no network. Dev never prompts. On
-prod it shows the exact content and progress counts it will destroy and
-requires typing "prod"; any other answer or EOF aborts nonzero with nothing
-written. The YAML shape is specified in docs/quiz-format.md.`;
+prod it shows exact counts of Questions kept (and edited), reset, added and
+removed, the reply and Feedback Run impact, and the continuation open runs
+created, and requires typing "prod"; any other answer or EOF aborts nonzero
+with nothing written. The YAML shape is specified in docs/quiz-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Quiz');
@@ -67,9 +77,13 @@ async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	if (options.instance === 'prod') {
-		const counts = withExistingDatabase(file, (db) => quizPersistCounts(db, loaded.quiz));
-		const confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, counts));
+	const plan =
+		options.instance === 'prod'
+			? withExistingDatabase(file, (db) => quizPersistPlan(db, loaded.quiz))
+			: undefined;
+
+	if (plan) {
+		const confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
 		if (!confirmed) {
 			console.error('Aborted: nothing was changed.');
 			process.exitCode = 1;
@@ -79,7 +93,7 @@ async function main(argv: string[]): Promise<void> {
 
 	const { db, close } = openDatabase(file);
 	try {
-		console.log(formatQuizPersistReport(persistQuiz({ db, quiz: loaded.quiz })));
+		console.log(formatQuizPersistReport(persistQuiz({ db, quiz: loaded.quiz, plan })));
 	} catch (error) {
 		if (error instanceof QuizNotPlayableError) {
 			reportQuizNotPlayable(options.filePath, error.issues);

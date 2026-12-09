@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { SusaninDatabase } from '../db';
 import {
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
 	feedbackRuns,
+	feedbackRunQuestions,
 	quizOptions,
 	quizQuestions,
 	quizSlots,
@@ -13,25 +14,35 @@ import {
 } from '../db/schema';
 import {
 	DISTRACTORS_PER_SET,
+	OPTIONS_PER_SET,
 	quizPlayabilityIssues,
 	type QuizFile,
 	type QuizOptionSet,
 	type QuizPlayabilityIssue,
-	type QuizQuestion
+	type QuizQuestion,
+	type QuizShorthandQuestion,
+	type QuizSlotContent,
+	type QuizSlotsQuestion
 } from './format';
+import { loadStoredQuestions, type StoredOption, type StoredQuestion } from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
 type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
 
-/** The stored Question and learner-progress rows a persist replaces. */
+/** The content and learner-progress impact of one persist. */
 export type QuizPersistCounts = {
 	questionsAdded: number;
-	questionsUpdated: number;
-	questionsDeleted: number;
-	learners: number;
-	blindRuns: number;
-	feedbackRuns: number;
-	replies: number;
+	questionsKept: number;
+	questionsEdited: number;
+	questionsReset: number;
+	questionsRemoved: number;
+	repliesKept: number;
+	repliesReset: number;
+	learnersLosingReply: number;
+	continuationRunsCreated: number;
+	completedResultsMissingAnswers: number;
+	feedbackRunsPruned: number;
+	feedbackRunsRemoved: number;
 };
 
 export type QuizPersistReport = QuizPersistCounts & {
@@ -40,82 +51,426 @@ export type QuizPersistReport = QuizPersistCounts & {
 	questions: number;
 };
 
-/** Reads the exact rows a persist will replace, without writing anything. */
-export function quizPersistCounts(db: SusaninDatabase, quiz: QuizFile): QuizPersistCounts {
-	const stored = db.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, quiz.code)).get();
-	if (!stored) {
+type OptionTextUpdate = { optionId: number; text: string };
+
+type AddedQuestionChange = { action: 'added'; question: QuizQuestion };
+
+type KeptQuestionChange = {
+	action: 'kept';
+	question: QuizQuestion;
+	questionId: number;
+	textChanged: boolean;
+	edited: boolean;
+	optionTextUpdates: OptionTextUpdate[];
+};
+
+type ResetQuestionChange = { action: 'reset'; question: QuizQuestion; questionId: number };
+
+/** One file Question and what persist will do with its stored counterpart. */
+export type QuizQuestionChange =
+	| AddedQuestionChange
+	| KeptQuestionChange
+	| ResetQuestionChange;
+
+/** One completed result that persist will repair with a seeded open continuation. */
+export type ContinuationSeed = { accountId: number; completedRunId: number };
+
+/** The single content diff shared by the prod preview, the write and the report. */
+export type QuizPersistPlan = {
+	counts: QuizPersistCounts;
+	changes: QuizQuestionChange[];
+	removedQuestionIds: number[];
+	resetQuestionIds: number[];
+	feedbackRunIdsToRemove: number[];
+	continuationSeeds: ContinuationSeed[];
+};
+
+/**
+ * Reads the stored Quiz and classifies every file Question by stable `number`.
+ * A Question is kept when its shape and correct answers are unchanged; its text
+ * and Distractor texts may still be edited in place. Anything else resets that
+ * Question alone. No row is written here.
+ */
+export function quizPersistPlan(db: SusaninDatabase, quiz: QuizFile): QuizPersistPlan {
+	const storedQuiz = db
+		.select({ id: quizzes.id })
+		.from(quizzes)
+		.where(eq(quizzes.code, quiz.code))
+		.get();
+
+	if (!storedQuiz) {
 		return {
-			questionsAdded: quiz.questions.length,
-			questionsUpdated: 0,
-			questionsDeleted: 0,
-			learners: 0,
-			blindRuns: 0,
-			feedbackRuns: 0,
-			replies: 0
+			counts: {
+				questionsAdded: quiz.questions.length,
+				questionsKept: 0,
+				questionsEdited: 0,
+				questionsReset: 0,
+				questionsRemoved: 0,
+				repliesKept: 0,
+				repliesReset: 0,
+				learnersLosingReply: 0,
+				continuationRunsCreated: 0,
+				completedResultsMissingAnswers: 0,
+				feedbackRunsPruned: 0,
+				feedbackRunsRemoved: 0
+			},
+			changes: quiz.questions.map((question) => ({ action: 'added', question })),
+			removedQuestionIds: [],
+			resetQuestionIds: [],
+			feedbackRunIdsToRemove: [],
+			continuationSeeds: []
 		};
 	}
 
-	const storedNumbers = db
-		.select({ number: quizQuestions.number })
-		.from(quizQuestions)
-		.where(eq(quizQuestions.quizId, stored.id))
-		.all()
-		.map((row) => row.number);
+	const storedQuestions = loadStoredQuestions(db, storedQuiz.id);
+	const storedByNumber = new Map(storedQuestions.map((question) => [question.number, question]));
 	const fileNumbers = new Set(quiz.questions.map((question) => question.number));
-	const retained = storedNumbers.filter((number) => fileNumbers.has(number)).length;
+	const removed = storedQuestions.filter((question) => !fileNumbers.has(question.number));
 
-	const blind = db
-		.select({ id: blindRuns.id, accountId: blindRuns.accountId })
-		.from(blindRuns)
-		.where(eq(blindRuns.quizId, stored.id))
-		.all();
-	const feedback = db
-		.select({ id: feedbackRuns.id, accountId: feedbackRuns.accountId })
-		.from(feedbackRuns)
-		.where(eq(feedbackRuns.quizId, stored.id))
-		.all();
-	const blindIds = blind.map((run) => run.id);
-	const feedbackIds = feedback.map((run) => run.id);
+	const changes = quiz.questions.map((question): QuizQuestionChange => {
+		const stored = storedByNumber.get(question.number);
+		if (!stored) return { action: 'added', question };
+		return keptQuestionChange(question, stored) ?? { action: 'reset', question, questionId: stored.id };
+	});
 
-	const blindReplies =
-		blindIds.length === 0
-			? 0
-			: (db
-					.select({ count: sql<number>`count(*)` })
-					.from(blindReplyChoices)
-					.where(inArray(blindReplyChoices.runId, blindIds))
-					.get()?.count ?? 0);
-	const feedbackReplies =
-		feedbackIds.length === 0
-			? 0
-			: (db
-					.select({ count: sql<number>`count(*)` })
-					.from(feedbackReplyChoices)
-					.where(inArray(feedbackReplyChoices.runId, feedbackIds))
-					.get()?.count ?? 0);
+	const resetQuestionIds = changes.flatMap((change) =>
+		change.action === 'reset' ? [change.questionId] : []
+	);
+	const removedQuestionIds = removed.map((question) => question.id);
+	const lostQuestionIds = new Set([...resetQuestionIds, ...removedQuestionIds]);
+
+	const replyImpact = readReplyImpact(db, storedQuiz.id, lostQuestionIds);
+	const continuationImpact = readContinuationImpact(db, storedQuiz.id, changes);
+	const feedbackImpact = readFeedbackImpact(db, storedQuiz.id, lostQuestionIds);
+	const kept = changes.filter((change) => change.action === 'kept');
 
 	return {
-		questionsAdded: quiz.questions.length - retained,
-		questionsUpdated: retained,
-		questionsDeleted: storedNumbers.length - retained,
-		learners: new Set([...blind, ...feedback].map((run) => run.accountId)).size,
-		blindRuns: blind.length,
-		feedbackRuns: feedback.length,
-		replies: blindReplies + feedbackReplies
+		counts: {
+			questionsAdded: changes.filter((change) => change.action === 'added').length,
+			questionsKept: kept.length,
+			questionsEdited: kept.filter((change) => change.edited).length,
+			questionsReset: resetQuestionIds.length,
+			questionsRemoved: removed.length,
+			...replyImpact,
+			continuationRunsCreated: continuationImpact.seeds.length,
+			completedResultsMissingAnswers: continuationImpact.completedResultsMissingAnswers,
+			feedbackRunsPruned: feedbackImpact.pruned,
+			feedbackRunsRemoved: feedbackImpact.removed
+		},
+		changes,
+		removedQuestionIds,
+		resetQuestionIds,
+		feedbackRunIdsToRemove: feedbackImpact.runIdsToRemove,
+		continuationSeeds: continuationImpact.seeds
 	};
 }
 
-/** The destruction summary shown before the typed prod confirmation. */
-export function formatQuizPersistSummary(quiz: QuizFile, counts: QuizPersistCounts): string {
+/** The file's option sets for a slotted Question; shorthand is one Slot at position 1. */
+function slotSets(question: QuizShorthandQuestion | QuizSlotsQuestion): QuizSlotContent[] {
+	if (question.kind === 'shorthand') {
+		return [{ position: 1, answer: question.answer, distractors: question.distractors }];
+	}
+	return question.slots;
+}
+
+/** The single correct Option of a well-formed four-Option set, or null. */
+function correctOption(options: readonly StoredOption[]): StoredOption | null {
+	if (options.length !== OPTIONS_PER_SET) return null;
+	const correct = options.filter((option) => option.isCorrect);
+	return correct.length === 1 ? correct[0] : null;
+}
+
+/** The keep plan for one Question, or null when its answer shape changed or is malformed. */
+function keptQuestionChange(
+	question: QuizQuestion,
+	stored: StoredQuestion
+): KeptQuestionChange | null {
+	if (question.kind === 'choice') {
+		if (stored.slots.length > 0) return null;
+
+		const correct = correctOption(stored.wholeOptions);
+		if (!correct || correct.text !== question.choice.answer) return null;
+
+		return buildKeptChange(
+			question,
+			stored,
+			distractorTextUpdates(stored.wholeOptions, question.choice.distractors)
+		);
+	}
+
+	const sets = slotSets(question);
+	if (stored.wholeOptions.length > 0 || stored.slots.length !== sets.length) return null;
+
+	const optionTextUpdates: OptionTextUpdate[] = [];
+	for (const set of sets) {
+		const storedSlot = stored.slots.find((slot) => slot.position === set.position);
+		if (!storedSlot) return null;
+
+		const correct = correctOption(storedSlot.options);
+		if (!correct || correct.text !== storedSlot.answer) return null;
+		if (storedSlot.answer !== set.answer) return null;
+
+		optionTextUpdates.push(...distractorTextUpdates(storedSlot.options, set.distractors));
+	}
+
+	return buildKeptChange(question, stored, optionTextUpdates);
+}
+
+/** A kept Question's edit flags and the Option texts persist rewrites in place. */
+function buildKeptChange(
+	question: QuizQuestion,
+	stored: StoredQuestion,
+	optionTextUpdates: OptionTextUpdate[]
+): KeptQuestionChange {
+	const textChanged = stored.text !== question.text;
+	return {
+		action: 'kept',
+		question,
+		questionId: stored.id,
+		textChanged,
+		edited: textChanged || optionTextUpdates.length > 0,
+		optionTextUpdates
+	};
+}
+
+/**
+ * Matches the stored Distractors to the new texts where possible and rewrites
+ * only the unmatched rows, so every retained Option keeps its id and position.
+ */
+function distractorTextUpdates(
+	storedOptions: readonly StoredOption[],
+	newTexts: readonly string[]
+): OptionTextUpdate[] {
+	const remaining = storedOptions.filter((option) => !option.isCorrect);
+	const missing: string[] = [];
+
+	for (const text of newTexts) {
+		const index = remaining.findIndex((option) => option.text === text);
+		if (index === -1) missing.push(text);
+		else remaining.splice(index, 1);
+	}
+
+	const updates: OptionTextUpdate[] = [];
+	for (const [index, option] of remaining.entries()) {
+		const text = missing[index];
+		if (text !== undefined && text !== option.text) {
+			updates.push({ optionId: option.id, text });
+		}
+	}
+	return updates;
+}
+
+type ReplyImpact = Pick<QuizPersistCounts, 'repliesKept' | 'repliesReset' | 'learnersLosingReply'>;
+
+/** Tallies kept and reset replies and the learners whose reply is reset. */
+function readReplyImpact(
+	db: SusaninDatabase,
+	quizId: number,
+	lostQuestionIds: ReadonlySet<number>
+): ReplyImpact {
+	const blind = db
+		.select({ questionId: blindReplyChoices.questionId, accountId: blindRuns.accountId })
+		.from(blindReplyChoices)
+		.innerJoin(blindRuns, eq(blindRuns.id, blindReplyChoices.runId))
+		.where(eq(blindRuns.quizId, quizId))
+		.all();
+	const feedback = db
+		.select({ questionId: feedbackReplyChoices.questionId, accountId: feedbackRuns.accountId })
+		.from(feedbackReplyChoices)
+		.innerJoin(feedbackRuns, eq(feedbackRuns.id, feedbackReplyChoices.runId))
+		.where(eq(feedbackRuns.quizId, quizId))
+		.all();
+
+	let repliesKept = 0;
+	let repliesReset = 0;
+	const learnersLosingReply = new Set<number>();
+
+	for (const reply of [...blind, ...feedback]) {
+		if (!lostQuestionIds.has(reply.questionId)) {
+			repliesKept += 1;
+			continue;
+		}
+		repliesReset += 1;
+		learnersLosingReply.add(reply.accountId);
+	}
+
+	return {
+		repliesKept,
+		repliesReset,
+		learnersLosingReply: learnersLosingReply.size
+	};
+}
+
+type FeedbackImpact = {
+	pruned: number;
+	removed: number;
+	runIdsToRemove: number[];
+};
+
+/** Counts Feedback Runs losing snapshot Questions and those that become empty. */
+function readFeedbackImpact(
+	db: SusaninDatabase,
+	quizId: number,
+	lostQuestionIds: ReadonlySet<number>
+): FeedbackImpact {
+	const snapshot = db
+		.select({
+			runId: feedbackRunQuestions.runId,
+			questionId: feedbackRunQuestions.questionId
+		})
+		.from(feedbackRunQuestions)
+		.innerJoin(feedbackRuns, eq(feedbackRuns.id, feedbackRunQuestions.runId))
+		.where(eq(feedbackRuns.quizId, quizId))
+		.all();
+
+	const questionsByRun = new Map<number, number[]>();
+	for (const row of snapshot) {
+		const questions = questionsByRun.get(row.runId);
+		if (questions) questions.push(row.questionId);
+		else questionsByRun.set(row.runId, [row.questionId]);
+	}
+
+	let pruned = 0;
+	const runIdsToRemove: number[] = [];
+	for (const [runId, questions] of questionsByRun) {
+		const lost = questions.filter((questionId) => lostQuestionIds.has(questionId)).length;
+		if (lost === 0) continue;
+		if (lost === questions.length) runIdsToRemove.push(runId);
+		else pruned += 1;
+	}
+
+	return { pruned, removed: runIdsToRemove.length, runIdsToRemove };
+}
+
+type ContinuationImpact = {
+	seeds: ContinuationSeed[];
+	completedResultsMissingAnswers: number;
+};
+
+/**
+ * Finds completed results that no longer cover every current Question. Each
+ * affected Account with no open Blind Run gets a continuation seed; an existing
+ * open run, even an empty Start-over run, is never seeded or replaced.
+ */
+function readContinuationImpact(
+	db: SusaninDatabase,
+	quizId: number,
+	changes: readonly QuizQuestionChange[]
+): ContinuationImpact {
+	const runs = db
+		.select({ id: blindRuns.id, accountId: blindRuns.accountId, status: blindRuns.status })
+		.from(blindRuns)
+		.where(eq(blindRuns.quizId, quizId))
+		.all();
+
+	const completedRunByAccount = new Map<number, number>();
+	const accountsWithOpenRun = new Set<number>();
+	for (const run of runs) {
+		if (run.status === 'completed') completedRunByAccount.set(run.accountId, run.id);
+		else if (run.status === 'incomplete') accountsWithOpenRun.add(run.accountId);
+	}
+	if (completedRunByAccount.size === 0) return { seeds: [], completedResultsMissingAnswers: 0 };
+
+	const coverage = currentQuestionCoverage(changes);
+	const replyCounts = completedReplyCounts(db, [...completedRunByAccount.values()]);
+
+	const seeds: ContinuationSeed[] = [];
+	let completedResultsMissingAnswers = 0;
+
+	for (const [accountId, completedRunId] of completedRunByAccount) {
+		if (completedResultCoversQuestions(coverage, replyCounts.get(completedRunId))) continue;
+
+		completedResultsMissingAnswers += 1;
+		if (!accountsWithOpenRun.has(accountId)) {
+			seeds.push({ accountId, completedRunId });
+		}
+	}
+
+	return { seeds, completedResultsMissingAnswers };
+}
+
+type ExpectedQuestionReplies = { questionId: number; expectedReplies: number };
+
+type CurrentQuestionCoverage = {
+	/** An added or reset Question has no replies in any completed result. */
+	hasAddedOrResetQuestion: boolean;
+	questions: ExpectedQuestionReplies[];
+};
+
+/** The current Questions a completed result must cover, or an unconditional miss. */
+function currentQuestionCoverage(changes: readonly QuizQuestionChange[]): CurrentQuestionCoverage {
+	const questions: ExpectedQuestionReplies[] = [];
+	let hasAddedOrResetQuestion = false;
+
+	for (const change of changes) {
+		if (change.action === 'added' || change.action === 'reset') {
+			hasAddedOrResetQuestion = true;
+			continue;
+		}
+		questions.push({
+			questionId: change.questionId,
+			expectedReplies: expectedReplyCount(change.question)
+		});
+	}
+
+	return { hasAddedOrResetQuestion, questions };
+}
+
+/** Whether a completed result holds a full reply for every current Question. */
+function completedResultCoversQuestions(
+	coverage: CurrentQuestionCoverage,
+	replyCounts: ReadonlyMap<number, number> | undefined
+): boolean {
+	if (coverage.hasAddedOrResetQuestion) return false;
+	return coverage.questions.every(
+		(question) => (replyCounts?.get(question.questionId) ?? 0) >= question.expectedReplies
+	);
+}
+
+/** One whole answer for a Slot-less Question, or one reply per Slot. */
+function expectedReplyCount(question: QuizQuestion): number {
+	return question.kind === 'choice' ? 1 : slotSets(question).length;
+}
+
+/** How many surviving replies each completed run holds per Question. */
+function completedReplyCounts(
+	db: SusaninDatabase,
+	completedRunIds: readonly number[]
+): Map<number, Map<number, number>> {
+	const rows = db
+		.select({ runId: blindReplyChoices.runId, questionId: blindReplyChoices.questionId })
+		.from(blindReplyChoices)
+		.where(inArray(blindReplyChoices.runId, [...completedRunIds]))
+		.all();
+
+	const countsByRun = new Map<number, Map<number, number>>();
+	for (const row of rows) {
+		let counts = countsByRun.get(row.runId);
+		if (!counts) {
+			counts = new Map();
+			countsByRun.set(row.runId, counts);
+		}
+		counts.set(row.questionId, (counts.get(row.questionId) ?? 0) + 1);
+	}
+	return countsByRun;
+}
+
+/** The destruction and preservation summary shown before the typed prod confirmation. */
+export function formatQuizPersistSummary(quiz: QuizFile, plan: QuizPersistPlan): string {
+	const counts = plan.counts;
 	return [
-		`quiz:persist will replace the Quiz "${quiz.name}" (${quiz.code}) and reset its learner progress:`,
+		`quiz:persist will update the Quiz "${quiz.name}" (${quiz.code}):`,
 		`  Questions added: ${counts.questionsAdded}`,
-		`  Questions updated: ${counts.questionsUpdated}`,
-		`  Questions deleted: ${counts.questionsDeleted}`,
-		`  Learners affected: ${counts.learners}`,
-		`  Blind Runs to destroy: ${counts.blindRuns}`,
-		`  Feedback Runs to destroy: ${counts.feedbackRuns}`,
-		`  Replies to destroy: ${counts.replies}`,
+		`  Questions kept: ${counts.questionsKept} (${counts.questionsEdited} edited)`,
+		`  Questions reset: ${counts.questionsReset}`,
+		`  Questions removed: ${counts.questionsRemoved}`,
+		`  Replies kept: ${counts.repliesKept}`,
+		`  Replies reset: ${counts.repliesReset}`,
+		`  Learners losing a reply: ${counts.learnersLosingReply}`,
+		`  Continuation open runs created: ${counts.continuationRunsCreated}`,
+		`  Completed results left with missing answers: ${counts.completedResultsMissingAnswers}`,
+		`  Feedback Runs pruned: ${counts.feedbackRunsPruned}`,
+		`  Feedback Runs removed for an empty snapshot: ${counts.feedbackRunsRemoved}`,
 		'  Accounts, Group memberships and Tour content are kept.'
 	].join('\n');
 }
@@ -124,9 +479,15 @@ export function formatQuizPersistSummary(quiz: QuizFile, counts: QuizPersistCoun
 export function formatQuizPersistReport(report: QuizPersistReport): string {
 	return [
 		`Persisted Quiz "${report.name}" (${report.code}): ${report.questions} question(s) ` +
-			`(${report.questionsAdded} added, ${report.questionsUpdated} updated, ${report.questionsDeleted} deleted).`,
-		`Reset ${report.learners} learner(s): deleted ${report.blindRuns} Blind Run(s), ` +
-			`${report.feedbackRuns} Feedback Run(s) and ${report.replies} reply(s).`,
+			`(${report.questionsAdded} added, ${report.questionsKept} kept, ` +
+			`${report.questionsEdited} edited, ${report.questionsReset} reset, ` +
+			`${report.questionsRemoved} removed).`,
+		`Kept ${report.repliesKept} reply(s); reset ${report.repliesReset} reply(s); ` +
+			`${report.learnersLosingReply} learner(s) lost at least one reply.`,
+		`Continuation open runs created: ${report.continuationRunsCreated}. ` +
+			`Completed results left with missing answers: ${report.completedResultsMissingAnswers}.`,
+		`Pruned ${report.feedbackRunsPruned} Feedback Run(s); ` +
+			`removed ${report.feedbackRunsRemoved} for an empty snapshot.`,
 		'Other Quizzes, accounts, Group memberships and Tour content were kept.'
 	].join('\n');
 }
@@ -143,65 +504,115 @@ export class QuizNotPlayableError extends Error {
 }
 
 /**
- * Replaces one Quiz's content in one transaction. The Quiz is upserted by
- * `code`; Questions are upserted by `number`, absent Questions are deleted
- * with their Slots, Options and replies, and every Blind Run, Feedback Run and
- * reply of this Quiz is destroyed for every learner. Other Quizzes, Accounts,
- * Group memberships and Tour content are never touched.
+ * Applies one persist plan in one transaction. The Quiz is upserted by `code`;
+ * kept Questions update their text and Distractor texts in place; reset
+ * Questions replace their Slots and Options, which cascades their replies;
+ * added Questions have no replies; removed Questions are deleted. Blind Runs
+ * and Feedback Runs survive, with Feedback Runs pruned or removed only when
+ * their snapshot loses Questions. A completed result that no longer covers every
+ * current Question gets a continuation open run with its surviving replies when
+ * the Account has no open run; the completed result itself stays until the
+ * continuation's first reply. Other Quizzes, Accounts, Group memberships and
+ * Tour content are never touched.
  */
-export function persistQuiz(input: { db: SusaninDatabase; quiz: QuizFile }): QuizPersistReport {
+export function persistQuiz(input: {
+	db: SusaninDatabase;
+	quiz: QuizFile;
+	plan?: QuizPersistPlan;
+}): QuizPersistReport {
 	const issues = quizPlayabilityIssues(input.quiz);
 	if (issues.length > 0) throw new QuizNotPlayableError(issues);
 
-	const counts = quizPersistCounts(input.db, input.quiz);
+	const plan = input.plan ?? quizPersistPlan(input.db, input.quiz);
+	const startedAt = Date.now();
 
 	input.db.transaction((tx) => {
 		const quizId = upsertQuiz(tx, input.quiz);
 
-		tx.delete(feedbackRuns).where(eq(feedbackRuns.quizId, quizId)).run();
-		tx.delete(blindRuns).where(eq(blindRuns.quizId, quizId)).run();
-
-		const existingQuestionIds = tx
-			.select({ id: quizQuestions.id })
-			.from(quizQuestions)
-			.where(eq(quizQuestions.quizId, quizId))
-			.all()
-			.map((row) => row.id);
-
-		if (existingQuestionIds.length > 0) {
-			tx.delete(quizOptions)
-				.where(inArray(quizOptions.questionId, existingQuestionIds))
-				.run();
-			tx.delete(quizSlots)
-				.where(inArray(quizSlots.questionId, existingQuestionIds))
-				.run();
-		}
-
-		const fileNumbers = input.quiz.questions.map((question) => question.number);
-		if (fileNumbers.length === 0) {
-			tx.delete(quizQuestions).where(eq(quizQuestions.quizId, quizId)).run();
-		} else {
+		if (plan.removedQuestionIds.length > 0) {
 			tx.delete(quizQuestions)
-				.where(
-					and(
-						eq(quizQuestions.quizId, quizId),
-						notInArray(quizQuestions.number, fileNumbers)
-					)
-				)
+				.where(inArray(quizQuestions.id, plan.removedQuestionIds))
 				.run();
 		}
 
-		for (const question of input.quiz.questions) {
-			upsertQuestion(tx, input.quiz.code, quizId, question);
+		for (const change of plan.changes) {
+			switch (change.action) {
+				case 'added':
+					insertQuestion(tx, input.quiz.code, quizId, change.question);
+					break;
+				case 'kept':
+					updateKeptQuestion(tx, change);
+					break;
+				case 'reset':
+					resetQuestion(tx, input.quiz.code, change);
+					break;
+			}
 		}
+
+		if (plan.resetQuestionIds.length > 0) {
+			tx.delete(feedbackRunQuestions)
+				.where(inArray(feedbackRunQuestions.questionId, plan.resetQuestionIds))
+				.run();
+		}
+		if (plan.feedbackRunIdsToRemove.length > 0) {
+			tx.delete(feedbackRuns)
+				.where(inArray(feedbackRuns.id, plan.feedbackRunIdsToRemove))
+				.run();
+		}
+
+		seedContinuations(tx, quizId, plan.continuationSeeds, startedAt);
 	});
 
 	return {
-		...counts,
+		...plan.counts,
 		code: input.quiz.code,
 		name: input.quiz.name,
 		questions: input.quiz.questions.length
 	};
+}
+
+/**
+ * Inserts each continuation open run directly and copies the completed result's
+ * surviving replies. It never goes through the reply API, so the old completed
+ * result stays until the learner confirms the continuation's first reply.
+ */
+function seedContinuations(
+	tx: QuizWriter,
+	quizId: number,
+	seeds: readonly ContinuationSeed[],
+	startedAt: number
+): void {
+	for (const seed of seeds) {
+		const continuation = tx
+			.insert(blindRuns)
+			.values({
+				quizId,
+				accountId: seed.accountId,
+				status: 'incomplete',
+				startedAt
+			})
+			.returning({ id: blindRuns.id })
+			.get();
+		if (!continuation) {
+			throw new Error(`Could not seed a continuation Blind Run for account ${seed.accountId}.`);
+		}
+
+		const replies = tx
+			.select({
+				questionId: blindReplyChoices.questionId,
+				slotId: blindReplyChoices.slotId,
+				optionId: blindReplyChoices.optionId
+			})
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, seed.completedRunId))
+			.all();
+
+		for (const reply of replies) {
+			tx.insert(blindReplyChoices)
+				.values({ runId: continuation.id, ...reply })
+				.run();
+		}
+	}
 }
 
 function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
@@ -220,8 +631,35 @@ function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
 	return inserted.id;
 }
 
-/** Upserts one Question's text and writes its Slots or whole-answer Options. */
-function upsertQuestion(
+/** Updates a kept Question's text and Distractor texts without touching any ids. */
+function updateKeptQuestion(tx: QuizWriter, change: KeptQuestionChange): void {
+	if (change.textChanged) {
+		tx.update(quizQuestions)
+			.set({ text: change.question.text })
+			.where(eq(quizQuestions.id, change.questionId))
+			.run();
+	}
+	for (const update of change.optionTextUpdates) {
+		tx.update(quizOptions)
+			.set({ text: update.text })
+			.where(eq(quizOptions.id, update.optionId))
+			.run();
+	}
+}
+
+/** Replaces a reset Question's Slots and Options, cascading its replies. */
+function resetQuestion(tx: QuizWriter, quizCode: string, change: ResetQuestionChange): void {
+	tx.delete(quizOptions).where(eq(quizOptions.questionId, change.questionId)).run();
+	tx.delete(quizSlots).where(eq(quizSlots.questionId, change.questionId)).run();
+	tx.update(quizQuestions)
+		.set({ text: change.question.text })
+		.where(eq(quizQuestions.id, change.questionId))
+		.run();
+	insertQuestionSets(tx, quizCode, change.questionId, change.question);
+}
+
+/** Inserts one new Question's text, Slots and Options. */
+function insertQuestion(
 	tx: QuizWriter,
 	quizCode: string,
 	quizId: number,
@@ -230,19 +668,25 @@ function upsertQuestion(
 	const row = tx
 		.insert(quizQuestions)
 		.values({ quizId, number: question.number, text: question.text })
-		.onConflictDoUpdate({
-			target: [quizQuestions.quizId, quizQuestions.number],
-			set: { text: question.text }
-		})
 		.returning({ id: quizQuestions.id })
 		.get();
 	if (!row) throw new Error(`Could not insert Question ${question.number}.`);
 
+	insertQuestionSets(tx, quizCode, row.id, question);
+}
+
+/** Writes a Question's Slots or whole-answer Options from the file. */
+function insertQuestionSets(
+	tx: QuizWriter,
+	quizCode: string,
+	questionId: number,
+	question: QuizQuestion
+): void {
 	if (question.kind === 'choice') {
 		insertOptions(tx, {
 			quizCode,
 			questionNumber: question.number,
-			questionId: row.id,
+			questionId,
 			slotId: null,
 			setKey: 'choice',
 			optionSet: question.choice
@@ -250,15 +694,10 @@ function upsertQuestion(
 		return;
 	}
 
-	const sets =
-		question.kind === 'shorthand'
-			? [{ position: 1, answer: question.answer, distractors: question.distractors }]
-			: question.slots;
-
-	for (const set of sets) {
+	for (const set of slotSets(question)) {
 		const slot = tx
 			.insert(quizSlots)
-			.values({ questionId: row.id, position: set.position, answer: set.answer })
+			.values({ questionId, position: set.position, answer: set.answer })
 			.returning({ id: quizSlots.id })
 			.get();
 		if (!slot) throw new Error(`Could not insert Slot ${set.position} of Question ${question.number}.`);
@@ -266,7 +705,7 @@ function upsertQuestion(
 		insertOptions(tx, {
 			quizCode,
 			questionNumber: question.number,
-			questionId: row.id,
+			questionId,
 			slotId: slot.id,
 			setKey: `slot-${set.position}`,
 			optionSet: set
@@ -307,9 +746,9 @@ type OptionOrderInput = {
 };
 
 /**
- * Assigns the four Option positions deterministically so every persist of the
- * same content stores the same order and the correct Option is not pinned to a
- * fixed position. Hashing keeps the command LLM-free and reproducible.
+ * Assigns the four Option positions deterministically so every fresh install of
+ * the same content stores the same order and the correct Option is not pinned to
+ * a fixed position. Hashing keeps the command LLM-free and reproducible.
  */
 export function orderedOptions(input: OptionOrderInput): { text: string; correct: boolean }[] {
 	if (input.optionSet.distractors.length !== DISTRACTORS_PER_SET) {

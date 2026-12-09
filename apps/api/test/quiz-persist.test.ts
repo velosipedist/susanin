@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { parse, stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { openDatabase, type SusaninDatabase } from '../src/db';
@@ -58,12 +58,27 @@ function quizRow(db: SusaninDatabase, code: string) {
 	return db.select().from(quizzes).where(eq(quizzes.code, code)).get();
 }
 
-function questionRows(db: SusaninDatabase, quizId: number) {
+function questionsOf(db: SusaninDatabase, quizId: number) {
 	return db
 		.select()
 		.from(quizQuestions)
 		.where(eq(quizQuestions.quizId, quizId))
 		.orderBy(quizQuestions.number)
+		.all();
+}
+
+function questionAt(db: SusaninDatabase, quizId: number, number: number) {
+	const question = questionsOf(db, quizId).find((candidate) => candidate.number === number);
+	if (!question) throw new Error(`Missing Question ${number}`);
+	return question;
+}
+
+function slotsOf(db: SusaninDatabase, questionId: number) {
+	return db
+		.select()
+		.from(quizSlots)
+		.where(eq(quizSlots.questionId, questionId))
+		.orderBy(quizSlots.position)
 		.all();
 }
 
@@ -77,24 +92,7 @@ function optionRows(db: SusaninDatabase, questionId: number, slotId: number | nu
 		.filter((option) => option.slotId === slotId);
 }
 
-/** Adds one completed Blind Run and one Feedback Run with replies for a Quiz. */
-function addProgress(db: SusaninDatabase, quizCode: string, telegramId: number) {
-	const quiz = quizRow(db, quizCode);
-	if (!quiz) throw new Error(`Missing quiz ${quizCode}`);
-	const questions = questionRows(db, quiz.id);
-	const question = questions[0];
-	const option = db
-		.select()
-		.from(quizOptions)
-		.where(eq(quizOptions.questionId, question.id))
-		.all()
-		.find((candidate) => candidate.slotId === null) ??
-		db
-			.select()
-			.from(quizOptions)
-			.where(eq(quizOptions.questionId, question.id))
-			.all()[0];
-
+function addAccount(db: SusaninDatabase, telegramId: number): number {
 	const account = db
 		.insert(accounts)
 		.values({
@@ -106,54 +104,149 @@ function addProgress(db: SusaninDatabase, quizCode: string, telegramId: number) 
 		.returning({ id: accounts.id })
 		.get();
 	if (!account) throw new Error('Could not insert account');
+	return account.id;
+}
 
-	const blind = db
+function addBlindRun(
+	db: SusaninDatabase,
+	input: { quizId: number; accountId: number; status: 'incomplete' | 'completed' }
+): number {
+	const run = db
 		.insert(blindRuns)
 		.values({
-			quizId: quiz.id,
-			accountId: account.id,
-			status: 'completed',
+			quizId: input.quizId,
+			accountId: input.accountId,
+			status: input.status,
 			startedAt: 10,
-			completedAt: 20
+			completedAt: input.status === 'completed' ? 20 : null
 		})
 		.returning({ id: blindRuns.id })
 		.get();
-	if (!blind) throw new Error('Could not insert blind run');
+	if (!run) throw new Error('Could not insert blind run');
+	return run.id;
+}
 
-	db.insert(blindReplyChoices)
-		.values({
-			runId: blind.id,
-			questionId: question.id,
-			slotId: option.slotId,
-			optionId: option.id
-		})
-		.run();
-
-	const feedback = db
+function addFeedbackRun(
+	db: SusaninDatabase,
+	input: {
+		quizId: number;
+		accountId: number;
+		blindRunId: number | null;
+		questionIds: number[];
+		status?: 'incomplete' | 'completed';
+	}
+): number {
+	const run = db
 		.insert(feedbackRuns)
 		.values({
-			quizId: quiz.id,
-			accountId: account.id,
-			blindRunId: blind.id,
-			status: 'completed',
+			quizId: input.quizId,
+			accountId: input.accountId,
+			blindRunId: input.blindRunId,
+			status: input.status ?? 'incomplete',
 			startedAt: 30,
-			completedAt: 40
+			completedAt: input.status === 'completed' ? 40 : null
 		})
 		.returning({ id: feedbackRuns.id })
 		.get();
-	if (!feedback) throw new Error('Could not insert feedback run');
+	if (!run) throw new Error('Could not insert feedback run');
 
-	db.insert(feedbackRunQuestions)
-		.values({ runId: feedback.id, questionId: question.id })
-		.run();
-	db.insert(feedbackReplyChoices)
-		.values({
-			runId: feedback.id,
-			questionId: question.id,
-			slotId: option.slotId,
-			optionId: option.id
-		})
-		.run();
+	for (const questionId of input.questionIds) {
+		db.insert(feedbackRunQuestions).values({ runId: run.id, questionId }).run();
+	}
+	return run.id;
+}
+
+/** One Option id per Slot, or one whole-answer Option for a Slot-less Question. */
+function choicesFor(
+	db: SusaninDatabase,
+	questionId: number,
+	correct: boolean
+): { slotId: number | null; optionId: number }[] {
+	const slots = slotsOf(db, questionId);
+	const sets =
+		slots.length === 0
+			? [{ slotId: null, options: optionRows(db, questionId, null) }]
+			: slots.map((slot) => ({
+					slotId: slot.id,
+					options: optionRows(db, questionId, slot.id)
+				}));
+
+	return sets.map((set) => {
+		const option = set.options.find((candidate) => candidate.isCorrect === correct);
+		if (!option) throw new Error('Missing expected Option');
+		return { slotId: set.slotId, optionId: option.id };
+	});
+}
+
+function answerBlind(
+	db: SusaninDatabase,
+	runId: number,
+	questionId: number,
+	correct: boolean
+): void {
+	for (const choice of choicesFor(db, questionId, correct)) {
+		db.insert(blindReplyChoices)
+			.values({ runId, questionId, slotId: choice.slotId, optionId: choice.optionId })
+			.run();
+	}
+}
+
+function answerFeedback(
+	db: SusaninDatabase,
+	runId: number,
+	questionId: number,
+	correct: boolean
+): void {
+	for (const choice of choicesFor(db, questionId, correct)) {
+		db.insert(feedbackReplyChoices)
+			.values({ runId, questionId, slotId: choice.slotId, optionId: choice.optionId })
+			.run();
+	}
+}
+
+function blindReplyRows(db: SusaninDatabase, runId: number) {
+	return db
+		.select()
+		.from(blindReplyChoices)
+		.where(eq(blindReplyChoices.runId, runId))
+		.orderBy(blindReplyChoices.id)
+		.all();
+}
+
+function blindRunsFor(db: SusaninDatabase, quizId: number, accountId: number) {
+	return db
+		.select()
+		.from(blindRuns)
+		.where(and(eq(blindRuns.quizId, quizId), eq(blindRuns.accountId, accountId)))
+		.orderBy(blindRuns.id)
+		.all();
+}
+
+/** Reply identity independent of insertion order. */
+function replyIdentity(rows: { questionId: number; slotId: number | null; optionId: number }[]) {
+	return rows
+		.map((row) => `${row.questionId}:${row.slotId ?? 'whole'}:${row.optionId}`)
+		.sort();
+}
+
+function feedbackReplyRows(db: SusaninDatabase, runId: number) {
+	return db
+		.select()
+		.from(feedbackReplyChoices)
+		.where(eq(feedbackReplyChoices.runId, runId))
+		.orderBy(feedbackReplyChoices.id)
+		.all();
+}
+
+function snapshotNumbers(db: SusaninDatabase, runId: number): number[] {
+	return db
+		.select({ number: quizQuestions.number })
+		.from(feedbackRunQuestions)
+		.innerJoin(quizQuestions, eq(quizQuestions.id, feedbackRunQuestions.questionId))
+		.where(eq(feedbackRunQuestions.runId, runId))
+		.orderBy(quizQuestions.number)
+		.all()
+		.map((row) => row.number);
 }
 
 describe('quiz:persist at the CLI process boundary', () => {
@@ -200,7 +293,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		expect(status).toBe(0);
 		expect(stdout).toContain(
-			'Persisted Quiz "Sample General History" (sample-general-history): 4 question(s) (4 added, 0 updated, 0 deleted).'
+			'Persisted Quiz "Sample General History" (sample-general-history): 4 question(s) (4 added, 0 kept, 0 edited, 0 reset, 0 removed).'
 		);
 		expect(stdout).not.toContain('Type "prod" to proceed');
 
@@ -208,7 +301,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 		const quiz = quizRow(db, 'sample-general-history');
 		expect(quiz).toEqual(expect.objectContaining({ name: 'Sample General History' }));
 
-		const questions = questionRows(db, quiz!.id);
+		const questions = questionsOf(db, quiz!.id);
 		expect(questions.map((question) => [question.number, question.text])).toEqual([
 			[1, 'In what year was the invented Treaty of Sample Bay signed?'],
 			[2, 'The invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres.'],
@@ -218,20 +311,13 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		// Question 1 shorthand: one Slot and four Options.
 		const q1 = questions[0];
-		const q1Slots = db.select().from(quizSlots).where(eq(quizSlots.questionId, q1.id)).all();
-		expect(q1Slots).toEqual([
-			expect.objectContaining({ position: 1, answer: '1888' })
-		]);
+		const q1Slots = slotsOf(db, q1.id);
+		expect(q1Slots).toEqual([expect.objectContaining({ position: 1, answer: '1888' })]);
 		expectOptionSet(db, q1.id, q1Slots[0].id, '1888');
 
 		// Question 2 multi-Slot: two Slots in marker order.
 		const q2 = questions[1];
-		const q2Slots = db
-			.select()
-			.from(quizSlots)
-			.where(eq(quizSlots.questionId, q2.id))
-			.orderBy(quizSlots.position)
-			.all();
+		const q2Slots = slotsOf(db, q2.id);
 		expect(q2Slots.map((slot) => [slot.position, slot.answer])).toEqual([
 			[1, 'the south'],
 			[2, '1,104']
@@ -245,19 +331,11 @@ describe('quiz:persist at the CLI process boundary', () => {
 			[3, '24']
 		] as const) {
 			const question = questions[index];
-			expect(
-				db.select().from(quizSlots).where(eq(quizSlots.questionId, question.id)).all()
-			).toEqual([]);
+			expect(slotsOf(db, question.id)).toEqual([]);
 			expectOptionSet(db, question.id, null, answer);
 		}
 
-		expect(
-			db
-				.select()
-				.from(blindRuns)
-				.where(eq(blindRuns.quizId, quiz!.id))
-				.all()
-		).toEqual([]);
+		expect(db.select().from(blindRuns).where(eq(blindRuns.quizId, quiz!.id)).all()).toEqual([]);
 		close();
 	});
 
@@ -278,106 +356,695 @@ describe('quiz:persist at the CLI process boundary', () => {
 		expect(correctPositions.size).toBeGreaterThan(1);
 	});
 
-	it('updates the same Quiz, deletes absent Questions and resets only its progress', () => {
+	it('re-persisting the same file keeps Blind Runs, Feedback Runs, replies and Option ids', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
-		const other = readFixture();
-		other.quiz_code = 'other-invented-quiz';
-		other.name = 'Other Invented Quiz';
-		expect(
-			runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, other, 'other.yaml')]).status
-		).toBe(0);
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8100);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: [questionAt(db, quiz.id, 2).id, questionAt(db, quiz.id, 4).id]
+		});
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 2).id, false);
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 4).id, true);
+		const blindBefore = blindReplyRows(db, blindId);
+		const feedbackBefore = feedbackReplyRows(db, feedbackId);
+		close();
 
 		const before = snapshotOf(devFile(cwd));
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('(0 added, 4 kept, 0 edited, 0 reset, 0 removed).');
+		expect(stdout).toContain('Kept 8 reply(s); reset 0 reply(s); 0 learner(s) lost at least one reply.');
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			expect(blindReplyRows(after.db, blindId)).toEqual(blindBefore);
+			expect(feedbackReplyRows(after.db, feedbackId)).toEqual(feedbackBefore);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('keeps runs and replies through text and Distractor edits', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
 		const { db, close } = openDatabase(devFile(cwd));
-		addProgress(db, 'sample-general-history', 8100);
-		addProgress(db, 'other-invented-quiz', 8200);
-		const oldQuiz = quizRow(db, 'sample-general-history')!;
-		const oldQuestionIds = questionRows(db, oldQuiz.id).map((question) => question.id);
-		const otherQuestions = questionRows(db, quizRow(db, 'other-invented-quiz')!.id);
-		const otherRuns = db
-			.select()
-			.from(blindRuns)
-			.where(eq(blindRuns.quizId, quizRow(db, 'other-invented-quiz')!.id))
-			.all();
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8101);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: [questionAt(db, quiz.id, 2).id]
+		});
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 2).id, false);
+		const blindBefore = blindReplyRows(db, blindId);
+		const feedbackBefore = feedbackReplyRows(db, feedbackId);
+		const q1OptionsBefore = optionsForQuestion(db, questionAt(db, quiz.id, 1).id);
+		const q2SlotsBefore = slotsOf(db, questionAt(db, quiz.id, 2).id);
+		const q2OptionsBefore = q2SlotsBefore.flatMap((slot) =>
+			optionRows(db, questionAt(db, quiz.id, 2).id, slot.id)
+		);
+		const q4OptionsBefore = optionsForQuestion(db, questionAt(db, quiz.id, 4).id);
 		close();
 
 		const changed = readFixture();
-		changed.name = 'Renamed Sample General History';
 		const q1 = changed.questions.find((question) => question.number === 1)!;
-		q1.text = 'In what year was the renamed invented Treaty of Sample Bay signed?';
+		q1.text = 'In what year was the edited invented Treaty of Sample Bay signed?';
+		q1.distractors = ['1849', '1869', '1909'];
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		q2.text = 'The edited invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres.';
+		const q2Slots = q2.slots as { answer: string; distractors: string[] }[];
+		q2Slots[0].distractors[0] = 'the far north';
+		const q4 = changed.questions.find((question) => question.number === 4)!;
+		q4.text = 'How many edited invented Sample Points does a completed Imaginary Trail earn?';
+		(q4.choice as { distractors: string[] }).distractors[0] = '11';
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('(0 added, 4 kept, 3 edited, 0 reset, 0 removed).');
+		expect(stdout).toContain('Kept 7 reply(s); reset 0 reply(s); 0 learner(s) lost at least one reply.');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			expect(questionAt(after.db, updated.id, 1).text).toBe(
+				'In what year was the edited invented Treaty of Sample Bay signed?'
+			);
+			expect(questionAt(after.db, updated.id, 2).text).toContain('edited invented Sample Harbour');
+			expect(blindReplyRows(after.db, blindId)).toEqual(blindBefore);
+			expect(feedbackReplyRows(after.db, feedbackId)).toEqual(feedbackBefore);
+
+			const q1OptionsAfter = optionsForQuestion(after.db, questionAt(after.db, updated.id, 1).id);
+			expect(q1OptionsAfter.map((option) => option.id)).toEqual(
+				q1OptionsBefore.map((option) => option.id)
+			);
+			expect(q1OptionsAfter.filter((option) => option.isCorrect).map((option) => option.text)).toEqual([
+				'1888'
+			]);
+			expect(
+				q1OptionsAfter
+					.filter((option) => !option.isCorrect)
+					.map((option) => option.text)
+					.sort()
+			).toEqual(['1849', '1869', '1909']);
+
+			const q2Question = questionAt(after.db, updated.id, 2);
+			expect(slotsOf(after.db, q2Question.id).map((slot) => slot.id)).toEqual(
+				q2SlotsBefore.map((slot) => slot.id)
+			);
+			const q2OptionsAfter = slotsOf(after.db, q2Question.id).flatMap((slot) =>
+				optionRows(after.db, q2Question.id, slot.id)
+			);
+			expect(q2OptionsAfter.map((option) => option.id)).toEqual(
+				q2OptionsBefore.map((option) => option.id)
+			);
+			expect(
+				optionRows(after.db, q2Question.id, slotsOf(after.db, q2Question.id)[0].id)
+					.filter((option) => !option.isCorrect)
+					.map((option) => option.text)
+					.sort()
+			).toEqual(['the east', 'the far north', 'the west']);
+
+			const q4Question = questionAt(after.db, updated.id, 4);
+			expect(q4Question.text).toContain('edited invented Sample Points');
+			const q4OptionsAfter = optionsForQuestion(after.db, q4Question.id);
+			expect(q4OptionsAfter.map((option) => option.id)).toEqual(
+				q4OptionsBefore.map((option) => option.id)
+			);
+			expect(
+				q4OptionsAfter
+					.filter((option) => !option.isCorrect)
+					.map((option) => option.text)
+					.sort()
+			).toEqual(['11', '18', '36']);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('resets only the Question whose correct answer changed', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8102);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: questionsOf(db, quiz.id).map((question) => question.id)
+		});
+		for (const question of questionsOf(db, quiz.id)) {
+			answerFeedback(db, feedbackId, question.id, true);
+		}
+		const q2Before = questionAt(db, quiz.id, 2);
+		const q2SlotIdsBefore = slotsOf(db, q2Before.id).map((slot) => slot.id);
+		const q2OptionIdsBefore = slotsOf(db, q2Before.id).flatMap((slot) =>
+			optionRows(db, q2Before.id, slot.id).map((option) => option.id)
+		);
+		close();
+
+		const changed = readFixture();
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		(q2.slots as { answer: string }[])[1].answer = '1,105';
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toBe(
+			[
+				'Persisted Quiz "Sample General History" (sample-general-history): 4 question(s) ' +
+					'(0 added, 3 kept, 0 edited, 1 reset, 0 removed).',
+				'Kept 6 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.',
+				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
+				'Pruned 1 Feedback Run(s); removed 0 for an empty snapshot.',
+				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				''
+			].join('\n')
+		);
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const q2After = questionAt(after.db, updated.id, 2);
+			expect(slotsOf(after.db, q2After.id).map((slot) => slot.id)).not.toEqual(
+				q2SlotIdsBefore
+			);
+			expect(
+				slotsOf(after.db, q2After.id).flatMap((slot) =>
+					optionRows(after.db, q2After.id, slot.id).map((option) => option.id)
+				)
+			).not.toEqual(q2OptionIdsBefore);
+			expect(slotsOf(after.db, q2After.id)[1].answer).toBe('1,105');
+
+			const blind = after.db.select().from(blindRuns).where(eq(blindRuns.id, blindId)).get()!;
+			expect(blind.status).toBe('completed');
+			expect(blind.completedAt).toBe(20);
+			const blindQuestions = blindReplyRows(after.db, blindId).map((reply) => reply.questionId);
+			expect(blindQuestions).not.toContain(q2Before.id);
+			expect(blindQuestions).toHaveLength(3);
+
+			const feedbackQuestions = feedbackReplyRows(after.db, feedbackId).map(
+				(reply) => reply.questionId
+			);
+			expect(feedbackQuestions).not.toContain(q2Before.id);
+			expect(feedbackQuestions).toHaveLength(3);
+			expect(snapshotNumbers(after.db, feedbackId)).toEqual([1, 3, 4]);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('resets a Question when its Slot count, Slot positions or slotted shape change', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8103);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const q4OptionIdsBefore = optionsForQuestion(db, questionAt(db, quiz.id, 4).id).map(
+			(option) => option.id
+		);
+		close();
+
+		const changed = readFixture();
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		delete q1.answer;
+		delete q1.distractors;
+		q1.text = 'The invented Treaty of Sample Bay was signed in {1} and amended in {2}.';
+		q1.slots = [
+			{ answer: '1888', distractors: ['1848', '1868', '1908'] },
+			{ answer: '1890', distractors: ['1870', '1900', '1910'] }
+		];
+
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		const originalSlots = q2.slots as { answer: string; distractors: string[] }[];
+		q2.slots = [originalSlots[1], originalSlots[0]];
+
+		const q3 = changed.questions.find((question) => question.number === 3)!;
+		const choice = q3.choice as { answer: string; distractors: string[] };
+		delete q3.choice;
+		q3.answer = choice.answer;
+		q3.distractors = [...choice.distractors];
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('(0 added, 1 kept, 0 edited, 3 reset, 0 removed).');
+		expect(stdout).toContain('Kept 1 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			expect(slotsOf(after.db, questionAt(after.db, updated.id, 1).id)).toHaveLength(2);
+			expect(slotsOf(after.db, questionAt(after.db, updated.id, 2).id).map((slot) => slot.answer)).toEqual([
+				'1,104',
+				'the south'
+			]);
+			expect(slotsOf(after.db, questionAt(after.db, updated.id, 3).id).map((slot) => slot.answer)).toEqual([
+				'Count the bags at every stop, keep the group together, and remind guests to use the hotel safe.'
+			]);
+			expect(blindReplyRows(after.db, blindId).map((reply) => reply.questionId)).toEqual([
+				questionAt(after.db, updated.id, 4).id
+			]);
+			expect(optionsForQuestion(after.db, questionAt(after.db, updated.id, 4).id).map((option) => option.id)).toEqual(
+				q4OptionIdsBefore
+			);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('resets malformed stored Option data instead of keeping replies', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8104);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const q4 = questionAt(db, quiz.id, 4);
+		const q4Options = optionsForQuestion(db, q4.id);
+		db.update(quizOptions)
+			.set({ isCorrect: true })
+			.where(eq(quizOptions.id, q4Options[0].id))
+			.run();
+		db.update(quizOptions)
+			.set({ isCorrect: true })
+			.where(eq(quizOptions.id, q4Options[1].id))
+			.run();
+		close();
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('(0 added, 3 kept, 0 edited, 1 reset, 0 removed).');
+		expect(stdout).toContain('Kept 4 reply(s); reset 1 reply(s); 1 learner(s) lost at least one reply.');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const q4After = questionAt(after.db, updated.id, 4);
+			expectOptionSet(after.db, q4After.id, null, '24');
+			const q2After = questionAt(after.db, updated.id, 2);
+			expect(blindReplyRows(after.db, blindId).map((reply) => reply.questionId)).toEqual([
+				questionAt(after.db, updated.id, 1).id,
+				q2After.id,
+				q2After.id,
+				questionAt(after.db, updated.id, 3).id
+			]);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('keeps surviving replies when Questions are added or removed', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8105);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: [questionAt(db, quiz.id, 2).id, questionAt(db, quiz.id, 4).id]
+		});
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 2).id, true);
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 4).id, true);
+		const removedQuestionId = questionAt(db, quiz.id, 2).id;
+		close();
+
+		const changed = readFixture();
 		changed.questions = changed.questions.filter((question) => question.number !== 2);
 		changed.questions.push({
 			number: 5,
 			text: 'What is the invented Sample Trail colour?',
-			choice: {
-				answer: 'teal',
-				distractors: ['amber', 'violet', 'scarlet']
-			}
+			choice: { answer: 'teal', distractors: ['amber', 'violet', 'scarlet'] }
 		});
 
-		const { status, stdout } = runPersist(cwd, [
-			'--dev',
-			'--file',
-			writeQuiz(cwd, changed)
-		]);
-
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
 		expect(status).toBe(0);
-		expect(stdout).toContain(
-			'(1 added, 3 updated, 1 deleted).'
-		);
-		expect(stdout).toContain('Reset 1 learner(s): deleted 1 Blind Run(s), 1 Feedback Run(s) and 2 reply(s).');
+		expect(stdout).toContain('(1 added, 3 kept, 0 edited, 0 reset, 1 removed).');
+		expect(stdout).toContain('Kept 4 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.');
+		expect(stdout).toContain('Pruned 1 Feedback Run(s); removed 0 for an empty snapshot.');
 
 		const after = openDatabase(devFile(cwd));
 		try {
-			const quiz = quizRow(after.db, 'sample-general-history')!;
-			expect(quiz.id).toBe(oldQuiz.id);
-			expect(quiz.name).toBe('Renamed Sample General History');
-			const questions = questionRows(after.db, quiz.id);
-			expect(questions.map((question) => question.number)).toEqual([1, 3, 4, 5]);
-			expect(questions[0].id).toBe(oldQuestionIds[0]);
-			expect(questions[0].text).toBe(
-				'In what year was the renamed invented Treaty of Sample Bay signed?'
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			expect(questionsOf(after.db, updated.id).map((question) => question.number)).toEqual([
+				1, 3, 4, 5
+			]);
+			expect(
+				after.db.select().from(quizQuestions).where(eq(quizQuestions.id, removedQuestionId)).all()
+			).toEqual([]);
+			expect(blindReplyRows(after.db, blindId).map((reply) => reply.questionId)).toEqual([
+				questionAt(after.db, updated.id, 1).id,
+				questionAt(after.db, updated.id, 3).id,
+				questionAt(after.db, updated.id, 4).id
+			]);
+			expect(feedbackReplyRows(after.db, feedbackId).map((reply) => reply.questionId)).toEqual([
+				questionAt(after.db, updated.id, 4).id
+			]);
+			expect(snapshotNumbers(after.db, feedbackId)).toEqual([4]);
+
+			const added = questionAt(after.db, updated.id, 5);
+			expect(
+				after.db
+					.select()
+					.from(blindReplyChoices)
+					.where(eq(blindReplyChoices.questionId, added.id))
+					.all()
+			).toEqual([]);
+			expect(after.db.select().from(blindRuns).where(eq(blindRuns.id, blindId)).get()?.status).toBe(
+				'completed'
 			);
-			expect(
-				after.db.select().from(quizSlots).where(eq(quizSlots.questionId, oldQuestionIds[1])).all()
-			).toEqual([]);
-			expect(
-				after.db.select().from(quizQuestions).where(eq(quizQuestions.id, oldQuestionIds[1])).all()
-			).toEqual([]);
-
-			// This Quiz's runs and replies are gone; the other Quiz keeps its rows.
-			expect(
-				after.db.select().from(blindRuns).where(eq(blindRuns.quizId, quiz.id)).all()
-			).toEqual([]);
-			expect(
-				after.db.select().from(feedbackRuns).where(eq(feedbackRuns.quizId, quiz.id)).all()
-			).toEqual([]);
-			expect(
-				after.db.select().from(quizOptions).where(eq(quizOptions.questionId, oldQuestionIds[0])).all()
-			).toHaveLength(4);
-
-			const otherQuiz = quizRow(after.db, 'other-invented-quiz')!;
-			expect(questionRows(after.db, otherQuiz.id)).toEqual(otherQuestions);
-			expect(
-				after.db.select().from(blindRuns).where(eq(blindRuns.quizId, otherQuiz.id)).all()
-			).toEqual(otherRuns);
 		} finally {
 			after.close();
 		}
+	});
 
-		const untouched = snapshotOf(devFile(cwd));
-		expect(untouched.accounts.map((account) => account.telegramId).sort()).toEqual([
-			...before.accounts.map((account) => account.telegramId),
-			8100,
-			8200
-		]);
-		expect(untouched.sections).toEqual(before.sections);
-		expect(untouched.topics).toEqual(before.topics);
-		expect(untouched.states).toEqual(before.states);
-		expect(untouched.assignments).toEqual(before.assignments);
+	it('seeds a continuation with surviving replies after a changed correct answer', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8110);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, completedId, question.id, question.number !== 4);
+		}
+		const q2Before = questionAt(db, quiz.id, 2);
+		const survivingBefore = blindReplyRows(db, completedId).filter(
+			(reply) => reply.questionId !== q2Before.id
+		);
+		close();
+
+		const changed = readFixture();
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		(q2.slots as { answer: string }[])[1].answer = '1,105';
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 1');
+		expect(stdout).toContain('Completed results left with missing answers: 1');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const q2After = questionAt(after.db, updated.id, 2);
+			const runs = blindRunsFor(after.db, updated.id, accountId);
+			expect(runs).toHaveLength(2);
+			expect(runs.find((run) => run.status === 'completed')).toMatchObject({
+				id: completedId,
+				status: 'completed'
+			});
+
+			const continuation = runs.find((run) => run.status === 'incomplete')!;
+			expect(continuation.completedAt).toBeNull();
+			const seeded = blindReplyRows(after.db, continuation.id);
+			expect(replyIdentity(seeded)).toEqual(replyIdentity(survivingBefore));
+			expect(seeded.some((reply) => reply.questionId === q2After.id)).toBe(false);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('seeds a continuation when a Question is added', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8111);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, completedId, question.id, true);
+		}
+		const survivingBefore = blindReplyRows(db, completedId);
+		close();
+
+		const changed = readFixture();
+		changed.questions.push({
+			number: 5,
+			text: 'What is the invented Sample Trail colour?',
+			choice: { answer: 'teal', distractors: ['amber', 'violet', 'scarlet'] }
+		});
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 1');
+		expect(stdout).toContain('Completed results left with missing answers: 1');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const added = questionAt(after.db, updated.id, 5);
+			const continuation = blindRunsFor(after.db, updated.id, accountId).find(
+				(run) => run.status === 'incomplete'
+			)!;
+			const seeded = blindReplyRows(after.db, continuation.id);
+			expect(replyIdentity(seeded)).toEqual(replyIdentity(survivingBefore));
+			expect(seeded.some((reply) => reply.questionId === added.id)).toBe(false);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('does not seed a continuation when a removal leaves every current Question answered', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8112);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, completedId, question.id, true);
+		}
+		close();
+
+		const changed = readFixture();
+		changed.questions = changed.questions.filter((question) => question.number !== 2);
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 0');
+		expect(stdout).toContain('Completed results left with missing answers: 0');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const runs = blindRunsFor(after.db, updated.id, accountId);
+			expect(runs).toEqual([expect.objectContaining({ id: completedId, status: 'completed' })]);
+			expect(blindReplyRows(after.db, completedId)).toHaveLength(3);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('leaves an existing open run untouched and never seeds it', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const openAccountId = addAccount(db, 8113);
+		const seedAccountId = addAccount(db, 8114);
+		const openCompletedId = addBlindRun(db, {
+			quizId: quiz.id,
+			accountId: openAccountId,
+			status: 'completed'
+		});
+		const seedCompletedId = addBlindRun(db, {
+			quizId: quiz.id,
+			accountId: seedAccountId,
+			status: 'completed'
+		});
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, openCompletedId, question.id, true);
+			answerBlind(db, seedCompletedId, question.id, true);
+		}
+		const emptyOpenId = addBlindRun(db, {
+			quizId: quiz.id,
+			accountId: openAccountId,
+			status: 'incomplete'
+		});
+		close();
+
+		const changed = readFixture();
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		(q2.slots as { answer: string }[])[1].answer = '1,105';
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 1');
+		expect(stdout).toContain('Completed results left with missing answers: 2');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const untouched = blindRunsFor(after.db, updated.id, openAccountId);
+			expect(untouched).toHaveLength(2);
+			expect(untouched.find((run) => run.status === 'incomplete')).toMatchObject({
+				id: emptyOpenId,
+				status: 'incomplete'
+			});
+			expect(blindReplyRows(after.db, emptyOpenId)).toEqual([]);
+
+			const seeded = blindRunsFor(after.db, updated.id, seedAccountId);
+			expect(seeded).toHaveLength(2);
+			const continuation = seeded.find((run) => run.status === 'incomplete')!;
+			expect(blindReplyRows(after.db, continuation.id)).toHaveLength(3);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('seeds a continuation for a completed result already missing answers before re-persisting', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8115);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			if (question.number !== 2) answerBlind(db, completedId, question.id, true);
+		}
+		const survivingBefore = blindReplyRows(db, completedId);
+		close();
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 1');
+		expect(stdout).toContain('Completed results left with missing answers: 1');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const runs = blindRunsFor(after.db, updated.id, accountId);
+			expect(runs).toHaveLength(2);
+			expect(runs.find((run) => run.status === 'completed')).toMatchObject({
+				id: completedId,
+				status: 'completed'
+			});
+
+			const continuation = runs.find((run) => run.status === 'incomplete')!;
+			expect(replyIdentity(blindReplyRows(after.db, continuation.id))).toEqual(
+				replyIdentity(survivingBefore)
+			);
+			expect(blindReplyRows(after.db, completedId)).toEqual(survivingBefore);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('deletes a Feedback Run whose snapshot becomes empty', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8106);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: [questionAt(db, quiz.id, 2).id, questionAt(db, quiz.id, 4).id]
+		});
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 2).id, true);
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 4).id, true);
+		close();
+
+		const changed = readFixture();
+		for (const question of changed.questions) {
+			if (question.number === 2) {
+				(question.slots as { answer: string }[])[1].answer = '1,105';
+			}
+			if (question.number === 4) {
+				(question.choice as { answer: string }).answer = '25';
+			}
+		}
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('(0 added, 2 kept, 0 edited, 2 reset, 0 removed).');
+		expect(stdout).toContain('Kept 2 reply(s); reset 6 reply(s); 1 learner(s) lost at least one reply.');
+		expect(stdout).toContain('Pruned 0 Feedback Run(s); removed 1 for an empty snapshot.');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			expect(
+				after.db.select().from(feedbackRuns).where(eq(feedbackRuns.id, feedbackId)).all()
+			).toEqual([]);
+			expect(
+				after.db
+					.select()
+					.from(feedbackRunQuestions)
+					.where(eq(feedbackRunQuestions.runId, feedbackId))
+					.all()
+			).toEqual([]);
+			expect(
+				after.db
+					.select()
+					.from(feedbackReplyChoices)
+					.where(eq(feedbackReplyChoices.runId, feedbackId))
+					.all()
+			).toEqual([]);
+			expect(after.db.select().from(blindRuns).where(eq(blindRuns.id, blindId)).get()?.status).toBe(
+				'completed'
+			);
+		} finally {
+			after.close();
+		}
 	});
 
 	it('a different quiz_code creates a different Quiz and leaves the old one untouched', () => {
@@ -386,10 +1053,12 @@ describe('quiz:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
-		addProgress(db, 'sample-general-history', 8300);
-		const old = quizRow(db, 'sample-general-history')!;
-		const oldQuestions = questionRows(db, old.id);
-		const oldRuns = db.select().from(blindRuns).where(eq(blindRuns.quizId, old.id)).all();
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8107);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		answerBlind(db, blindId, questionAt(db, quiz.id, 1).id, true);
+		const oldQuestions = questionsOf(db, quiz.id);
+		const oldRuns = db.select().from(blindRuns).where(eq(blindRuns.quizId, quiz.id)).all();
 		close();
 
 		const renamedCode = readFixture();
@@ -403,9 +1072,9 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		expect(status).toBe(0);
 		const { db: after, close: closeAfter } = openDatabase(devFile(cwd));
-		expect(quizRow(after, 'sample-general-history')).toEqual(old);
-		expect(questionRows(after, old.id)).toEqual(oldQuestions);
-		expect(after.select().from(blindRuns).where(eq(blindRuns.quizId, old.id)).all()).toEqual(
+		expect(quizRow(after, 'sample-general-history')).toEqual(quiz);
+		expect(questionsOf(after, quiz.id)).toEqual(oldQuestions);
+		expect(after.select().from(blindRuns).where(eq(blindRuns.quizId, quiz.id)).all()).toEqual(
 			oldRuns
 		);
 		expect(quizRow(after, 'renamed-sample-history')).toEqual(
@@ -416,7 +1085,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 });
 
 describe('quiz:persist prod safety', () => {
-	it('shows exact counts and proceeds on the typed word prod', () => {
+	it('shows the full prod summary and report and proceeds on the typed word prod', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd, prodFile(cwd));
 		expect(
@@ -427,11 +1096,18 @@ describe('quiz:persist prod safety', () => {
 		).toBe(0);
 
 		const { db, close } = openDatabase(prodFile(cwd));
-		addProgress(db, 'sample-general-history', 8400);
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8400);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
 		close();
 
 		const changed = readFixture();
 		changed.name = 'Changed Sample General History';
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		q1.text = 'Edited: in what year was the invented Treaty of Sample Bay signed?';
 		changed.questions = changed.questions.filter((question) => question.number !== 2);
 		changed.questions.push({
 			number: 5,
@@ -439,30 +1115,53 @@ describe('quiz:persist prod safety', () => {
 			choice: { answer: 'a', distractors: ['b', 'c', 'd'] }
 		});
 
-		const { status, stdout } = runPersist(cwd, [
-			'--prod',
-			'--file',
-			writeQuiz(cwd, changed)
-		], {
-			stdin: 'prod\n',
-			env: prodEnv(cwd)
-		});
+		const { status, stdout } = runPersist(
+			cwd,
+			['--prod', '--file', writeQuiz(cwd, changed)],
+			{
+				stdin: 'prod\n',
+				env: prodEnv(cwd)
+			}
+		);
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Questions added: 1');
-		expect(stdout).toContain('Questions updated: 3');
-		expect(stdout).toContain('Questions deleted: 1');
-		expect(stdout).toContain('Learners affected: 1');
-		expect(stdout).toContain('Blind Runs to destroy: 1');
-		expect(stdout).toContain('Feedback Runs to destroy: 1');
-		expect(stdout).toContain('Replies to destroy: 2');
-		expect(stdout).toContain('Type "prod" to proceed');
+		expect(stdout).toBe(
+			[
+				'quiz:persist will update the Quiz "Changed Sample General History" (sample-general-history):',
+				'  Questions added: 1',
+				'  Questions kept: 3 (1 edited)',
+				'  Questions reset: 0',
+				'  Questions removed: 1',
+				'  Replies kept: 3',
+				'  Replies reset: 2',
+				'  Learners losing a reply: 1',
+				'  Continuation open runs created: 1',
+				'  Completed results left with missing answers: 1',
+				'  Feedback Runs pruned: 0',
+				'  Feedback Runs removed for an empty snapshot: 0',
+				'  Accounts, Group memberships and Tour content are kept.',
+				'Type "prod" to proceed: ' +
+					'Persisted Quiz "Changed Sample General History" (sample-general-history): 4 question(s) ' +
+					'(1 added, 3 kept, 1 edited, 0 reset, 1 removed).',
+				'Kept 3 reply(s); reset 2 reply(s); 1 learner(s) lost at least one reply.',
+				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
+				'Pruned 0 Feedback Run(s); removed 0 for an empty snapshot.',
+				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				''
+			].join('\n')
+		);
 
 		const { db: after, close: closeAfter } = openDatabase(prodFile(cwd));
-		expect(quizRow(after, 'sample-general-history')?.name).toBe('Changed Sample General History');
-		expect(
-			after.select().from(blindRuns).where(eq(blindRuns.quizId, quizRow(after, 'sample-general-history')!.id)).all()
-		).toEqual([]);
+		const updated = quizRow(after, 'sample-general-history')!;
+		expect(updated.name).toBe('Changed Sample General History');
+		expect(after.select().from(blindRuns).where(eq(blindRuns.id, blindId)).get()?.status).toBe(
+			'completed'
+		);
+		expect(blindReplyRows(after, blindId)).toHaveLength(3);
+		expect(questionAt(after, updated.id, 1).text).toBe(
+			'Edited: in what year was the invented Treaty of Sample Bay signed?'
+		);
+		expect(questionAt(after, updated.id, 5)).toBeTruthy();
 		closeAfter();
 	});
 
@@ -489,7 +1188,7 @@ describe('quiz:persist prod safety', () => {
 		});
 
 		expect(status).toBe(1);
-		expect(stdout).toContain('Questions added: 0');
+		expect(stdout).toContain('Questions kept: 4 (0 edited)');
 		expect(stdout).toContain('Type "prod" to proceed');
 		expect(stderr).toMatch(/[Aa]borted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
@@ -523,7 +1222,7 @@ describe('quiz:persist prod safety', () => {
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 	});
 
-	it('dev never prompts or shows the destruction summary', () => {
+	it('dev never prompts or shows the prod summary', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
@@ -540,7 +1239,7 @@ describe('quiz:persist prod safety', () => {
 
 		expect(status).toBe(0);
 		expect(stdout).not.toContain('Type "prod" to proceed');
-		expect(stdout).not.toContain('to destroy');
+		expect(stdout).not.toContain('Questions kept:');
 		expect(stdout).toContain('Persisted Quiz "Dev Replacement"');
 	});
 });
@@ -653,6 +1352,15 @@ function expectOptionSet(
 	expect(options.find((option) => option.isCorrect)?.text).toBe(correctAnswer);
 	expect(new Set(options.map((option) => option.text)).size).toBe(4);
 	expect(options.map((option) => option.position)).toEqual([1, 2, 3, 4]);
+}
+
+function optionsForQuestion(db: SusaninDatabase, questionId: number) {
+	return db
+		.select()
+		.from(quizOptions)
+		.where(eq(quizOptions.questionId, questionId))
+		.orderBy(quizOptions.position)
+		.all();
 }
 
 type OptionRow = typeof quizOptions.$inferSelect;

@@ -25,8 +25,8 @@ import {
 export type QuizRow = { id: number; code: string; name: string };
 export type RunRow = { id: number; status: QuizRunStatus };
 
-type StoredOption = { id: number; text: string; isCorrect: boolean };
-type StoredSlot = { id: number; position: number; options: StoredOption[] };
+export type StoredOption = { id: number; text: string; isCorrect: boolean };
+type StoredSlot = { id: number; position: number; answer: string; options: StoredOption[] };
 export type StoredQuestion = {
 	id: number;
 	number: number;
@@ -367,7 +367,8 @@ export function loadStoredQuestions(db: SusaninDatabase, quizId: number): Stored
 		.select({
 			id: quizSlots.id,
 			questionId: quizSlots.questionId,
-			position: quizSlots.position
+			position: quizSlots.position,
+			answer: quizSlots.answer
 		})
 		.from(quizSlots)
 		.where(inArray(quizSlots.questionId, questionIds))
@@ -399,7 +400,12 @@ export function loadStoredQuestions(db: SusaninDatabase, quizId: number): Stored
 
 	const slots = new Map<number, StoredSlot>();
 	for (const row of slotRows) {
-		const slot: StoredSlot = { id: row.id, position: row.position, options: [] };
+		const slot: StoredSlot = {
+			id: row.id,
+			position: row.position,
+			answer: row.answer,
+			options: []
+		};
 		slots.set(row.id, slot);
 		questions.get(row.questionId)?.slots.push(slot);
 	}

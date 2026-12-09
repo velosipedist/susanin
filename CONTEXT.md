@@ -65,7 +65,7 @@ A stable, URL-safe alias unique across the instance, used as the Quiz's identity
 _Avoid_: id, slug, key
 
 **Question**:
-One item of a Quiz: a text with zero or more Slots to fill. A Question with Slots carries a correct answer and three Distractors per Slot; a Slot-less Question carries four whole-answer Options instead.
+One item of a Quiz: a text with zero or more Slots to fill. A Question with Slots carries a correct answer and three Distractors per Slot; a Slot-less Question carries four whole-answer Options instead. Its number is its identity across persists: text and Distractor edits keep its replies, while a changed correct answer or Slot shape resets them.
 _Avoid_: item, card, field
 
 **Slot**:
@@ -77,7 +77,7 @@ A Question with no blanks: the learner picks one of four whole-answer Options, w
 _Avoid_: essay, free-text question, open answer
 
 **Option**:
-One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors.
+One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice; only resetting its Question replaces the Option set. Display order is shuffled for each entrance, is presentation-only, and is never graded.
 _Avoid_: answer choice, selection
 
 **Distractor**:
@@ -85,7 +85,7 @@ A wrong Option offered beside a Slot's correct answer or a Slot-less Question's 
 _Avoid_: wrong answer, decoy, fake option
 
 **Blind Run**:
-A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed.
+A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed; when it no longer covers every current Question and the learner has no open run, persist seeds a continuation Blind Run with the surviving replies.
 _Avoid_: test, exam, session, blind stage
 
 **Quiz Run**:
@@ -97,11 +97,11 @@ The outcome of a completed Blind Run: the Questions answered right and the Quest
 _Avoid_: score, stage 1 result
 
 **Feedback Run**:
-A practice pass over the Questions failed in the latest Blind Result, with right/wrong shown and locked per Question, kept so it can be interrupted and continued. Its replies are kept apart from the Blind Run's and never change the Quiz's Rating; completing a new Blind Run resets it.
+A practice pass over the Questions failed in the latest Blind Result, with right/wrong shown and locked per Question, kept so it can be interrupted and continued. Its replies are kept apart from the Blind Run's and never change the Quiz's Rating; completing a new Blind Run resets it. A content update removes reset or deleted Questions from its snapshot and deletes the run when nothing remains.
 _Avoid_: review, correction, session, feedback stage
 
 **Rating**:
-The share of a Quiz's Questions answered right in its latest completed Blind Result. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating.
+The share of a Quiz's Questions answered right in its latest completed Blind Result, derived over the Questions currently installed. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating. Reset or added Questions count as unanswered.
 _Avoid_: knowledge rate, score, progress
 
 **Group**:
