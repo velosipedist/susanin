@@ -78,17 +78,20 @@
 	const currentReveal = $derived(
 		question && mode === 'feedback' ? (reveals[String(question.number)] ?? null) : null
 	);
+	const emptyDisplaySet: QuizDisplayOptionSet = { options: [], chosenText: '', feedback: null };
+
+	function displaySetFor(slot: number | null): QuizDisplayOptionSet {
+		if (!question || !display) return emptyDisplaySet;
+		return display.resolve(question.number, slot, currentChoices, currentReveal);
+	}
+
 	const submitted = $derived(currentReveal !== null);
 	const currentComplete = $derived(
 		question ? replyChoicesComplete(question, currentChoices) : false
 	);
 	const segments = $derived(question ? questionSegments(question) : []);
 	const visibleSlot = $derived(question ? focusedSlotPosition(question, activeSlot) : null);
-	const visibleOptions = $derived(
-		question && display
-			? display.resolve(question.number, visibleSlot, currentChoices, currentReveal).options
-			: []
-	);
+	const visibleOptions = $derived(displaySetFor(visibleSlot).options);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
 	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
 
@@ -122,19 +125,12 @@
 
 	function adoptRun(next: QuizRunView | QuizFeedbackRunView) {
 		applyRun(next);
-		display = createQuizDisplay(next);
+		display = createQuizDisplay(next.questions);
 		error = '';
 		const flags = answeredFlags(next, next.replies);
 		const first = firstUnansweredIndex(flags);
 		index = first ?? Math.max(0, next.questions.length - 1);
 		focusFirstUnfilled();
-	}
-
-	const emptyDisplaySet: QuizDisplayOptionSet = { options: [], chosenText: '', feedback: null };
-
-	function displaySetFor(slot: number | null): QuizDisplayOptionSet {
-		if (!question || !display) return emptyDisplaySet;
-		return display.resolve(question.number, slot, currentChoices, currentReveal);
 	}
 
 	/** Shows the Question text with each `{n}` marker as an inline Slot button. */

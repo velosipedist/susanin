@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type {
-	QuizFeedbackReveal,
-	QuizOptionView,
-	QuizQuestionView,
-	QuizRunView
-} from '@susanin/shared';
+import type { QuizFeedbackReveal, QuizOptionView, QuizQuestionView } from '@susanin/shared';
 import { createQuizDisplay } from '../src/lib/quiz-display.ts';
 
 function option(id: number, text: string): QuizOptionView {
@@ -37,20 +32,8 @@ const slottedQuestion: QuizQuestionView = {
 
 const questions = [wholeQuestion, slottedQuestion];
 
-function runWithReplies(replies: QuizRunView['replies']): QuizRunView {
-	return {
-		code: 'demo',
-		name: 'Demo',
-		status: 'incomplete',
-		answered: 0,
-		total: questions.length,
-		questions,
-		replies
-	};
-}
-
 test('a Slot-less Question displays its stored Options under A–D', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+	const display = createQuizDisplay(questions);
 	const set = display.resolve(7, null, [], null);
 
 	assert.deepEqual(
@@ -78,7 +61,7 @@ test('a Slot-less Question displays its stored Options under A–D', () => {
 });
 
 test('each Slot displays its own stored Options under its own A–D labels', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+	const display = createQuizDisplay(questions);
 
 	const first = display.resolve(3, 1, [], null);
 	const second = display.resolve(3, 2, [], null);
@@ -100,6 +83,9 @@ test('each Slot displays its own stored Options under its own A–D labels', () 
 		['A', 'B', 'C', 'D']
 	);
 
+	// The same Slot keeps its order within one display.
+	assert.deepEqual(display.resolve(3, 1, [], null), first);
+
 	// A whole answer and a Slot answer are different keys for the same Question number.
 	assert.deepEqual(display.optionsFor(3, null), []);
 	assert.deepEqual(display.optionsFor(7, 1), []);
@@ -109,31 +95,29 @@ test('each Slot displays its own stored Options under its own A–D labels', () 
 	);
 });
 
-test('a resumed payload resolves the chosen text by Option id in every Slot shape', () => {
-	const resumed = runWithReplies({
-		'7': [{ slot: null, optionId: 72 }],
-		'3': [
-			{ slot: 1, optionId: 33 },
-			{ slot: 2, optionId: 41 }
-		]
-	});
-	const display = createQuizDisplay(resumed);
+test('resumed replies resolve the chosen text by Option id in every Slot shape', () => {
+	const display = createQuizDisplay(questions);
+	const wholeChoices = [{ slot: null, optionId: 72 }];
+	const slotChoices = [
+		{ slot: 1, optionId: 33 },
+		{ slot: 2, optionId: 41 }
+	];
 
-	const whole = display.resolve(7, null, resumed.replies['7'] ?? [], null);
+	const whole = display.resolve(7, null, wholeChoices, null);
 	assert.equal(whole.chosenText, '1899');
 	assert.deepEqual(
 		whole.options.map((displayed) => displayed.chosen),
 		[false, true, false, false]
 	);
 
-	const firstSlot = display.resolve(3, 1, resumed.replies['3'] ?? [], null);
+	const firstSlot = display.resolve(3, 1, slotChoices, null);
 	assert.equal(firstSlot.chosenText, 'Ridge');
 	assert.deepEqual(
 		firstSlot.options.map((displayed) => displayed.chosen),
 		[false, false, true, false]
 	);
 
-	const secondSlot = display.resolve(3, 2, resumed.replies['3'] ?? [], null);
+	const secondSlot = display.resolve(3, 2, slotChoices, null);
 	assert.equal(secondSlot.chosenText, '1898');
 	assert.deepEqual(
 		secondSlot.options.map((displayed) => displayed.chosen),
@@ -142,7 +126,7 @@ test('a resumed payload resolves the chosen text by Option id in every Slot shap
 });
 
 test('Feedback marks a chosen correct Option as correct and leaves the rest plain', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+	const display = createQuizDisplay(questions);
 	const choices = [{ slot: null, optionId: 72 }];
 	const reveal: QuizFeedbackReveal = {
 		correct: true,
@@ -160,7 +144,7 @@ test('Feedback marks a chosen correct Option as correct and leaves the rest plai
 });
 
 test('Feedback marks a chosen wrong Option as wrong and reveals the correct Option', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+	const display = createQuizDisplay(questions);
 	const choices = [{ slot: null, optionId: 71 }];
 	const reveal: QuizFeedbackReveal = {
 		correct: false,
@@ -177,8 +161,8 @@ test('Feedback marks a chosen wrong Option as wrong and reveals the correct Opti
 	);
 });
 
-test('Feedback resolves each Slot independently, including a correct unchosen Option', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+test('Feedback resolves each Slot independently and reveals a correct unchosen Option', () => {
+	const display = createQuizDisplay(questions);
 	const choices = [
 		{ slot: 1, optionId: 31 },
 		{ slot: 2, optionId: 44 }
@@ -209,7 +193,7 @@ test('Feedback resolves each Slot independently, including a correct unchosen Op
 });
 
 test('resolving display sets does not mutate the stored payload', () => {
-	const display = createQuizDisplay(runWithReplies({}));
+	const display = createQuizDisplay(questions);
 	const stored = JSON.stringify(questions);
 
 	display.resolve(7, null, [{ slot: null, optionId: 71 }], {
