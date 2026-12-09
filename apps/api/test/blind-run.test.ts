@@ -612,6 +612,40 @@ describe('Blind Run over HTTP', () => {
 		api.close();
 	});
 
+	it('keeps a completed result that only lost Questions and needs no continuation', async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8413);
+		const accountId = accountIdFor(api, 8413);
+
+		await answerEveryQuestion(api, cookie);
+		expect(await (await finishRun(api, cookie)).json()).toEqual({
+			correct: 4,
+			failed: 0,
+			total: 4
+		});
+
+		const reduced = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		reduced.questions = reduced.questions.filter((question) => question.number !== 4);
+		persistQuiz({ db: api.db, quiz: reduced });
+
+		expect(
+			api.db.select().from(blindRuns).where(eq(blindRuns.accountId, accountId)).all()
+		).toHaveLength(1);
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 100,
+			blind: { status: 'completed', answered: 3, total: 3 }
+		});
+
+		const loaded = await readRun(api, cookie);
+		expect(loaded.status).toBe(200);
+		const completed = (await loaded.json()) as QuizRunView;
+		expect(completed).toMatchObject({ status: 'completed', answered: 3, total: 3 });
+		expect(completed.questions.map((question) => question.number)).toEqual([1, 2, 3]);
+		expect(Object.keys(completed.replies).sort()).toEqual(['1', '2', '3']);
+		api.close();
+	});
+
 	it('starts over without touching a completed Blind Result', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
