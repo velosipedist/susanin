@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { QuizFeedbackReveal, QuizOptionView, QuizQuestionView } from '@susanin/shared';
-import { createQuizDisplay, type QuizDisplayOptionSet } from '../src/lib/quiz-display.ts';
+import type {
+	QuizFeedbackReveal,
+	QuizOptionView,
+	QuizQuestionView,
+	QuizReplyChoice
+} from '@susanin/shared';
+import {
+	applyOptionChoice,
+	createQuizDisplay,
+	type QuizDisplayOptionSet
+} from '../src/lib/quiz-display.ts';
 
 function option(id: number, text: string): QuizOptionView {
 	return { id, text };
@@ -243,4 +252,46 @@ test('Feedback resolves a chosen wrong Option and the revealed correct Option by
 		secondSlot.options.map((displayed) => displayed.feedback),
 		[null, 'correct', 'wrong', null]
 	);
+});
+
+test('choosing an Option targets the shown Slot even when no blank was tapped', () => {
+	const stored: QuizReplyChoice[] = [
+		{ slot: 1, optionId: 31 },
+		{ slot: 2, optionId: 41 }
+	];
+
+	assert.deepEqual(applyOptionChoice(slottedQuestion, stored, null, 32), [
+		{ slot: 2, optionId: 41 },
+		{ slot: 1, optionId: 32 }
+	]);
+});
+
+test('choosing an Option replaces only the focused Slot reply', () => {
+	const stored: QuizReplyChoice[] = [
+		{ slot: 1, optionId: 31 },
+		{ slot: 2, optionId: 41 }
+	];
+
+	assert.deepEqual(applyOptionChoice(slottedQuestion, stored, 2, 43), [
+		{ slot: 1, optionId: 31 },
+		{ slot: 2, optionId: 43 }
+	]);
+});
+
+test('choosing a whole answer replaces the Slot-less reply', () => {
+	assert.deepEqual(applyOptionChoice(wholeQuestion, [{ slot: null, optionId: 71 }], null, 73), [
+		{ slot: null, optionId: 73 }
+	]);
+});
+
+test('choosing an Option never mutates the replies it is given', () => {
+	const stored: QuizReplyChoice[] = [
+		{ slot: 1, optionId: 31 },
+		{ slot: 2, optionId: 41 }
+	];
+	const snapshot = JSON.stringify(stored);
+
+	applyOptionChoice(slottedQuestion, stored, null, 34);
+
+	assert.equal(JSON.stringify(stored), snapshot);
 });
