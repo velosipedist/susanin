@@ -934,6 +934,46 @@ describe('quiz:persist at the CLI process boundary', () => {
 		}
 	});
 
+	it('seeds a continuation for a completed result already missing answers before re-persisting', () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8115);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			if (question.number !== 2) answerBlind(db, completedId, question.id, true);
+		}
+		const survivingBefore = blindReplyRows(db, completedId);
+		close();
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Continuation open runs created: 1');
+		expect(stdout).toContain('Completed results left with missing answers: 1');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const runs = blindRunsFor(after.db, updated.id, accountId);
+			expect(runs).toHaveLength(2);
+			expect(runs.find((run) => run.status === 'completed')).toMatchObject({
+				id: completedId,
+				status: 'completed'
+			});
+
+			const continuation = runs.find((run) => run.status === 'incomplete')!;
+			expect(replyIdentity(blindReplyRows(after.db, continuation.id))).toEqual(
+				replyIdentity(survivingBefore)
+			);
+			expect(blindReplyRows(after.db, completedId)).toEqual(survivingBefore);
+		} finally {
+			after.close();
+		}
+	});
+
 	it('deletes a Feedback Run whose snapshot becomes empty', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd);

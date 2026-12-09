@@ -362,30 +362,23 @@ function readContinuationImpact(
 		.from(blindRuns)
 		.where(eq(blindRuns.quizId, quizId))
 		.all();
-	if (runs.length === 0) return { seeds: [], completedResultsMissingAnswers: 0 };
 
-	const completedByAccount = new Map<number, number>();
+	const completedRunByAccount = new Map<number, number>();
 	const accountsWithOpenRun = new Set<number>();
 	for (const run of runs) {
-		if (run.status === 'completed') completedByAccount.set(run.accountId, run.id);
+		if (run.status === 'completed') completedRunByAccount.set(run.accountId, run.id);
 		else if (run.status === 'incomplete') accountsWithOpenRun.add(run.accountId);
 	}
-	if (completedByAccount.size === 0) return { seeds: [], completedResultsMissingAnswers: 0 };
+	if (completedRunByAccount.size === 0) return { seeds: [], completedResultsMissingAnswers: 0 };
 
-	const current = currentQuestionCoverage(changes);
-	const replyCounts = completedReplyCounts(db, [...completedByAccount.values()]);
+	const coverage = currentQuestionCoverage(changes);
+	const replyCounts = completedReplyCounts(db, [...completedRunByAccount.values()]);
 
 	const seeds: ContinuationSeed[] = [];
 	let completedResultsMissingAnswers = 0;
 
-	for (const [accountId, completedRunId] of completedByAccount) {
-		const counts = replyCounts.get(completedRunId);
-		const missing =
-			current.alwaysMissing ||
-			current.questions.some(
-				(question) => (counts?.get(question.questionId) ?? 0) < question.expectedReplies
-			);
-		if (!missing) continue;
+	for (const [accountId, completedRunId] of completedRunByAccount) {
+		if (completedResultCoversQuestions(coverage, replyCounts.get(completedRunId))) continue;
 
 		completedResultsMissingAnswers += 1;
 		if (!accountsWithOpenRun.has(accountId)) {
@@ -398,17 +391,20 @@ function readContinuationImpact(
 
 type ExpectedQuestionReplies = { questionId: number; expectedReplies: number };
 
-/** The current Questions a completed result must cover, or an unconditional miss. */
-function currentQuestionCoverage(changes: readonly QuizQuestionChange[]): {
-	alwaysMissing: boolean;
+type CurrentQuestionCoverage = {
+	/** An added or reset Question has no replies in any completed result. */
+	hasAddedOrResetQuestion: boolean;
 	questions: ExpectedQuestionReplies[];
-} {
+};
+
+/** The current Questions a completed result must cover, or an unconditional miss. */
+function currentQuestionCoverage(changes: readonly QuizQuestionChange[]): CurrentQuestionCoverage {
 	const questions: ExpectedQuestionReplies[] = [];
-	let alwaysMissing = false;
+	let hasAddedOrResetQuestion = false;
 
 	for (const change of changes) {
 		if (change.action === 'added' || change.action === 'reset') {
-			alwaysMissing = true;
+			hasAddedOrResetQuestion = true;
 			continue;
 		}
 		questions.push({
@@ -417,7 +413,18 @@ function currentQuestionCoverage(changes: readonly QuizQuestionChange[]): {
 		});
 	}
 
-	return { alwaysMissing, questions };
+	return { hasAddedOrResetQuestion, questions };
+}
+
+/** Whether a completed result holds a full reply for every current Question. */
+function completedResultCoversQuestions(
+	coverage: CurrentQuestionCoverage,
+	replyCounts: ReadonlyMap<number, number> | undefined
+): boolean {
+	if (coverage.hasAddedOrResetQuestion) return false;
+	return coverage.questions.every(
+		(question) => (replyCounts?.get(question.questionId) ?? 0) >= question.expectedReplies
+	);
 }
 
 /** One whole answer for a Slot-less Question, or one reply per Slot. */
