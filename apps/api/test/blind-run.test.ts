@@ -2,9 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { QuizReplyChoice, QuizRunView, QuizSummary } from '@susanin/shared';
+import type {
+	QuizBlindRunView,
+	QuizReplyChoice,
+	QuizRunView,
+	QuizSummary
+} from '@susanin/shared';
 import {
 	accounts,
+	blindDontKnows,
+	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
 	feedbackRuns,
@@ -113,12 +120,12 @@ async function startRun(
 	api: TestApi,
 	cookie: string,
 	code = QUIZ
-): Promise<{ response: Response; run: QuizRunView }> {
+): Promise<{ response: Response; run: QuizBlindRunView }> {
 	const response = await api.app.request(`/api/quizzes/${code}/blind-run`, {
 		method: 'POST',
 		headers: { cookie }
 	});
-	const run = (await response.json()) as QuizRunView;
+	const run = (await response.json()) as QuizBlindRunView;
 	return { response, run };
 }
 
@@ -137,6 +144,19 @@ async function writeReply(
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({ choices })
+	});
+}
+
+async function markDontKnow(
+	api: TestApi,
+	cookie: string,
+	number: number,
+	code = QUIZ
+): Promise<Response> {
+	return api.app.request(`/api/quizzes/${code}/blind-run/questions/${number}`, {
+		method: 'PUT',
+		headers: { cookie, 'content-type': 'application/json' },
+		body: JSON.stringify({ dontKnow: true })
 	});
 }
 
@@ -231,6 +251,7 @@ describe('Blind Run over HTTP', () => {
 		expect(first.run.questions[2].slots).toEqual([]);
 		expect(first.run.questions[2].options).toHaveLength(4);
 		expect(first.run.questions[3].options).toHaveLength(4);
+		expect(first.run.dontKnow).toEqual([]);
 		expectNoCorrectnessFlags(first.run);
 
 		const second = await startRun(api, cookie);
@@ -376,6 +397,141 @@ describe('Blind Run over HTTP', () => {
 			rating: null,
 			blind: { status: 'incomplete', answered: 2, total: 4 }
 		});
+		api.close();
+	});
+
+	it("records Don't know on single-Slot, multi-Slot and Slot-less Questions and resumes the markers", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8414);
+		const accountId = accountIdFor(api, 8414);
+
+		await startRun(api, cookie);
+		const storedRun = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountId))
+			.get()!;
+		const multiSlot = questionAt(api, 2);
+		const firstSlot = slotsOf(api, multiSlot.id)[0];
+		api.db
+			.insert(blindReplyChoices)
+			.values({
+				runId: storedRun.id,
+				questionId: multiSlot.id,
+				slotId: firstSlot.id,
+				optionId: optionsOf(api, multiSlot.id, firstSlot.id)[0].id
+			})
+			.run();
+
+		const singleSlot = await markDontKnow(api, cookie, 1);
+		expect(singleSlot.status).toBe(200);
+		const afterSingle = (await singleSlot.json()) as QuizBlindRunView;
+		expect(afterSingle).toMatchObject({ answered: 1, dontKnow: [1] });
+		expect(afterSingle.replies['1']).toBeUndefined();
+
+		const multi = await markDontKnow(api, cookie, 2);
+		expect(multi.status).toBe(200);
+		const afterMulti = (await multi.json()) as QuizBlindRunView;
+		expect(afterMulti).toMatchObject({ answered: 2, dontKnow: [1, 2] });
+		expect(afterMulti.replies['2']).toBeUndefined();
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(
+					and(
+						eq(blindReplyChoices.runId, storedRun.id),
+						eq(blindReplyChoices.questionId, multiSlot.id)
+					)
+				)
+				.all()
+		).toEqual([]);
+
+		const slotLess = await markDontKnow(api, cookie, 3);
+		expect(slotLess.status).toBe(200);
+		const afterSlotLess = (await slotLess.json()) as QuizBlindRunView;
+		expect(afterSlotLess).toMatchObject({ answered: 3, dontKnow: [1, 2, 3] });
+		expect(afterSlotLess.replies['3']).toBeUndefined();
+		expectNoCorrectnessFlags(afterSlotLess);
+
+		const resumed = await readRun(api, cookie);
+		expect(resumed.status).toBe(200);
+		expect((await resumed.json()) as QuizBlindRunView).toEqual(afterSlotLess);
+		expect(
+			api.db
+				.select()
+				.from(blindDontKnows)
+				.where(eq(blindDontKnows.runId, storedRun.id))
+				.all()
+		).toHaveLength(3);
+		api.close();
+	});
+
+	it("replaces a Don't know marker with a complete answer and marks the Question again", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8415);
+
+		await startRun(api, cookie);
+		expect((await markDontKnow(api, cookie, 1)).status).toBe(200);
+
+		const answered = await writeReply(api, cookie, 1, choicesFor(api, 1, true));
+		expect(answered.status).toBe(200);
+		const afterAnswer = (await answered.json()) as QuizBlindRunView;
+		expect(afterAnswer.dontKnow).toEqual([]);
+		expect(afterAnswer.replies['1']).toEqual(choicesFor(api, 1, true));
+		expect(api.db.select().from(blindDontKnows).all()).toEqual([]);
+
+		const remarked = await markDontKnow(api, cookie, 1);
+		expect(remarked.status).toBe(200);
+		const afterRemark = (await remarked.json()) as QuizBlindRunView;
+		expect(afterRemark).toMatchObject({ answered: 1, dontKnow: [1] });
+		expect(afterRemark.replies['1']).toBeUndefined();
+		expect(api.db.select().from(blindReplyChoices).all()).toEqual([]);
+
+		const repeated = await markDontKnow(api, cookie, 1);
+		expect(repeated.status).toBe(200);
+		expect((await repeated.json()) as QuizBlindRunView).toMatchObject({
+			answered: 1,
+			dontKnow: [1]
+		});
+		api.close();
+	});
+
+	it("finishes marked Questions as failed, rates them not right and seeds Feedback with them", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8416);
+
+		await startRun(api, cookie);
+		expect((await markDontKnow(api, cookie, 1)).status).toBe(200);
+		expect((await markDontKnow(api, cookie, 4)).status).toBe(200);
+		for (const number of [2, 3]) {
+			const response = await writeReply(api, cookie, number, choicesFor(api, number, true));
+			expect(response.status).toBe(200);
+		}
+
+		const finished = await finishRun(api, cookie);
+		expect(finished.status).toBe(200);
+		const counts = (await finished.json()) as Record<string, unknown>;
+		expect(counts).toEqual({ correct: 2, failed: 2, total: 4 });
+		expect(counts).not.toHaveProperty('dontKnow');
+
+		expect(await listFor(api, cookie)).toMatchObject({
+			rating: 50,
+			blind: { status: 'completed', answered: 4, total: 4 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+
+		const feedback = await api.app.request(`/api/quizzes/${QUIZ}/feedback-run`, {
+			method: 'POST',
+			headers: { cookie }
+		});
+		expect(feedback.status).toBe(200);
+		const feedbackRun = (await feedback.json()) as { total: number; questions: { number: number }[] };
+		expect(feedbackRun.total).toBe(2);
+		expect(feedbackRun.questions.map((question) => question.number)).toEqual([1, 4]);
 		api.close();
 	});
 

@@ -12,6 +12,7 @@ import {
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import {
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -30,6 +31,7 @@ type ReplyRow = { runId: number; questionId: number; correct: boolean };
 type ReplyGroup = { count: number; allCorrect: boolean };
 type RepliesByQuestion = Map<number, ReplyGroup>;
 type RepliesByRun = Map<number, RepliesByQuestion>;
+type MarkedByRun = Map<number, Set<number>>;
 
 type RunStats = {
 	/** Questions with every Slot replied. */
@@ -59,7 +61,9 @@ export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListRe
 	const expectedReplies = expectedRepliesByQuestion(questionRows);
 
 	const blindRunsByQuiz = loadBlindRuns(db, accountId);
-	const blindReplies = loadBlindReplies(db, [...blindRunsByQuiz.values()].flatMap(runIdsOf));
+	const blindRunIds = [...blindRunsByQuiz.values()].flatMap(runIdsOf);
+	const blindReplies = loadBlindReplies(db, blindRunIds);
+	const blindMarkers = loadBlindMarkers(db, blindRunIds);
 	const feedback = loadFeedbackRuns(db, accountId);
 
 	return {
@@ -69,6 +73,7 @@ export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListRe
 				expectedReplies,
 				blindRuns: blindRunsByQuiz.get(quiz.id),
 				blindReplies,
+				blindMarkers,
 				feedbackRun: feedback.runs.get(quiz.id),
 				feedbackQuestions: feedback.questions,
 				feedbackReplies: feedback.replies
@@ -147,6 +152,25 @@ function loadBlindReplies(db: SusaninDatabase, runIds: number[]): RepliesByRun {
 	return groupReplies(rows);
 }
 
+/** Don't know markers per run, keyed by run then Question id. */
+function loadBlindMarkers(db: SusaninDatabase, runIds: number[]): MarkedByRun {
+	if (runIds.length === 0) return new Map();
+
+	const rows = db
+		.select({ runId: blindDontKnows.runId, questionId: blindDontKnows.questionId })
+		.from(blindDontKnows)
+		.where(inArray(blindDontKnows.runId, runIds))
+		.all();
+
+	const byRun: MarkedByRun = new Map();
+	for (const row of rows) {
+		const marked = byRun.get(row.runId);
+		if (marked) marked.add(row.questionId);
+		else byRun.set(row.runId, new Set([row.questionId]));
+	}
+	return byRun;
+}
+
 type FeedbackLookup = {
 	runs: Map<number, RunRow>;
 	questions: Map<number, number[]>;
@@ -222,11 +246,15 @@ function groupReplies(rows: ReplyRow[]): RepliesByRun {
 	return byRun;
 }
 
-/** Counts only fully replied Questions; a partial Slot reply is not answered yet. */
+/**
+ * Counts fully replied Questions and Don't know markers as answered. A partial
+ * Slot reply is not answered yet; a marker is always failed.
+ */
 function runStats(
 	replies: RepliesByQuestion | undefined,
 	questionIds: readonly number[],
-	expectedReplies: Map<number, number>
+	expectedReplies: Map<number, number>,
+	marked: ReadonlySet<number> | undefined
 ): RunStats {
 	let answered = 0;
 	let correct = 0;
@@ -235,10 +263,11 @@ function runStats(
 	for (const questionId of questionIds) {
 		const group = replies?.get(questionId);
 		const expected = expectedReplies.get(questionId) ?? 1;
-		if (!group || group.count < expected) continue;
+		const isMarked = marked?.has(questionId) ?? false;
+		if (!isMarked && (!group || group.count < expected)) continue;
 
 		answered += 1;
-		if (group.allCorrect) correct += 1;
+		if (!isMarked && group?.allCorrect) correct += 1;
 		else failed += 1;
 	}
 
@@ -252,6 +281,7 @@ function summariseQuiz(
 		expectedReplies: Map<number, number>;
 		blindRuns: RunRow[] | undefined;
 		blindReplies: RepliesByRun;
+		blindMarkers: MarkedByRun;
 		feedbackRun: RunRow | undefined;
 		feedbackQuestions: Map<number, number[]>;
 		feedbackReplies: RepliesByRun;
@@ -263,15 +293,31 @@ function summariseQuiz(
 	const incomplete = input.blindRuns?.find((run) => run.status === 'incomplete');
 
 	const completedStats = completed
-		? runStats(input.blindReplies.get(completed.id), questionIds, input.expectedReplies)
+		? runStats(
+				input.blindReplies.get(completed.id),
+				questionIds,
+				input.expectedReplies,
+				input.blindMarkers.get(completed.id)
+			)
 		: null;
-	const current = currentBlindRun(completed, incomplete, input.blindReplies);
+	const current = currentBlindRun(
+		completed,
+		incomplete,
+		input.blindReplies,
+		input.blindMarkers
+	);
 
 	return {
 		code: quiz.code,
 		name: quiz.name,
 		rating: quizRating(completedStats ? { correct: completedStats.correct, total } : null),
-		blind: blindSummary(current, questionIds, input.blindReplies, input.expectedReplies),
+		blind: blindSummary(
+			current,
+			questionIds,
+			input.blindReplies,
+			input.expectedReplies,
+			input.blindMarkers
+		),
 		feedback: feedbackSummary({
 			status: input.feedbackRun?.status ?? null,
 			failedInLatestBlindResult: completedStats?.failed ?? null,
@@ -285,16 +331,19 @@ function summariseQuiz(
 }
 
 /**
- * An open Run with a reply is the current one; an empty open Run leaves the
- * completed result in view until its first reply.
+ * An open Run with any reply or Don't know marker is the current one; an empty
+ * open Run leaves the completed result in view until its first reply.
  */
 function currentBlindRun(
 	completed: RunRow | undefined,
 	incomplete: RunRow | undefined,
-	replies: RepliesByRun
+	replies: RepliesByRun,
+	markers: MarkedByRun
 ): RunRow | undefined {
 	if (!incomplete) return completed;
-	if ((replies.get(incomplete.id)?.size ?? 0) > 0) return incomplete;
+	const hasReply = (replies.get(incomplete.id)?.size ?? 0) > 0;
+	const hasMarker = (markers.get(incomplete.id)?.size ?? 0) > 0;
+	if (hasReply || hasMarker) return incomplete;
 	return completed ?? incomplete;
 }
 
@@ -302,13 +351,18 @@ function blindSummary(
 	run: RunRow | undefined,
 	questionIds: readonly number[],
 	replies: RepliesByRun,
-	expectedReplies: Map<number, number>
+	expectedReplies: Map<number, number>,
+	markers: MarkedByRun
 ): QuizRunSummary {
 	const runReplies = run ? replies.get(run.id) : undefined;
+	const runMarkers = run ? markers.get(run.id) : undefined;
 
 	return {
-		status: blindRunSummaryStatus(run?.status ?? null, (runReplies?.size ?? 0) > 0),
-		answered: runStats(runReplies, questionIds, expectedReplies).answered,
+		status: blindRunSummaryStatus(
+			run?.status ?? null,
+			(runReplies?.size ?? 0) > 0 || (runMarkers?.size ?? 0) > 0
+		),
+		answered: runStats(runReplies, questionIds, expectedReplies, runMarkers).answered,
 		total: questionIds.length
 	};
 }
@@ -320,7 +374,7 @@ function feedbackSummary(input: {
 	replies: RepliesByQuestion | undefined;
 	expectedReplies: Map<number, number>;
 }): QuizFeedbackSummary {
-	const stats = runStats(input.replies, input.questionIds, input.expectedReplies);
+	const stats = runStats(input.replies, input.questionIds, input.expectedReplies, undefined);
 
 	return {
 		available: feedbackAvailable(input.failedInLatestBlindResult, input.status),

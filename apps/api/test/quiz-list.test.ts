@@ -10,6 +10,7 @@ import {
 } from '@susanin/shared';
 import {
 	accounts,
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -149,6 +150,14 @@ function answerBlindQuestion(
 			})
 			.run();
 	}
+}
+
+/** Records a deliberate Don't know marker for one Question. */
+function markBlindQuestion(api: TestApi, input: { runId: number; questionId: number }): void {
+	api.db
+		.insert(blindDontKnows)
+		.values({ runId: input.runId, questionId: input.questionId })
+		.run();
 }
 
 /** Creates a completed Blind Result where every Question but the last is correct. */
@@ -329,6 +338,52 @@ describe('Quiz list over HTTP', () => {
 		const list = await listFor(api, cookie);
 
 		expect(list.quizzes[0].blind).toEqual({ status: 'incomplete', answered: 0, total: 4 });
+		api.close();
+	});
+
+	it("counts a Don't know marker as an answered failure in an open run", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8314);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8314),
+			status: 'incomplete'
+		});
+		const [first] = questionsOf(api, 'sample-general-history');
+		markBlindQuestion(api, { runId, questionId: first.id });
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0].rating).toBeNull();
+		expect(list.quizzes[0].blind).toEqual({ status: 'incomplete', answered: 1, total: 4 });
+		api.close();
+	});
+
+	it("excludes a Don't know marker from the Rating and offers Feedback for it", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8315);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8315),
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			if (question.number === 4) {
+				markBlindQuestion(api, { runId, questionId: question.id });
+			} else {
+				answerBlindQuestion(api, { runId, questionId: question.id, correct: true });
+			}
+		}
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
 		api.close();
 	});
 

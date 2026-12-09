@@ -198,6 +198,11 @@ export type QuizRunView = {
 	replies: QuizRunReplies;
 };
 
+/** A Blind Run also carries the Question numbers marked Don't know. */
+export type QuizBlindRunView = QuizRunView & {
+	dontKnow: number[];
+};
+
 /**
  * One submitted Feedback choice: whether it was right and, when wrong, the
  * correct Option for that Slot. A Slot-less Question carries a null Slot.
@@ -277,6 +282,18 @@ export function replyChoicesComplete(
 	}
 
 	return true;
+}
+
+/**
+ * A Question is resolved either by a complete answer or by a Don't know marker,
+ * which deliberately answers it without choosing an Option.
+ */
+export function questionAnswered(
+	question: QuizQuestionShape,
+	choices: readonly QuizReplyChoice[],
+	dontKnow: boolean
+): boolean {
+	return dontKnow || replyChoicesComplete(question, choices);
 }
 
 /**

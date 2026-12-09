@@ -17,8 +17,9 @@ browser demo mode. Quizzes (PRD #47) add a root study hub, a global written-test
 list, persisted Blind Runs whose latest completed result determines the Quiz's
 Rating, and Feedback practice over exactly the failed Questions.
 [ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
-[ADR 0009](docs/adr/0009-four-step-tour-installation.md) and
-[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md) record the instance,
+[ADR 0009](docs/adr/0009-four-step-tour-installation.md),
+[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md) and
+[ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md) record the instance,
 installation and Quiz decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
@@ -46,14 +47,15 @@ start with [Installing the Tour](#installing-the-tour) and the
   [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
-  whole-answer Option when it has no Slots. Every entrance shuffles each
-  Question's whole-answer Options and each Slot's Options independently, and
-  that displayed order stays fixed for the entrance. Every reply is stored
-  immediately, skipped Questions are revisited, and only finishing every
-  Question gives the Quiz a new Rating. Starting a Blind retry leaves the
-  previous Rating and Feedback pass untouched until the retry's first reply;
-  that reply clears the old Rating, and completing the retry sets the new Rating
-  and clears the old Feedback pass.
+  whole-answer Option when it has no Slots, or **Don't know**, which resolves it
+  as a deliberate failure without choosing an Option. Every entrance shuffles
+  each Question's whole-answer Options and each Slot's Options independently,
+  and that displayed order stays fixed for the entrance. Every reply and Don't
+  know marker is stored immediately, unresolved Questions are revisited, and
+  only finishing every Question gives the Quiz a new Rating. Starting a Blind
+  retry leaves the previous Rating and Feedback pass untouched until the retry's
+  first reply; that reply clears the old Rating, and completing the retry sets
+  the new Rating and clears the old Feedback pass.
 - **Learn** starts or resumes a Feedback pass over exactly the Questions failed
   in the latest completed Blind Run, reshuffles its Options on every entrance,
   reveals right/wrong per Slot or for the whole answer, locks each submitted
@@ -387,9 +389,11 @@ mode is gone, so there is no fake-account shortcut
    change: the Tours percentages and Section bars move, and **Repeat gaps**
    picks up the Unlearned Fields.
 5. **Rehearse the written test.** Open **Quizzes** from the hub and tap
-   **Quiz Run** to start a Blind Run. Answer every Question, use Skip to defer
-   one, edit a reply with Back, and finish the last Question to see the counts
-   and the Quiz's Rating. If any Question failed, tap **Learn Failures** to
+   **Quiz Run** to start a Blind Run. Answer every Question, use **Don't know**
+   to resolve one as a deliberate failure, edit a reply with Back, and finish
+   the last Question to see the counts and the Quiz's Rating. A Don't know
+   Question counts as failed and appears in the Feedback practice; there is no
+   separate result category. If any Question failed, tap **Learn Failures** to
    practise exactly those Questions; feedback shows right/wrong per Slot or for
    the whole answer and locks once submitted. Completing another Blind Run
    replaces the Rating and clears the old Feedback practice.
@@ -417,8 +421,9 @@ with committed migrations in `apps/api/drizzle/`:
   Untouched, and a whole topic's verdicts are written in one transaction
 - quizzes (unique `quiz_code`, display name), quiz questions, Slots, and four
   Options per Slot or per Slot-less Question, with exactly one correct Option
-- Blind Runs with one reply choice per Slot or whole answer, and Feedback Runs
-  with the failed Questions they snapshot and their write-once replies
+- Blind Runs with one reply choice per Slot or whole answer, Don't know markers,
+  and Feedback Runs with the failed Questions they snapshot and their write-once
+  replies
 
 Progress counts only authored fields that are not marked not applicable.
 Learned, Unlearned and Untouched are counted; percentages are derived. A Quiz's
@@ -572,19 +577,20 @@ never opens a database or takes an instance flag.
 Persist is deterministic: no model, no network. In one transaction it upserts
 the Quiz by `quiz_code`, replaces its display name, and matches Questions by
 their stable `number`. A Question whose Slot shape and correct answers are
-unchanged keeps its Option ids and every Blind and Feedback reply; its Question
-text and Distractor texts are updated in place. A changed correct answer, Slot
-count or position, slotted or Slot-less shape, or malformed stored Option set
-resets that Question alone, deleting its Slots, Options and replies. Added
-Questions have no replies; removed Questions are deleted with theirs. Blind Runs
-and Feedback Runs survive, with a Feedback Run losing reset or removed Questions
-from its snapshot and being deleted when that snapshot empties. A completed
-Blind Run stays completed, and its Rating is derived over the currently
-installed Questions, so reset or added Questions count as unanswered. When that
-completed result no longer covers every current Question and the learner has no
-open Blind Run, persist creates a continuation open Blind Run seeded with the
-surviving replies; an existing open run, including an empty Start-over run, is
-left alone. The completed result stays until the continuation's first reply.
+unchanged keeps its Option ids and every Blind and Feedback reply, including a
+Don't know marker; its Question text and Distractor texts are updated in place.
+A changed correct answer, Slot count or position, slotted or Slot-less shape, or
+malformed stored Option set resets that Question alone, deleting its Slots,
+Options, replies and marker. Added Questions have no replies; removed Questions
+are deleted with theirs. Blind Runs and Feedback Runs survive, with a Feedback
+Run losing reset or removed Questions from its snapshot and being deleted when
+that snapshot empties. A completed Blind Run stays completed, and its Rating is
+derived over the currently installed Questions, so reset or added Questions
+count as unanswered. When that completed result no longer covers every current
+Question and the learner has no open Blind Run, persist creates a continuation
+open Blind Run seeded with the surviving replies and markers; an existing open
+run, including an empty Start-over run, is left alone. The completed result
+stays until the continuation's first reply.
 Other Quizzes, Accounts, Group memberships and Tour content are kept. Fresh
 installs and reset Questions get a new deterministic stored Option order;
 unchanged Questions keep that order and their Option ids. Stored order is an

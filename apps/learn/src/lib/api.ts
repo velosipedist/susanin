@@ -1,6 +1,7 @@
 import type {
 	GroupRunKind,
 	HomeResponse,
+	QuizBlindRunView,
 	QuizFeedbackRunView,
 	QuizListResponse,
 	QuizReplyBody,
@@ -95,13 +96,13 @@ type RunLoadResult<T extends QuizRunView> =
 	| { status: 'ready'; run: T }
 	| { status: SessionStatus | 'not-found' };
 
-export type QuizRunLoadResult = RunLoadResult<QuizRunView>;
+export type QuizRunLoadResult = RunLoadResult<QuizBlindRunView>;
 
 type RunReplyResult<T extends QuizRunView> =
 	| { status: 'ready'; run: T }
 	| { status: SessionStatus | 'rejected' | 'locked' };
 
-export type QuizReplyResult = RunReplyResult<QuizRunView>;
+export type QuizReplyResult = RunReplyResult<QuizBlindRunView>;
 
 export type QuizFinishResult =
 	| { status: 'ready'; counts: QuizResultCounts }
@@ -109,14 +110,14 @@ export type QuizFinishResult =
 
 /** Opens a session when needed, then starts or resumes a Blind Run for one Quiz. */
 export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
-	return sessionRun<QuizRunView>(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, {
+	return sessionRun<QuizBlindRunView>(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, {
 		method: 'POST'
 	});
 }
 
 /** Opens a session when needed, then discards the unfinished Blind Run's replies. */
 export async function restartBlindRun(code: string): Promise<QuizRunLoadResult> {
-	return sessionRun<QuizRunView>(
+	return sessionRun<QuizBlindRunView>(
 		`/api/quizzes/${encodeURIComponent(code)}/blind-run/restart`,
 		{ method: 'POST' }
 	);
@@ -128,10 +129,24 @@ export async function saveBlindReply(
 	questionNumber: number,
 	choices: QuizReplyChoice[]
 ): Promise<QuizReplyResult> {
-	return saveRunReply<QuizRunView>(
-		`/api/quizzes/${encodeURIComponent(code)}/blind-run/questions/${questionNumber}`,
-		choices
+	return putRunReply<QuizBlindRunView>(
+		blindQuestionPath(code, questionNumber),
+		{ choices } satisfies QuizReplyBody
 	);
+}
+
+/** Resolves one Blind Run Question as Don't know without choosing an Option. */
+export async function saveBlindDontKnow(
+	code: string,
+	questionNumber: number
+): Promise<QuizReplyResult> {
+	return putRunReply<QuizBlindRunView>(blindQuestionPath(code, questionNumber), {
+		dontKnow: true
+	});
+}
+
+function blindQuestionPath(code: string, questionNumber: number): string {
+	return `/api/quizzes/${encodeURIComponent(code)}/blind-run/questions/${questionNumber}`;
 }
 
 /** Finishes a fully answered Blind Run and returns its counts only. */
@@ -169,9 +184,9 @@ export async function saveFeedbackReply(
 	questionNumber: number,
 	choices: QuizReplyChoice[]
 ): Promise<FeedbackReplyResult> {
-	return saveRunReply<QuizFeedbackRunView>(
+	return putRunReply<QuizFeedbackRunView>(
 		`/api/quizzes/${encodeURIComponent(code)}/feedback-run/questions/${questionNumber}`,
-		choices
+		{ choices } satisfies QuizReplyBody
 	);
 }
 
@@ -180,15 +195,15 @@ export async function finishFeedbackRun(code: string): Promise<QuizFinishResult>
 	return finishRun(`/api/quizzes/${encodeURIComponent(code)}/feedback-run/finish`);
 }
 
-/** Writes one run Question reply and maps its refusals. */
-async function saveRunReply<T extends QuizRunView>(
+/** Writes one run Question reply, including a Don't know marker, and maps its refusals. */
+async function putRunReply<T extends QuizRunView>(
 	path: string,
-	choices: QuizReplyChoice[]
+	body: QuizReplyBody | { dontKnow: true }
 ): Promise<RunReplyResult<T>> {
 	const result = await requestWithSession(path, {
 		method: 'PUT',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ choices } satisfies QuizReplyBody)
+		body: JSON.stringify(body)
 	});
 	if (result.status !== 'response') return { status: result.status };
 

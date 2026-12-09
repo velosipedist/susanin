@@ -1,0 +1,1299 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "81692fe4-48a2-4973-90c8-1bc415a0bd62",
+  "prevId": "95452c40-1ffd-4572-a5b0-cdbb6f11f068",
+  "tables": {
+    "accounts": {
+      "name": "accounts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "telegram_id": {
+          "name": "telegram_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "group_name": {
+          "name": "group_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_admin": {
+          "name": "is_admin",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "accounts_telegram_id_unique": {
+          "name": "accounts_telegram_id_unique",
+          "columns": [
+            "telegram_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "accounts_group_name_groups_name_fk": {
+          "name": "accounts_group_name_groups_name_fk",
+          "tableFrom": "accounts",
+          "tableTo": "groups",
+          "columnsFrom": [
+            "group_name"
+          ],
+          "columnsTo": [
+            "name"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "blind_dont_knows": {
+      "name": "blind_dont_knows",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "blind_dont_knows_run_id_blind_runs_id_fk": {
+          "name": "blind_dont_knows_run_id_blind_runs_id_fk",
+          "tableFrom": "blind_dont_knows",
+          "tableTo": "blind_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "blind_dont_knows_question_id_quiz_questions_id_fk": {
+          "name": "blind_dont_knows_question_id_quiz_questions_id_fk",
+          "tableFrom": "blind_dont_knows",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "blind_dont_knows_run_id_question_id_pk": {
+          "columns": [
+            "run_id",
+            "question_id"
+          ],
+          "name": "blind_dont_knows_run_id_question_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "blind_reply_choices": {
+      "name": "blind_reply_choices",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_id": {
+          "name": "slot_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "option_id": {
+          "name": "option_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "blind_reply_choices_slot_unique": {
+          "name": "blind_reply_choices_slot_unique",
+          "columns": [
+            "run_id",
+            "question_id",
+            "slot_id"
+          ],
+          "isUnique": true,
+          "where": "\"blind_reply_choices\".\"slot_id\" IS NOT NULL"
+        },
+        "blind_reply_choices_whole_unique": {
+          "name": "blind_reply_choices_whole_unique",
+          "columns": [
+            "run_id",
+            "question_id"
+          ],
+          "isUnique": true,
+          "where": "\"blind_reply_choices\".\"slot_id\" IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "blind_reply_choices_run_id_blind_runs_id_fk": {
+          "name": "blind_reply_choices_run_id_blind_runs_id_fk",
+          "tableFrom": "blind_reply_choices",
+          "tableTo": "blind_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "blind_reply_choices_question_id_quiz_questions_id_fk": {
+          "name": "blind_reply_choices_question_id_quiz_questions_id_fk",
+          "tableFrom": "blind_reply_choices",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "blind_reply_choices_slot_id_quiz_slots_id_fk": {
+          "name": "blind_reply_choices_slot_id_quiz_slots_id_fk",
+          "tableFrom": "blind_reply_choices",
+          "tableTo": "quiz_slots",
+          "columnsFrom": [
+            "slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "blind_reply_choices_option_id_quiz_options_id_fk": {
+          "name": "blind_reply_choices_option_id_quiz_options_id_fk",
+          "tableFrom": "blind_reply_choices",
+          "tableTo": "quiz_options",
+          "columnsFrom": [
+            "option_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "blind_runs": {
+      "name": "blind_runs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "quiz_id": {
+          "name": "quiz_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "blind_runs_one_incomplete_unique": {
+          "name": "blind_runs_one_incomplete_unique",
+          "columns": [
+            "quiz_id",
+            "account_id"
+          ],
+          "isUnique": true,
+          "where": "\"blind_runs\".\"status\" = 'incomplete'"
+        },
+        "blind_runs_one_completed_unique": {
+          "name": "blind_runs_one_completed_unique",
+          "columns": [
+            "quiz_id",
+            "account_id"
+          ],
+          "isUnique": true,
+          "where": "\"blind_runs\".\"status\" = 'completed'"
+        }
+      },
+      "foreignKeys": {
+        "blind_runs_quiz_id_quizzes_id_fk": {
+          "name": "blind_runs_quiz_id_quizzes_id_fk",
+          "tableFrom": "blind_runs",
+          "tableTo": "quizzes",
+          "columnsFrom": [
+            "quiz_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "blind_runs_account_id_accounts_id_fk": {
+          "name": "blind_runs_account_id_accounts_id_fk",
+          "tableFrom": "blind_runs",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "blind_runs_status_check": {
+          "name": "blind_runs_status_check",
+          "value": "\"blind_runs\".\"status\" IN ('incomplete', 'completed')"
+        }
+      }
+    },
+    "feedback_reply_choices": {
+      "name": "feedback_reply_choices",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_id": {
+          "name": "slot_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "option_id": {
+          "name": "option_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "feedback_reply_choices_slot_unique": {
+          "name": "feedback_reply_choices_slot_unique",
+          "columns": [
+            "run_id",
+            "question_id",
+            "slot_id"
+          ],
+          "isUnique": true,
+          "where": "\"feedback_reply_choices\".\"slot_id\" IS NOT NULL"
+        },
+        "feedback_reply_choices_whole_unique": {
+          "name": "feedback_reply_choices_whole_unique",
+          "columns": [
+            "run_id",
+            "question_id"
+          ],
+          "isUnique": true,
+          "where": "\"feedback_reply_choices\".\"slot_id\" IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "feedback_reply_choices_run_id_feedback_runs_id_fk": {
+          "name": "feedback_reply_choices_run_id_feedback_runs_id_fk",
+          "tableFrom": "feedback_reply_choices",
+          "tableTo": "feedback_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_reply_choices_question_id_quiz_questions_id_fk": {
+          "name": "feedback_reply_choices_question_id_quiz_questions_id_fk",
+          "tableFrom": "feedback_reply_choices",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_reply_choices_slot_id_quiz_slots_id_fk": {
+          "name": "feedback_reply_choices_slot_id_quiz_slots_id_fk",
+          "tableFrom": "feedback_reply_choices",
+          "tableTo": "quiz_slots",
+          "columnsFrom": [
+            "slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_reply_choices_option_id_quiz_options_id_fk": {
+          "name": "feedback_reply_choices_option_id_quiz_options_id_fk",
+          "tableFrom": "feedback_reply_choices",
+          "tableTo": "quiz_options",
+          "columnsFrom": [
+            "option_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "feedback_run_questions": {
+      "name": "feedback_run_questions",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "feedback_run_questions_run_id_feedback_runs_id_fk": {
+          "name": "feedback_run_questions_run_id_feedback_runs_id_fk",
+          "tableFrom": "feedback_run_questions",
+          "tableTo": "feedback_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_run_questions_question_id_quiz_questions_id_fk": {
+          "name": "feedback_run_questions_question_id_quiz_questions_id_fk",
+          "tableFrom": "feedback_run_questions",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "feedback_run_questions_run_id_question_id_pk": {
+          "columns": [
+            "run_id",
+            "question_id"
+          ],
+          "name": "feedback_run_questions_run_id_question_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "feedback_runs": {
+      "name": "feedback_runs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "quiz_id": {
+          "name": "quiz_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blind_run_id": {
+          "name": "blind_run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "feedback_runs_quiz_account_unique": {
+          "name": "feedback_runs_quiz_account_unique",
+          "columns": [
+            "quiz_id",
+            "account_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "feedback_runs_quiz_id_quizzes_id_fk": {
+          "name": "feedback_runs_quiz_id_quizzes_id_fk",
+          "tableFrom": "feedback_runs",
+          "tableTo": "quizzes",
+          "columnsFrom": [
+            "quiz_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_runs_account_id_accounts_id_fk": {
+          "name": "feedback_runs_account_id_accounts_id_fk",
+          "tableFrom": "feedback_runs",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "feedback_runs_blind_run_id_blind_runs_id_fk": {
+          "name": "feedback_runs_blind_run_id_blind_runs_id_fk",
+          "tableFrom": "feedback_runs",
+          "tableTo": "blind_runs",
+          "columnsFrom": [
+            "blind_run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "feedback_runs_status_check": {
+          "name": "feedback_runs_status_check",
+          "value": "\"feedback_runs\".\"status\" IN ('incomplete', 'completed')"
+        }
+      }
+    },
+    "field_states": {
+      "name": "field_states",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "field_key": {
+          "name": "field_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "graded_at": {
+          "name": "graded_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "field_states_account_id_accounts_id_fk": {
+          "name": "field_states_account_id_accounts_id_fk",
+          "tableFrom": "field_states",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "field_states_topic_id_field_key_topic_fields_topic_id_key_fk": {
+          "name": "field_states_topic_id_field_key_topic_fields_topic_id_key_fk",
+          "tableFrom": "field_states",
+          "tableTo": "topic_fields",
+          "columnsFrom": [
+            "topic_id",
+            "field_key"
+          ],
+          "columnsTo": [
+            "topic_id",
+            "key"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "field_states_account_id_topic_id_field_key_pk": {
+          "columns": [
+            "account_id",
+            "topic_id",
+            "field_key"
+          ],
+          "name": "field_states_account_id_topic_id_field_key_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "field_states_value_check": {
+          "name": "field_states_value_check",
+          "value": "\"field_states\".\"value\" IN ('learned', 'unlearned')"
+        }
+      }
+    },
+    "group_sections": {
+      "name": "group_sections",
+      "columns": {
+        "group_name": {
+          "name": "group_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "section_number": {
+          "name": "section_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "group_sections_section_unique": {
+          "name": "group_sections_section_unique",
+          "columns": [
+            "section_number"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "group_sections_group_name_groups_name_fk": {
+          "name": "group_sections_group_name_groups_name_fk",
+          "tableFrom": "group_sections",
+          "tableTo": "groups",
+          "columnsFrom": [
+            "group_name"
+          ],
+          "columnsTo": [
+            "name"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "group_sections_section_number_sections_number_fk": {
+          "name": "group_sections_section_number_sections_number_fk",
+          "tableFrom": "group_sections",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "section_number"
+          ],
+          "columnsTo": [
+            "number"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "group_sections_group_name_section_number_pk": {
+          "columns": [
+            "group_name",
+            "section_number"
+          ],
+          "name": "group_sections_group_name_section_number_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "groups": {
+      "name": "groups",
+      "columns": {
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "invite_attempts": {
+      "name": "invite_attempts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "telegram_id": {
+          "name": "telegram_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "invite_attempts_lookup": {
+          "name": "invite_attempts_lookup",
+          "columns": [
+            "telegram_id",
+            "attempted_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "quiz_options": {
+      "name": "quiz_options",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_id": {
+          "name": "slot_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_correct": {
+          "name": "is_correct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        }
+      },
+      "indexes": {
+        "quiz_options_slot_position_unique": {
+          "name": "quiz_options_slot_position_unique",
+          "columns": [
+            "slot_id",
+            "position"
+          ],
+          "isUnique": true,
+          "where": "\"quiz_options\".\"slot_id\" IS NOT NULL"
+        },
+        "quiz_options_question_position_unique": {
+          "name": "quiz_options_question_position_unique",
+          "columns": [
+            "question_id",
+            "position"
+          ],
+          "isUnique": true,
+          "where": "\"quiz_options\".\"slot_id\" IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "quiz_options_question_id_quiz_questions_id_fk": {
+          "name": "quiz_options_question_id_quiz_questions_id_fk",
+          "tableFrom": "quiz_options",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "quiz_options_slot_id_quiz_slots_id_fk": {
+          "name": "quiz_options_slot_id_quiz_slots_id_fk",
+          "tableFrom": "quiz_options",
+          "tableTo": "quiz_slots",
+          "columnsFrom": [
+            "slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "quiz_questions": {
+      "name": "quiz_questions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "quiz_id": {
+          "name": "quiz_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "quiz_questions_quiz_number_unique": {
+          "name": "quiz_questions_quiz_number_unique",
+          "columns": [
+            "quiz_id",
+            "number"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "quiz_questions_quiz_id_quizzes_id_fk": {
+          "name": "quiz_questions_quiz_id_quizzes_id_fk",
+          "tableFrom": "quiz_questions",
+          "tableTo": "quizzes",
+          "columnsFrom": [
+            "quiz_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "quiz_slots": {
+      "name": "quiz_slots",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "answer": {
+          "name": "answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "quiz_slots_question_position_unique": {
+          "name": "quiz_slots_question_position_unique",
+          "columns": [
+            "question_id",
+            "position"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "quiz_slots_question_id_quiz_questions_id_fk": {
+          "name": "quiz_slots_question_id_quiz_questions_id_fk",
+          "tableFrom": "quiz_slots",
+          "tableTo": "quiz_questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "quizzes": {
+      "name": "quizzes",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "quizzes_code_unique": {
+          "name": "quizzes_code_unique",
+          "columns": [
+            "code"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "sections": {
+      "name": "sections",
+      "columns": {
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "topic_fields": {
+      "name": "topic_fields",
+      "columns": {
+        "topic_id": {
+          "name": "topic_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "not_applicable": {
+          "name": "not_applicable",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "topic_fields_topic_id_topics_id_fk": {
+          "name": "topic_fields_topic_id_topics_id_fk",
+          "tableFrom": "topic_fields",
+          "tableTo": "topics",
+          "columnsFrom": [
+            "topic_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "topic_fields_topic_id_key_pk": {
+          "columns": [
+            "topic_id",
+            "key"
+          ],
+          "name": "topic_fields_topic_id_key_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "topic_fields_key_check": {
+          "name": "topic_fields_key_check",
+          "value": "\"topic_fields\".\"key\" IN ('what', 'when', 'where', 'why', 'who', 'how')"
+        }
+      }
+    },
+    "topics": {
+      "name": "topics",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "section_number": {
+          "name": "section_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "topics_section_position_unique": {
+          "name": "topics_section_position_unique",
+          "columns": [
+            "section_number",
+            "position"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "topics_section_number_sections_number_fk": {
+          "name": "topics_section_number_sections_number_fk",
+          "tableFrom": "topics",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "section_number"
+          ],
+          "columnsTo": [
+            "number"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "topics_side_check": {
+          "name": "topics_side_check",
+          "value": "\"topics\".\"side\" IS NULL OR \"topics\".\"side\" IN ('left', 'supplementary', 'right')"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

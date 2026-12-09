@@ -5,6 +5,7 @@ import {
 	focusedSlotPosition,
 	nextReady,
 	nextUnansweredIndex,
+	questionAnswered,
 	questionSlotPositions,
 	quizResultCounts,
 	replyChoicesComplete,
@@ -45,6 +46,16 @@ describe('Quiz reply rules', () => {
 		expect(nextReady(whole, [])).toBe(false);
 		expect(nextReady(whole, choices([1, 10]))).toBe(false);
 		expect(nextReady(whole, choices([null, 30]))).toBe(true);
+	});
+
+	it("resolves a Question by a complete answer or a Don't know marker", () => {
+		expect(questionAnswered(slotted, choices([1, 10], [2, 20]), false)).toBe(true);
+		expect(questionAnswered(slotted, [], true)).toBe(true);
+		expect(questionAnswered(whole, choices([null, 30]), false)).toBe(true);
+		expect(questionAnswered(whole, [], true)).toBe(true);
+
+		expect(questionAnswered(slotted, choices([1, 10]), false)).toBe(false);
+		expect(questionAnswered(whole, [], false)).toBe(false);
 	});
 });
 

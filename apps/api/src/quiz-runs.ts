@@ -2,17 +2,19 @@ import { and, eq, inArray } from 'drizzle-orm';
 import {
 	finishReady,
 	isQuizRunStatus,
+	questionAnswered,
 	quizResultCounts,
 	replyChoicesComplete,
+	type QuizBlindRunView,
 	type QuizQuestionView,
 	type QuizReplyChoice,
 	type QuizResultCounts,
 	type QuizRunReplies,
-	type QuizRunStatus,
-	type QuizRunView
+	type QuizRunStatus
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import {
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackRuns,
@@ -52,7 +54,7 @@ export type BlindRunFailure = {
 	code: 400 | 404 | 409;
 };
 
-export type BlindRunOutcome = { status: 'ok'; run: QuizRunView } | BlindRunFailure;
+export type BlindRunOutcome = { status: 'ok'; run: QuizBlindRunView } | BlindRunFailure;
 
 export type BlindFinishOutcome =
 	| { status: 'ok'; counts: QuizResultCounts }
@@ -171,9 +173,10 @@ export function restartBlindRun(
 }
 
 /**
- * Writes one complete Question reply. Blind replies upsert while the run is
- * incomplete; a retry's first reply deletes the previous Blind Result and its
- * replies in the same transaction.
+ * Writes one complete Question reply or a Don't know marker. Blind replies
+ * upsert while the run is incomplete; a retry's first reply deletes the
+ * previous Blind Result and its replies in the same transaction. Either kind of
+ * reply replaces the other for the Question.
  */
 export function writeBlindReply(
 	db: SusaninDatabase,
@@ -182,6 +185,7 @@ export function writeBlindReply(
 		code: string;
 		questionNumber: number;
 		choices: QuizReplyChoice[];
+		dontKnow?: boolean;
 	}
 ): BlindRunOutcome {
 	const quiz = findQuiz(db, input.code);
@@ -195,7 +199,8 @@ export function writeBlindReply(
 	const question = questions.find((candidate) => candidate.number === input.questionNumber);
 	if (!question) return failure('question-not-found', 404);
 
-	const choices = validateChoices(question, input.choices);
+	const dontKnow = input.dontKnow === true;
+	const choices = dontKnow ? [] : validateChoices(question, input.choices);
 	if (!choices) return failure('invalid-reply', 400);
 
 	db.transaction((tx) => {
@@ -210,6 +215,16 @@ export function writeBlindReply(
 				)
 			)
 			.run();
+		tx.delete(blindDontKnows)
+			.where(
+				and(eq(blindDontKnows.runId, run.id), eq(blindDontKnows.questionId, question.id))
+			)
+			.run();
+
+		if (dontKnow) {
+			tx.insert(blindDontKnows).values({ runId: run.id, questionId: question.id }).run();
+			return;
+		}
 
 		for (const choice of choices) {
 			tx.insert(blindReplyChoices)
@@ -240,14 +255,21 @@ export function finishBlindRun(
 
 	const questions = loadStoredQuestions(db, quiz.id);
 	const replies = loadBlindReplies(db, run.id);
+	const dontKnow = new Set(loadDontKnow(db, run.id));
 	const answered = questions.map((question) =>
-		replyChoicesComplete(question, replies[String(question.number)] ?? [])
+		questionAnswered(
+			question,
+			replies[String(question.number)] ?? [],
+			dontKnow.has(question.number)
+		)
 	);
 	if (!finishReady(answered)) return failure('run-incomplete', 409);
 
 	const counts = quizResultCounts(
-		questions.map((question) =>
-			questionCorrect(question, replies[String(question.number)] ?? [])
+		questions.map(
+			(question) =>
+				!dontKnow.has(question.number) &&
+				questionCorrect(question, replies[String(question.number)] ?? [])
 		)
 	);
 
@@ -304,6 +326,8 @@ export function questionCorrect(
 	question: StoredQuestion,
 	choices: readonly QuizReplyChoice[]
 ): boolean {
+	if (!replyChoicesComplete(question, choices)) return false;
+
 	return choices.every((choice) => {
 		const slot = choiceSlot(question, choice.slot);
 		if (slot === undefined) return false;
@@ -313,19 +337,27 @@ export function questionCorrect(
 	});
 }
 
-function loadPayload(db: SusaninDatabase, quiz: QuizRow, run: RunRow): QuizRunView {
+function loadPayload(db: SusaninDatabase, quiz: QuizRow, run: RunRow): QuizBlindRunView {
 	const questions = loadStoredQuestions(db, quiz.id);
-	return buildPayload(quiz, run, questions, loadBlindReplies(db, run.id));
+	const replies = loadBlindReplies(db, run.id);
+	const dontKnow = loadDontKnow(db, run.id);
+	return buildPayload(quiz, run, questions, replies, dontKnow);
 }
 
 function buildPayload(
 	quiz: QuizRow,
 	run: RunRow,
 	questions: StoredQuestion[],
-	replies: QuizRunReplies
-): QuizRunView {
+	replies: QuizRunReplies,
+	dontKnow: number[]
+): QuizBlindRunView {
+	const marked = new Set(dontKnow);
 	const answered = questions.filter((question) =>
-		replyChoicesComplete(question, replies[String(question.number)] ?? [])
+		questionAnswered(
+			question,
+			replies[String(question.number)] ?? [],
+			marked.has(question.number)
+		)
 	).length;
 
 	return {
@@ -335,7 +367,8 @@ function buildPayload(
 		answered,
 		total: questions.length,
 		questions: questions.map(toQuestionView),
-		replies
+		replies,
+		dontKnow
 	};
 }
 
@@ -445,6 +478,18 @@ export function repliesByQuestion(rows: readonly StoredReplyRow[]): QuizRunRepli
 		else replies[key] = [choice];
 	}
 	return replies;
+}
+
+/** Stored Don't know markers as Question numbers, in number order. */
+export function loadDontKnow(db: SusaninDatabase, runId: number): number[] {
+	return db
+		.select({ questionNumber: quizQuestions.number })
+		.from(blindDontKnows)
+		.innerJoin(quizQuestions, eq(quizQuestions.id, blindDontKnows.questionId))
+		.where(eq(blindDontKnows.runId, runId))
+		.orderBy(quizQuestions.number)
+		.all()
+		.map((row) => row.questionNumber);
 }
 
 /** Stored Blind replies keyed by Question number. */

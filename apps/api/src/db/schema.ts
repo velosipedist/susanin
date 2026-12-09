@@ -250,6 +250,24 @@ export const blindReplyChoices = sqliteTable(
 );
 
 /**
+ * A Question a learner resolved with Don't know instead of choosing an Option.
+ * It is a reply: the Question counts as answered and failed until a complete
+ * answer replaces the marker or the Question's content resets.
+ */
+export const blindDontKnows = sqliteTable(
+	'blind_dont_knows',
+	{
+		runId: integer('run_id')
+			.notNull()
+			.references(() => blindRuns.id, { onDelete: 'cascade' }),
+		questionId: integer('question_id')
+			.notNull()
+			.references(() => quizQuestions.id, { onDelete: 'cascade' })
+	},
+	(table) => [primaryKey({ columns: [table.runId, table.questionId] })]
+);
+
+/**
  * A Feedback Run practices the Questions failed in one Blind Result. A learner
  * has at most one Feedback Run per Quiz at any status; a new pass replaces the
  * old run and its replies.

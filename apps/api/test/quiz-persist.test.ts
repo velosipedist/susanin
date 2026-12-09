@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import {
 	accounts,
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -202,6 +203,19 @@ function answerFeedback(
 			.values({ runId, questionId, slotId: choice.slotId, optionId: choice.optionId })
 			.run();
 	}
+}
+
+function markBlindDontKnow(db: SusaninDatabase, runId: number, questionId: number): void {
+	db.insert(blindDontKnows).values({ runId, questionId }).run();
+}
+
+function blindDontKnowRows(db: SusaninDatabase, runId: number) {
+	return db
+		.select()
+		.from(blindDontKnows)
+		.where(eq(blindDontKnows.runId, runId))
+		.orderBy(blindDontKnows.questionId)
+		.all();
 }
 
 function blindReplyRows(db: SusaninDatabase, runId: number) {
@@ -803,6 +817,102 @@ describe('quiz:persist at the CLI process boundary', () => {
 			const seeded = blindReplyRows(after.db, continuation.id);
 			expect(replyIdentity(seeded)).toEqual(replyIdentity(survivingBefore));
 			expect(seeded.some((reply) => reply.questionId === q2After.id)).toBe(false);
+		} finally {
+			after.close();
+		}
+	});
+
+	it("keeps a Don't know marker through a text edit and drops it when its Question resets", () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8117);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		const markedQuestion = questionAt(db, quiz.id, 1);
+		markBlindDontKnow(db, completedId, markedQuestion.id);
+		for (const question of questionsOf(db, quiz.id)) {
+			if (question.number !== 1) answerBlind(db, completedId, question.id, true);
+		}
+		close();
+
+		const edited = readFixture();
+		const editedQ1 = edited.questions.find((question) => question.number === 1)!;
+		editedQ1.text = 'Edited: in what year was the invented Treaty of Sample Bay signed?';
+		const first = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, edited)]);
+		expect(first.status).toBe(0);
+		expect(first.stdout).toContain('Kept 5 reply(s); reset 0 reply(s); 0 learner(s) lost at least one reply.');
+		expect(first.stdout).toContain('Continuation open runs created: 0');
+
+		const kept = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(kept.db, 'sample-general-history')!;
+			expect(blindDontKnowRows(kept.db, completedId).map((row) => row.questionId)).toEqual([
+				markedQuestion.id
+			]);
+			expect(blindRunsFor(kept.db, updated.id, accountId)).toHaveLength(1);
+		} finally {
+			kept.close();
+		}
+
+		const changed = readFixture();
+		const changedQ1 = changed.questions.find((question) => question.number === 1)!;
+		changedQ1.answer = '1889';
+		const reset = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed, 'changed.yaml')]);
+		expect(reset.status).toBe(0);
+		expect(reset.stdout).toContain('Kept 4 reply(s); reset 1 reply(s); 1 learner(s) lost at least one reply.');
+		expect(reset.stdout).toContain('Continuation open runs created: 1');
+
+		const afterReset = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(afterReset.db, 'sample-general-history')!;
+			expect(blindDontKnowRows(afterReset.db, completedId)).toEqual([]);
+			const continuation = blindRunsFor(afterReset.db, updated.id, accountId).find(
+				(run) => run.status === 'incomplete'
+			)!;
+			expect(blindDontKnowRows(afterReset.db, continuation.id)).toEqual([]);
+			expect(blindReplyRows(afterReset.db, continuation.id)).toHaveLength(4);
+		} finally {
+			afterReset.close();
+		}
+	});
+
+	it("seeds a continuation with a surviving Don't know marker after another Question resets", () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, 'sample-general-history')!;
+		const accountId = addAccount(db, 8118);
+		const completedId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		const markedQuestion = questionAt(db, quiz.id, 1);
+		markBlindDontKnow(db, completedId, markedQuestion.id);
+		for (const question of questionsOf(db, quiz.id)) {
+			if (question.number !== 1) answerBlind(db, completedId, question.id, true);
+		}
+		close();
+
+		const changed = readFixture();
+		const q2 = changed.questions.find((question) => question.number === 2)!;
+		(q2.slots as { answer: string }[])[1].answer = '1,105';
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Kept 3 reply(s); reset 2 reply(s); 1 learner(s) lost at least one reply.');
+		expect(stdout).toContain('Continuation open runs created: 1');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, 'sample-general-history')!;
+			const continuation = blindRunsFor(after.db, updated.id, accountId).find(
+				(run) => run.status === 'incomplete'
+			)!;
+			expect(blindDontKnowRows(after.db, continuation.id).map((row) => row.questionId)).toEqual([
+				markedQuestion.id
+			]);
+			expect(blindReplyRows(after.db, continuation.id)).toHaveLength(2);
 		} finally {
 			after.close();
 		}
