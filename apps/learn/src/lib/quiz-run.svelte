@@ -1017,10 +1017,12 @@
 	}
 
 	.nav-dont-know {
-		flex: 0 0 28%;
+		flex: 0 0 32%;
+		padding-inline: 0.35rem;
 		border: 1px solid #d9e1d4;
 		background: #fff;
 		color: #5f6f63;
+		white-space: nowrap;
 	}
 
 	.nav-dont-know-marked {
