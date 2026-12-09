@@ -62,22 +62,46 @@ function optionFeedback(
 	return null;
 }
 
+/** Uniform Fisher–Yates permutation of one stored Option set. */
+function shuffleOptions(
+	options: readonly QuizOptionView[],
+	random: () => number
+): QuizOptionView[] {
+	const shuffled = [...options];
+
+	for (let index = shuffled.length - 1; index > 0; index -= 1) {
+		const swapIndex = Math.floor(random() * (index + 1));
+		const current = shuffled[index];
+		shuffled[index] = shuffled[swapIndex];
+		shuffled[swapIndex] = current;
+	}
+
+	return shuffled;
+}
+
 /**
  * Fixes the displayed Option order for one run entrance, keyed by Question
- * number and Slot position. Stored payload order is used for now; a
- * per-entrance shuffle only needs to change the order built here.
+ * number and Slot position. Every whole answer and every Slot is shuffled
+ * independently; the injected random source makes the permutation testable.
+ * Stored payload order is never mutated.
  */
-export function createQuizDisplay(questions: readonly QuizQuestionView[]): QuizDisplay {
+export function createQuizDisplay(
+	questions: readonly QuizQuestionView[],
+	random: () => number = Math.random
+): QuizDisplay {
 	const optionOrders = new Map<string, readonly QuizOptionView[]>();
 
 	for (const question of questions) {
 		if (question.slots.length === 0) {
-			optionOrders.set(optionKey(question.number, null), [...question.options]);
+			optionOrders.set(optionKey(question.number, null), shuffleOptions(question.options, random));
 			continue;
 		}
 
 		for (const slot of question.slots) {
-			optionOrders.set(optionKey(question.number, slot.position), [...slot.options]);
+			optionOrders.set(
+				optionKey(question.number, slot.position),
+				shuffleOptions(slot.options, random)
+			);
 		}
 	}
 
