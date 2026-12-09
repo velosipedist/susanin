@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { loadQuizList } from '../src/lib/api.ts';
+import { loadQuizList, saveBlindReply } from '../src/lib/api.ts';
 
 type Call = { path: string; init: RequestInit };
 
@@ -99,4 +99,36 @@ test('an ungrouped account is told to choose its group, not to sign in again', a
 	});
 
 	assert.deepEqual(await loadQuizList(), { status: 'group-required' });
+});
+
+test('a rejected write retries with the same method and body', async () => {
+	const path = '/api/quizzes/demo/blind-run/questions/1';
+	const run = {
+		code: 'demo',
+		name: 'Demo',
+		status: 'incomplete',
+		answered: 1,
+		total: 1,
+		questions: [],
+		replies: {}
+	};
+	let writes = 0;
+	installFetch((call) => {
+		if (call.path === '/api/auth/telegram') return json({ ok: true });
+		if (call.path === path) {
+			writes += 1;
+			return writes === 1 ? json({ error: 'unauthorized' }, 401) : json(run);
+		}
+		return json({ error: 'unexpected' }, 500);
+	});
+
+	const choices = [{ slot: null, optionId: 1 }];
+	assert.deepEqual(await saveBlindReply('demo', 1, choices), { status: 'ready', run });
+
+	const attempts = calls.filter((call) => call.path === path);
+	assert.equal(attempts.length, 2);
+	for (const attempt of attempts) {
+		assert.equal(attempt.init.method, 'PUT');
+		assert.deepEqual(JSON.parse(String(attempt.init.body)), { choices });
+	}
 });

@@ -41,18 +41,18 @@ async function openSession(): Promise<SessionStatus | 'ok'> {
 	return auth.ok ? 'ok' : authFailure(auth);
 }
 
-type SessionRequest = { status: 'response'; response: Response } | { status: SessionStatus };
+type SessionResult = { status: 'response'; response: Response } | { status: SessionStatus };
 
 /**
  * Sends a learner request over the existing session cookie, opening a session
- * from initData only when the cookie is missing. Telegram's initData expires
- * five minutes after the Mini App opens, so exchanging it on every screen
- * would sign a live session out mid-run.
+ * from initData only when the server answers 401. Telegram's initData expires
+ * five minutes after the Mini App opens, so exchanging it before every request
+ * would report a signed-out state mid-run even while the cookie is still valid.
  */
 async function requestWithSession(
 	path: string,
 	init: RequestInit = {}
-): Promise<SessionRequest> {
+): Promise<SessionResult> {
 	const response = await request(path, init);
 	if (response.status !== 401) return { status: 'response', response };
 
@@ -107,14 +107,14 @@ export type QuizFinishResult =
 	| { status: 'ready'; counts: QuizResultCounts }
 	| { status: SessionStatus | 'incomplete' | 'locked' };
 
-/** Opens a session, then starts or resumes a Blind Run for one Quiz. */
+/** Opens a session when needed, then starts or resumes a Blind Run for one Quiz. */
 export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
 	return sessionRun<QuizRunView>(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, {
 		method: 'POST'
 	});
 }
 
-/** Opens a session, then discards the unfinished Blind Run's replies. */
+/** Opens a session when needed, then discards the unfinished Blind Run's replies. */
 export async function restartBlindRun(code: string): Promise<QuizRunLoadResult> {
 	return sessionRun<QuizRunView>(
 		`/api/quizzes/${encodeURIComponent(code)}/blind-run/restart`,
