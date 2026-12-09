@@ -1,0 +1,40 @@
+quiz_code: sample-general-history
+name: Sample General History
+questions:
+  - number: 1
+    text: In what year was the invented Treaty of Sample Bay signed?
+    answer: "1888"
+    distractors:
+      - "1848"
+      - "1868"
+      - "1908"
+  - number: 2
+    text: "The invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres."
+    slots:
+      - answer: "the south"
+        distractors:
+          - "the north"
+          - "the east"
+          - "the west"
+      - answer: "1,104"
+        distractors:
+          - "764"
+          - "981"
+          - "1,421"
+  - number: 3
+    text: Which of the following lists exactly the ways the invented Guide Service protects a sample group's bags?
+    choice:
+      multi_item: true
+      answer: "Count the bags at every stop, keep the group together, and remind guests to use the hotel safe."
+      distractors:
+        - "Count the bags at every stop and keep the group together."
+        - "Count the bags at every stop, keep the group together, and collect every passport."
+        - "Count the bags at every stop, keep the group together, and leave the bags on the coach."
+  - number: 4
+    text: How many invented Sample Points does a completed Imaginary Trail earn?
+    choice:
+      answer: "24"
+      distractors:
+        - "12"
+        - "18"
+        - "36"

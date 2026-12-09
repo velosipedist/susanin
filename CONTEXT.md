@@ -53,8 +53,60 @@ A learner's most recent graded verdict on one field — Untouched, Learned ("I R
 _Avoid_: mastery, score, confidence, progress status
 
 **Run**:
-One pass through a set of sections, section by section in number order, showing every topic's card until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section.
+One pass through a set of sections, section by section in number order, showing every topic's card until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section. A Run cannot be resumed: leaving ends it, and only its Field States survive.
 _Avoid_: session, drill, lesson
+
+**Quiz**:
+A named set of Questions on general history beyond the Tour's sections, shared by every learner regardless of Group. Every Quiz has a unique Quiz Code used as its identity; its name is display copy.
+_Avoid_: test, exam, deck
+
+**Quiz Code**:
+A stable, URL-safe alias unique across the instance, used as the Quiz's identity at import, in API paths and in learner routes. The display name may change without changing identity.
+_Avoid_: id, slug, key
+
+**Question**:
+One item of a Quiz: a text with zero or more Slots to fill. A Question with Slots carries a correct answer and three Distractors per Slot; a Slot-less Question carries four whole-answer Options instead. Its number is its identity across persists: text and Distractor edits keep its replies, while a changed correct answer or Slot shape resets them.
+_Avoid_: item, card, field
+
+**Slot**:
+A blank in a Question's text with its own correct answer and three Distractors; the learner fills it by choosing one of four Options. A Question may have no Slots; then the answer is chosen directly and nothing is blanked.
+_Avoid_: blank, gap, field
+
+**Slot-less Question**:
+A Question with no blanks: the learner picks one of four whole-answer Options, where the three wrong Options are near-miss answers — lists that drop a step or add a plausible but wrong part, or single values in the same units and format.
+_Avoid_: essay, free-text question, open answer
+
+**Option**:
+One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice; only resetting its Question replaces the Option set. Display order is shuffled for each entrance, is presentation-only, and is never graded.
+_Avoid_: answer choice, selection
+
+**Distractor**:
+A wrong Option offered beside a Slot's correct answer or a Slot-less Question's correct whole answer — plausible and realistic, in the same units and format, never accidentally correct.
+_Avoid_: wrong answer, decoy, fake option
+
+**Blind Run**:
+A learner's attempt to answer or mark Don't know on every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed; when it no longer covers every current Question and the learner has no open run, persist seeds a continuation Blind Run with the surviving replies.
+_Avoid_: test, exam, session, blind stage
+
+**Quiz Run**:
+The learner-visible button copy for a Blind Run; it is not a separate kind of run.
+_Avoid_: quiz attempt, quiz session
+
+**Don't know**:
+A learner's explicit refusal to guess on a Blind Run Question. It resolves the Question without choosing an Option, counts as failed in the Blind Result and as not-right in the Rating, and places the Question in the Feedback Run. It is a reply, not navigation: it can be replaced by an answer until the Blind Run finishes.
+_Avoid_: skip, defer, unsure
+
+**Blind Result**:
+The outcome of a completed Blind Run: the Questions answered right and the Questions failed. A Question marked Don't know is failed. It is the only source of the Quiz's Rating, and its failed Questions are the starting point for Feedback Runs.
+_Avoid_: score, stage 1 result
+
+**Feedback Run**:
+A practice pass over the Questions failed in the latest Blind Result, with right/wrong shown and locked per Question, kept so it can be interrupted and continued. Its replies are kept apart from the Blind Run's and never change the Quiz's Rating; completing a new Blind Run resets it. A content update removes reset or deleted Questions from its snapshot and deletes the run when nothing remains.
+_Avoid_: review, correction, session, feedback stage
+
+**Rating**:
+The share of a Quiz's Questions answered right in its latest completed Blind Result, derived over the Questions currently installed. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating. Reset or added Questions count as unanswered.
+_Avoid_: knowledge rate, score, progress
 
 **Group**:
 A named cohort (A–E) whose learners study the same sections. Every account belongs to exactly one group, chosen once at onboarding; a section belongs to at most one group; the admin app owns the assignment, bootstrapped as an even split at Tour installation, and moving a learner between groups touches no progress.
