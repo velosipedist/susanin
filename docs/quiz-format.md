@@ -175,19 +175,27 @@ their stable `number`:
    Questions counted as unanswered. Feedback Runs keep unaffected failed
    Questions and replies; reset or removed Questions leave their snapshot, and
    a Feedback Run whose snapshot becomes empty is deleted.
-6. Other Quizzes' content and progress, Accounts, Group memberships and invite
+6. A completed Blind Run that no longer covers every current Question gets a
+   continuation open Blind Run, seeded with the completed run's surviving
+   replies, when the Account has no open Blind Run. An existing open run,
+   including an empty Start-over run, is never seeded, merged or replaced. The
+   completed result stays until the continuation's first reply.
+7. Other Quizzes' content and progress, Accounts, Group memberships and invite
    attempts are never touched.
 
 A Question's number is its identity: renumbering a Question makes it new content
 at the new number rather than a content match. Text-only and Distractor-only
 edits keep progress because only the correct-answer structure decides a reset.
-Persist is deterministic: it calls no model and needs no network. The file is
-the source of truth for the Quiz whose `quiz_code` it contains, so a confirmed
-persist overwrites any manual database edits to that Quiz's content.
+Fresh installs and reset Questions get fresh deterministic Option positions;
+unchanged Questions keep their stored Option order, ids and positions. Persist
+is deterministic: it calls no model and needs no network. The file is the source
+of truth for the Quiz whose `quiz_code` it contains, so a confirmed persist
+overwrites any manual database edits to that Quiz's content.
 
 On prod, persist first shows the exact Questions kept (including how many were
 edited), reset, added and removed, plus replies kept and reset, learners losing
-a reply, and Feedback Runs pruned or removed. It then requires the operator to
+a reply, continuation open runs created, completed results left with missing
+answers, and Feedback Runs pruned or removed. It then requires the operator to
 type `prod`; any other answer or EOF aborts nonzero with nothing written. Dev
 never prompts.
 
@@ -228,7 +236,12 @@ change. Text and Distractor edits leave replies in place; a changed correct
 answer, Slot shape or removed Question drops those replies. An interrupted run
 resumes with its surviving replies, and a completed Blind Run stays completed.
 Its Rating is recalculated over the currently installed Questions, so reset or
-added Questions count as unanswered rather than as failures.
+added Questions count as unanswered rather than as failures. If the completed
+result no longer covers every current Question and the learner has no open Blind
+Run, persist seeds a continuation open Blind Run with the surviving replies.
+Quiz Run opens that continuation; answering the missing Questions and finishing
+replaces the old completed result and Rating. An existing open run, including
+an empty Start-over run, is left untouched and never seeded.
 
 The **Blind results** screen shows counts only — how many Questions were
 answered right and how many failed — never which ones. With failures it offers

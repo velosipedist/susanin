@@ -40,8 +40,9 @@ start with [Installing the Tour](#installing-the-tour) and the
   `GET /api/quizzes` serves that list and keeps the Rating null until a completed
   Blind Run exists; Quizzes are visible to every Group. Quizzes are prepared
   from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
-  installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; the file shape
-  and every rerun rule are specified in
+  installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; re-persisting
+  keeps progress for Questions whose correct answers did not change. The file
+  shape and every rerun rule are specified in
   [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
@@ -577,15 +578,20 @@ Questions have no replies; removed Questions are deleted with theirs. Blind Runs
 and Feedback Runs survive, with a Feedback Run losing reset or removed Questions
 from its snapshot and being deleted when that snapshot empties. A completed
 Blind Run stays completed, and its Rating is derived over the currently
-installed Questions, so reset or added Questions count as unanswered. Other
-Quizzes, Accounts, Group memberships and Tour content are kept. Option order is
-assigned once at persist using a deterministic shuffle, so the stored order is
-stable across retries and resumes; kept Option rows preserve their ids and
-positions. A changed `quiz_code` creates a different Quiz and leaves the old one
-untouched.
+installed Questions, so reset or added Questions count as unanswered. When that
+completed result no longer covers every current Question and the learner has no
+open Blind Run, persist creates a continuation open Blind Run seeded with the
+surviving replies; an existing open run, including an empty Start-over run, is
+left alone. The completed result stays until the continuation's first reply.
+Other Quizzes, Accounts, Group memberships and Tour content are kept. Fresh
+installs and reset Questions get a deterministic stored Option order; unchanged
+Questions keep their stored Option order, ids and positions, so stored order is
+stable across retries and resumes. A changed `quiz_code` creates a different
+Quiz and leaves the old one untouched.
 
 Dev never prompts. On prod, persist shows the exact Questions kept and edited,
 reset, added and removed, plus replies kept and reset, learners losing a reply,
+continuation open runs created, completed results left with missing answers,
 and Feedback Runs pruned or removed, and requires typing `prod`; any other
 answer or EOF aborts nonzero with nothing written. A missing or uninitialized
 database refuses and points at `db:init`.
@@ -722,9 +728,10 @@ directories:
   edited, reset and removed Questions, Slot and choice shapes, stable Option
   order and ids, reply survival through text and Distractor edits, answer-change
   resets, Feedback Run pruning and removal, completed Blind Runs kept with a
-  recomputed Rating, other Quizzes untouched, missing Distractors pointing at
-  `quiz:parse:distractors`, missing or uninitialized databases, dev without a
-  prompt, and the prod typed confirmation's accept/reject/abort flows.
+  recomputed Rating, continuation runs seeded with surviving replies, other
+  Quizzes untouched, missing Distractors pointing at `quiz:parse:distractors`,
+  missing or uninitialized databases, dev without a prompt, and the full prod
+  summary and typed confirmation's accept/reject/abort flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while

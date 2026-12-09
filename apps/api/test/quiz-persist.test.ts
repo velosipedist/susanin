@@ -534,9 +534,17 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', writeQuiz(cwd, changed)]);
 		expect(status).toBe(0);
-		expect(stdout).toContain('(0 added, 3 kept, 0 edited, 1 reset, 0 removed).');
-		expect(stdout).toContain('Kept 6 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.');
-		expect(stdout).toContain('Pruned 1 Feedback Run(s); removed 0 for an empty snapshot.');
+		expect(stdout).toBe(
+			[
+				'Persisted Quiz "Sample General History" (sample-general-history): 4 question(s) ' +
+					'(0 added, 3 kept, 0 edited, 1 reset, 0 removed).',
+				'Kept 6 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.',
+				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
+				'Pruned 1 Feedback Run(s); removed 0 for an empty snapshot.',
+				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				''
+			].join('\n')
+		);
 
 		const after = openDatabase(devFile(cwd));
 		try {
@@ -1117,18 +1125,31 @@ describe('quiz:persist prod safety', () => {
 		);
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Questions added: 1');
-		expect(stdout).toContain('Questions kept: 3 (1 edited)');
-		expect(stdout).toContain('Questions reset: 0');
-		expect(stdout).toContain('Questions removed: 1');
-		expect(stdout).toContain('Replies kept: 3');
-		expect(stdout).toContain('Replies reset: 2');
-		expect(stdout).toContain('Learners losing a reply: 1');
-		expect(stdout).toContain('Feedback Runs pruned: 0');
-		expect(stdout).toContain('Feedback Runs removed for an empty snapshot: 0');
-		expect(stdout).toContain('Continuation open runs created: 1');
-		expect(stdout).toContain('Completed results left with missing answers: 1');
-		expect(stdout).toContain('Type "prod" to proceed');
+		expect(stdout).toBe(
+			[
+				'quiz:persist will update the Quiz "Changed Sample General History" (sample-general-history):',
+				'  Questions added: 1',
+				'  Questions kept: 3 (1 edited)',
+				'  Questions reset: 0',
+				'  Questions removed: 1',
+				'  Replies kept: 3',
+				'  Replies reset: 2',
+				'  Learners losing a reply: 1',
+				'  Continuation open runs created: 1',
+				'  Completed results left with missing answers: 1',
+				'  Feedback Runs pruned: 0',
+				'  Feedback Runs removed for an empty snapshot: 0',
+				'  Accounts, Group memberships and Tour content are kept.',
+				'Type "prod" to proceed: ' +
+					'Persisted Quiz "Changed Sample General History" (sample-general-history): 4 question(s) ' +
+					'(1 added, 3 kept, 1 edited, 0 reset, 1 removed).',
+				'Kept 3 reply(s); reset 2 reply(s); 1 learner(s) lost at least one reply.',
+				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
+				'Pruned 0 Feedback Run(s); removed 0 for an empty snapshot.',
+				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				''
+			].join('\n')
+		);
 
 		const { db: after, close: closeAfter } = openDatabase(prodFile(cwd));
 		const updated = quizRow(after, 'sample-general-history')!;

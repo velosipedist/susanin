@@ -77,7 +77,7 @@ A Question with no blanks: the learner picks one of four whole-answer Options, w
 _Avoid_: essay, free-text question, open answer
 
 **Option**:
-One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice.
+One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice; only resetting its Question replaces the Option set.
 _Avoid_: answer choice, selection
 
 **Distractor**:
@@ -85,7 +85,7 @@ A wrong Option offered beside a Slot's correct answer or a Slot-less Question's 
 _Avoid_: wrong answer, decoy, fake option
 
 **Blind Run**:
-A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed.
+A learner's attempt to answer every Question of one Quiz without any right/wrong feedback, kept so it can be interrupted and continued where it left off. Only a completed Blind Run counts; starting a retry replaces the previous attempt once the retry's first reply is confirmed. A content update keeps surviving replies, and a completed Blind Run stays completed; when it no longer covers every current Question and the learner has no open run, persist seeds a continuation Blind Run with the surviving replies.
 _Avoid_: test, exam, session, blind stage
 
 **Quiz Run**:

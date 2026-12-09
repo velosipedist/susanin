@@ -34,11 +34,13 @@ completed result stays until the continuation's first reply. Other Quizzes,
 Accounts, Group memberships and Tour content are kept. Every Slot and
 choice must have exactly three Distractors; run
 pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
-Option order is assigned deterministically at persist. The command is
+Fresh installs and reset Questions get a deterministic stored Option order;
+unchanged Questions keep their stored Option order and ids. The command is
 deterministic: it calls no model and needs no network. Dev never prompts. On
-prod it shows the exact content kept and reset and the progress impact, and
-requires typing "prod"; any other answer or EOF aborts nonzero with nothing
-written. The YAML shape is specified in docs/quiz-format.md.`;
+prod it shows the exact Questions kept and reset, the reply and Feedback Run
+impact, and the continuation open runs created, and requires typing "prod"; any
+other answer or EOF aborts nonzero with nothing written. The YAML shape is
+specified in docs/quiz-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Quiz');
