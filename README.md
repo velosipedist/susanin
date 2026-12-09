@@ -41,8 +41,8 @@ start with [Installing the Tour](#installing-the-tour) and the
   Blind Run exists; Quizzes are visible to every Group. Quizzes are prepared
   from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
   installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; re-persisting
-  keeps progress for Questions whose correct answers did not change. The file
-  shape and every rerun rule are specified in
+  keeps progress for Questions whose correct-answer structure did not change.
+  The file shape and every rerun rule are specified in
   [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
@@ -589,12 +589,12 @@ Questions keep their stored Option order, ids and positions, so stored order is
 stable across retries and resumes. A changed `quiz_code` creates a different
 Quiz and leaves the old one untouched.
 
-Dev never prompts. On prod, persist shows the exact Questions kept and edited,
-reset, added and removed, plus replies kept and reset, learners losing a reply,
-continuation open runs created, completed results left with missing answers,
-and Feedback Runs pruned or removed, and requires typing `prod`; any other
-answer or EOF aborts nonzero with nothing written. A missing or uninitialized
-database refuses and points at `db:init`.
+Dev never prompts. On prod, persist shows exact counts of Questions kept (and
+edited), reset, added and removed, plus replies kept and reset, learners losing
+a reply, continuation open runs created, completed results left with missing
+answers, and Feedback Runs pruned or removed, and requires typing `prod`; any
+other answer or EOF aborts nonzero with nothing written. A missing or
+uninitialized database refuses and points at `db:init`.
 
 ### First boot on the VPS
 

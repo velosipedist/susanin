@@ -1085,7 +1085,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 });
 
 describe('quiz:persist prod safety', () => {
-	it('shows what will be kept and reset and proceeds on the typed word prod', () => {
+	it('shows the full prod summary and report and proceeds on the typed word prod', () => {
 		const cwd = tempDir();
 		provisionGroups(cwd, prodFile(cwd));
 		expect(

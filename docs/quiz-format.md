@@ -192,12 +192,12 @@ is deterministic: it calls no model and needs no network. The file is the source
 of truth for the Quiz whose `quiz_code` it contains, so a confirmed persist
 overwrites any manual database edits to that Quiz's content.
 
-On prod, persist first shows the exact Questions kept (including how many were
-edited), reset, added and removed, plus replies kept and reset, learners losing
-a reply, continuation open runs created, completed results left with missing
-answers, and Feedback Runs pruned or removed. It then requires the operator to
-type `prod`; any other answer or EOF aborts nonzero with nothing written. Dev
-never prompts.
+On prod, persist first shows exact counts of Questions kept (including how many
+were edited), reset, added and removed, plus replies kept and reset, learners
+losing a reply, continuation open runs created, completed results left with
+missing answers, and Feedback Runs pruned or removed. It then requires the
+operator to type `prod`; any other answer or EOF aborts nonzero with nothing
+written. Dev never prompts.
 
 ## Learner behaviour
 
@@ -231,10 +231,11 @@ first reply is confirmed; until then nothing changes. An existing Feedback Run
 survives a blind retry untouched; the new Blind Run's completion is what
 deletes it.
 
-A content re-persist keeps progress for Questions whose correct answers did not
-change. Text and Distractor edits leave replies in place; a changed correct
-answer, Slot shape or removed Question drops those replies. An interrupted run
-resumes with its surviving replies, and a completed Blind Run stays completed.
+A content re-persist keeps progress for Questions whose correct-answer structure
+did not change. Text and Distractor edits leave replies in place; a changed
+correct answer, Slot shape or removed Question drops those replies. An
+interrupted run resumes with its surviving replies, and a completed Blind Run
+stays completed.
 Its Rating is recalculated over the currently installed Questions, so reset or
 added Questions count as unanswered rather than as failures. If the completed
 result no longer covers every current Question and the learner has no open Blind

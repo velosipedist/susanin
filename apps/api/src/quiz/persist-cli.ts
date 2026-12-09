@@ -37,10 +37,10 @@ pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
 Fresh installs and reset Questions get a deterministic stored Option order;
 unchanged Questions keep their stored Option order and ids. The command is
 deterministic: it calls no model and needs no network. Dev never prompts. On
-prod it shows the exact Questions kept and reset, the reply and Feedback Run
-impact, and the continuation open runs created, and requires typing "prod"; any
-other answer or EOF aborts nonzero with nothing written. The YAML shape is
-specified in docs/quiz-format.md.`;
+prod it shows exact counts of Questions kept (and edited), reset, added and
+removed, the reply and Feedback Run impact, and the continuation open runs
+created, and requires typing "prod"; any other answer or EOF aborts nonzero
+with nothing written. The YAML shape is specified in docs/quiz-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Quiz');
