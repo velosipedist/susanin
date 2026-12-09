@@ -213,7 +213,9 @@ A slotted Question uses the same blank-filling flow; a Slot-less Question shows
 its four whole-answer Options and submits one choice. Submitting reveals the
 result: green when every Slot is right, red/green per Slot otherwise; for a
 Slot-less Question the single answer is green or red and the correct whole answer
-is shown when wrong. Next advances, so the learner sees each result before the
+is shown when wrong. The Options sheet never hides a Question's Options: tapping
+a blank after submitting shows that blank's Options with its right answer green
+and a wrong reply red. Next advances, so the learner sees each result before the
 next Question. Replies lock once submitted, and rewinding shows them read-only.
 Finish needs no confirmation. Feedback replies are kept apart from every Blind
 Run and never change the Rating; after a pass, Learn can start a fresh pass over

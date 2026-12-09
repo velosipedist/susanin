@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	finishReady,
 	firstUnansweredIndex,
+	focusedSlotPosition,
 	nextReady,
 	nextUnansweredIndex,
 	questionSlotPositions,
@@ -44,6 +45,15 @@ describe('Quiz reply rules', () => {
 		expect(nextReady(whole, [])).toBe(false);
 		expect(nextReady(whole, choices([1, 10]))).toBe(false);
 		expect(nextReady(whole, choices([null, 30]))).toBe(true);
+	});
+});
+
+describe('Quiz slot focus rules', () => {
+	it('always shows one Slot of a Question with Slots, even once every Slot is answered', () => {
+		expect(focusedSlotPosition(slotted, null)).toBe(1);
+		expect(focusedSlotPosition(slotted, 2)).toBe(2);
+		expect(focusedSlotPosition(slotted, 9)).toBe(1);
+		expect(focusedSlotPosition(whole, null)).toBeNull();
 	});
 });
 

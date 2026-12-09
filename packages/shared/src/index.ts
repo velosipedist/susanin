@@ -240,6 +240,21 @@ export function questionSlotPositions(question: QuizQuestionShape): (number | nu
 }
 
 /**
+ * The Slot whose Options the run screen shows. A Question with Slots always
+ * shows one Slot's Options: the focused Slot while it exists, else the first
+ * Slot. A Slot-less Question shows its whole-answer Options instead.
+ */
+export function focusedSlotPosition(
+	question: QuizQuestionShape,
+	focused: number | null
+): number | null {
+	if (question.slots.length === 0) return null;
+	const positions = question.slots.map((slot) => slot.position);
+	if (focused !== null && positions.includes(focused)) return focused;
+	return positions[0] ?? null;
+}
+
+/**
  * True only when the reply has exactly one choice for every Slot, or exactly
  * one whole answer for a Slot-less Question, and no choice for anything else.
  */
