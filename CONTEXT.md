@@ -77,7 +77,7 @@ A Question with no blanks: the learner picks one of four whole-answer Options, w
 _Avoid_: essay, free-text question, open answer
 
 **Option**:
-One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice; only resetting its Question replaces the Option set. Display order is per-entrance presentation only and is never graded.
+One of the four choices offered for a Slot or a Slot-less Question. Exactly one is correct; the other three are Distractors. An Option keeps its id when its text or a Distractor's text is edited, so replies stay attached to the same choice; only resetting its Question replaces the Option set. Display order is shuffled for each entrance, is presentation-only, and is never graded.
 _Avoid_: answer choice, selection
 
 **Distractor**:

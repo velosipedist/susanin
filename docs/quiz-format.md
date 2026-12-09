@@ -186,13 +186,12 @@ their stable `number`:
 A Question's number is its identity: renumbering a Question makes it new content
 at the new number rather than a content match. Text-only and Distractor-only
 edits keep progress because only the correct-answer structure decides a reset.
-Fresh installs and reset Questions get fresh deterministic Option positions;
-unchanged Questions keep their stored Option order, ids and positions. Stored
-order is an internal persist detail because the learner shuffles display order
-on every entrance. Persist is deterministic: it calls no model and needs no
-network. The file is the source of truth for the Quiz whose `quiz_code` it
-contains, so a confirmed persist overwrites any manual database edits to that
-Quiz's content.
+Fresh installs and reset Questions get a new deterministic stored Option order;
+unchanged Questions keep that order and their Option ids. Stored order is an
+internal storage detail: the app shuffles display order on every entrance.
+Persist is deterministic: it calls no model and needs no network. The file is
+the source of truth for the Quiz whose `quiz_code` it contains, so a confirmed
+persist overwrites any manual database edits to that Quiz's content.
 
 On prod, persist first shows exact counts of Questions kept (including how many
 were edited), reset, added and removed, plus replies kept and reset, learners
@@ -216,15 +215,16 @@ rings are blue:
   Blind Result has failures or a Feedback Run is in progress; its ring follows
   the same rule.
 
-Every entrance to either run mode — a **Blind Run** (Quiz Run) or a **Feedback
-Run** (Learn) — shuffles every Question's whole-answer Options and every Slot's
-Options independently. A new run, a resume, returning from the Quiz list and
-**Start over** all count as entrances. The order stays fixed for that entrance:
-moving between Questions, Back, Skip, saving a reply, a failed save retry and a
-Feedback reveal never regenerate it. A–D labels follow the displayed order, and
-replies are matched by Option id, so a saved choice appears in its new position.
-Shuffling is presentation-only: the stored Option order, the API payload order
-and grading are unchanged.
+On every entrance to either run mode — a **Blind Run** (Quiz Run) or a
+**Feedback Run** (Learn) — the app shuffles each Question's whole-answer
+Options and each Slot's Options independently. A new run, a resumed run,
+reopening the run from the Quiz list and **Start over** all count as entrances.
+Within an entrance the order stays fixed: moving between Questions, using Back
+or Skip, saving a reply, retrying a failed save and revealing a Feedback result
+never regenerate it. A–D labels follow the displayed order, and replies are
+matched by Option id, so a saved choice stays selected at its shuffled
+position. Shuffling is presentation-only: stored Option order, API payload
+order and grading stay unchanged.
 
 A **Blind Run** walks every Question in number order with no right/wrong
 feedback. A slotted Question needs one Option for every Slot; a Slot-less

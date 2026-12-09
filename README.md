@@ -584,13 +584,14 @@ open Blind Run, persist creates a continuation open Blind Run seeded with the
 surviving replies; an existing open run, including an empty Start-over run, is
 left alone. The completed result stays until the continuation's first reply.
 Other Quizzes, Accounts, Group memberships and Tour content are kept. Fresh
-installs and reset Questions get a deterministic stored Option order; unchanged
-Questions keep their stored Option order and Option ids. Stored order is an
-internal persist detail, not learner-visible: every Blind Run and Feedback Run
-entrance shuffles each Question's whole-answer Options and each Slot's Options
-independently, keeps that order fixed for the entrance, and assigns A–D labels
-by displayed order, while grading still uses Option identity. A changed
-`quiz_code` creates a different Quiz and leaves the old one untouched.
+installs and reset Questions get a new deterministic stored Option order;
+unchanged Questions keep that order and their Option ids. Stored order is an
+internal storage detail, not learner-visible: on every Blind Run and Feedback
+Run entrance the app shuffles each Question's whole-answer Options and each
+Slot's Options independently, keeps that order fixed for the entrance, and
+assigns A–D labels by displayed order, while grading still uses Option
+identity. A changed `quiz_code` creates a different Quiz and leaves the old one
+untouched.
 
 Dev never prompts. On prod, persist shows exact counts of Questions kept (and
 edited), reset, added and removed, plus replies kept and reset, learners losing
@@ -734,8 +735,8 @@ directories:
   kept with a recomputed Rating, continuation runs seeded with surviving
   replies, other Quizzes untouched, missing Distractors pointing at
   `quiz:parse:distractors`, missing or uninitialized databases, dev without a
-  prompt, and the full prod
-  summary and typed confirmation's accept/reject/abort flows.
+  prompt, and the full prod summary and typed confirmation's
+  accept/reject/abort flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
