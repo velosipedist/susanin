@@ -157,7 +157,10 @@ export type QuizOptionView = {
 	text: string;
 };
 
-/** One Slot's four Options in stored order; the app shuffles display order per entrance. */
+/**
+ * One Slot's four Options in stored order; the app shuffles display order per
+ * entrance.
+ */
 export type QuizSlotView = {
 	position: number;
 	options: QuizOptionView[];

@@ -58,8 +58,7 @@ start with [Installing the Tour](#installing-the-tour) and the
   in the latest completed Blind Run, reshuffles its Options on every entrance,
   reveals right/wrong per Slot or for the whole answer, locks each submitted
   reply, and never changes the Rating. The list, run and results behaviour is
-  specified in
-  [docs/quiz-format.md](docs/quiz-format.md#learner-behaviour).
+  specified in [docs/quiz-format.md](docs/quiz-format.md#learner-behaviour).
 - The Tours home layout is the B layout from the prototype: the Telegram first
   name (one line; half size above 15 characters), overall percentage, **Learn
   new**, **Repeat gaps**, the in-scope stops with bars and percentages, and the
