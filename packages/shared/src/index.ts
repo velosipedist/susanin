@@ -157,7 +157,7 @@ export type QuizOptionView = {
 	text: string;
 };
 
-/** One Slot's four Options in their stored, stable order. */
+/** One Slot's four Options in stored order; the app shuffles display order per entrance. */
 export type QuizSlotView = {
 	position: number;
 	options: QuizOptionView[];
@@ -168,7 +168,10 @@ export type QuizQuestionView = {
 	number: number;
 	text: string;
 	slots: QuizSlotView[];
-	/** Whole-answer Options for a Slot-less Question; empty when Slots exist. */
+	/**
+	 * Whole-answer Options for a Slot-less Question in stored order; empty when
+	 * Slots exist.
+	 */
 	options: QuizOptionView[];
 };
 
