@@ -31,7 +31,12 @@
 		type QuizRunLoadResult,
 		type SessionStatus
 	} from '#lib/api';
-	import { createQuizDisplay, type QuizDisplay, type QuizDisplayOptionSet } from '#lib/quiz-display';
+	import {
+		applyOptionChoice,
+		createQuizDisplay,
+		type QuizDisplay,
+		type QuizDisplayOptionSet
+	} from '#lib/quiz-display';
 	import { statusMessage } from '#lib/status';
 
 	type Segment = { kind: 'text'; text: string } | { kind: 'slot'; position: number };
@@ -239,19 +244,18 @@
 		const item = question;
 		if (!item || busy || submitted) return;
 
-		const slot = item.slots.length === 0 ? null : activeSlot;
-		if (item.slots.length > 0 && slot === null) return;
-
-		const choices = [
-			...(replies[String(item.number)] ?? []).filter((choice) => choice.slot !== slot),
-			{ slot, optionId: option.id }
-		];
+		const choices = applyOptionChoice(
+			item,
+			replies[String(item.number)] ?? [],
+			activeSlot,
+			option.id
+		);
 		replies = { ...replies, [String(item.number)]: choices };
 		error = '';
 		promptOptions = false;
 
-		if (slot !== null) {
-			activeSlot = nextUnfilledSlot(item, choices, slot) ?? slot;
+		if (visibleSlot !== null) {
+			activeSlot = nextUnfilledSlot(item, choices, visibleSlot) ?? visibleSlot;
 		}
 	}
 

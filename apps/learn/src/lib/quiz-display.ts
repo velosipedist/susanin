@@ -1,9 +1,11 @@
-import type {
-	QuizFeedbackChoiceReveal,
-	QuizFeedbackReveal,
-	QuizOptionView,
-	QuizQuestionView,
-	QuizReplyChoice
+import {
+	focusedSlotPosition,
+	type QuizFeedbackChoiceReveal,
+	type QuizFeedbackReveal,
+	type QuizOptionView,
+	type QuizQuestionShape,
+	type QuizQuestionView,
+	type QuizReplyChoice
 } from '@susanin/shared';
 
 /** The correct/wrong state of one displayed Option or blank; null when not revealed. */
@@ -35,6 +37,22 @@ export type QuizDisplay = {
 		reveal: QuizFeedbackReveal | null
 	): QuizDisplayOptionSet;
 };
+
+/**
+ * The replies after choosing one Option. The choice replaces the reply for the
+ * Slot whose Options the panel shows — the focused Slot, or the first Slot when
+ * none is focused — so a returning learner can change a filled blank at once.
+ * A Slot-less Question replaces its single whole-answer choice instead.
+ */
+export function applyOptionChoice(
+	question: QuizQuestionShape,
+	choices: readonly QuizReplyChoice[],
+	focused: number | null,
+	optionId: number
+): QuizReplyChoice[] {
+	const slot = focusedSlotPosition(question, focused);
+	return [...choices.filter((choice) => choice.slot !== slot), { slot, optionId }];
+}
 
 /** Slot positions and the whole answer never share a key for the same Question. */
 function optionKey(questionNumber: number, slot: number | null): string {
