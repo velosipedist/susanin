@@ -41,23 +41,42 @@ async function openSession(): Promise<SessionStatus | 'ok'> {
 	return auth.ok ? 'ok' : authFailure(auth);
 }
 
-/** Authenticates the Mini App, then reads the account's home. */
-export async function loadLearnerHome(): Promise<HomeResult> {
+type SessionResult = { status: 'response'; response: Response } | { status: SessionStatus };
+
+/**
+ * Sends a learner request over the existing session cookie, opening a session
+ * from initData only when the server answers 401. Telegram's initData expires
+ * five minutes after the Mini App opens, so exchanging it before every request
+ * would report a signed-out state mid-run even while the cookie is still valid.
+ */
+async function requestWithSession(
+	path: string,
+	init: RequestInit = {}
+): Promise<SessionResult> {
+	const response = await request(path, init);
+	if (response.status !== 401) return { status: 'response', response };
+
 	const session = await openSession();
 	if (session !== 'ok') return { status: session };
 
-	return loadHomeForSession();
+	return { status: 'response', response: await request(path, init) };
+}
+
+/** Authenticates the Mini App when needed, then reads the account's home. */
+export async function loadLearnerHome(): Promise<HomeResult> {
+	const result = await requestWithSession('/api/home');
+	if (result.status !== 'response') return { status: result.status };
+
+	return homeResult(result.response);
 }
 
 /** Reads the home again over the existing session cookie, without re-authenticating. */
 export async function loadHomeForSession(): Promise<HomeResult> {
-	const response = await request('/api/home');
+	return homeResult(await request('/api/home'));
+}
 
-	if (!response.ok) {
-		return {
-			status: response.status === 403 ? await authFailure(response) : 'unavailable'
-		};
-	}
+async function homeResult(response: Response): Promise<HomeResult> {
+	if (!response.ok) return { status: await sessionFailure(response) };
 
 	return { status: 'ready', home: (await response.json()) as HomeResponse };
 }
@@ -88,14 +107,14 @@ export type QuizFinishResult =
 	| { status: 'ready'; counts: QuizResultCounts }
 	| { status: SessionStatus | 'incomplete' | 'locked' };
 
-/** Opens a session, then starts or resumes a Blind Run for one Quiz. */
+/** Opens a session when needed, then starts or resumes a Blind Run for one Quiz. */
 export async function startBlindRun(code: string): Promise<QuizRunLoadResult> {
 	return sessionRun<QuizRunView>(`/api/quizzes/${encodeURIComponent(code)}/blind-run`, {
 		method: 'POST'
 	});
 }
 
-/** Opens a session, then discards the unfinished Blind Run's replies. */
+/** Opens a session when needed, then discards the unfinished Blind Run's replies. */
 export async function restartBlindRun(code: string): Promise<QuizRunLoadResult> {
 	return sessionRun<QuizRunView>(
 		`/api/quizzes/${encodeURIComponent(code)}/blind-run/restart`,
@@ -126,15 +145,15 @@ export type FeedbackRunLoadResult =
 
 export type FeedbackReplyResult = RunReplyResult<QuizFeedbackRunView>;
 
-/** Opens a session, then starts or resumes a Feedback Run for one Quiz. */
+/** Opens a session when needed, then starts or resumes a Feedback Run for one Quiz. */
 export async function startFeedbackRun(code: string): Promise<FeedbackRunLoadResult> {
-	const session = await openSession();
-	if (session !== 'ok') return { status: session };
+	const result = await requestWithSession(
+		`/api/quizzes/${encodeURIComponent(code)}/feedback-run`,
+		{ method: 'POST' }
+	);
+	if (result.status !== 'response') return { status: result.status };
 
-	const response = await request(`/api/quizzes/${encodeURIComponent(code)}/feedback-run`, {
-		method: 'POST'
-	});
-
+	const response = result.response;
 	if (response.ok) {
 		return { status: 'ready', run: (await response.json()) as QuizFeedbackRunView };
 	}
@@ -166,12 +185,14 @@ async function saveRunReply<T extends QuizRunView>(
 	path: string,
 	choices: QuizReplyChoice[]
 ): Promise<RunReplyResult<T>> {
-	const response = await request(path, {
+	const result = await requestWithSession(path, {
 		method: 'PUT',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ choices } satisfies QuizReplyBody)
 	});
+	if (result.status !== 'response') return { status: result.status };
 
+	const response = result.response;
 	if (response.ok) return { status: 'ready', run: (await response.json()) as T };
 
 	switch (response.status) {
@@ -186,8 +207,10 @@ async function saveRunReply<T extends QuizRunView>(
 
 /** Finishes a fully answered run and maps its refusals. */
 async function finishRun(path: string): Promise<QuizFinishResult> {
-	const response = await request(path, { method: 'POST' });
+	const result = await requestWithSession(path, { method: 'POST' });
+	if (result.status !== 'response') return { status: result.status };
 
+	const response = result.response;
 	if (response.ok) {
 		return { status: 'ready', counts: (await response.json()) as QuizResultCounts };
 	}
@@ -202,35 +225,30 @@ async function finishRun(path: string): Promise<QuizFinishResult> {
 	}
 }
 
-/** Opens a session, then reads one run response with mapped failures. */
+/** Opens a session when needed, then reads one run response with mapped failures. */
 async function sessionRun<T extends QuizRunView>(
 	path: string,
 	init: RequestInit
 ): Promise<RunLoadResult<T>> {
-	const session = await openSession();
-	if (session !== 'ok') return { status: session };
+	const result = await requestWithSession(path, init);
+	if (result.status !== 'response') return { status: result.status };
 
-	const response = await request(path, init);
+	const response = result.response;
 	if (response.ok) return { status: 'ready', run: (await response.json()) as T };
 	if (response.status === 404) return { status: 'not-found' };
 
 	return { status: await sessionFailure(response) };
 }
 
-/** Opens a session, then reads one learner list, mapping auth failures. */
+/** Opens a session when needed, then reads one learner list, mapping auth failures. */
 async function loadLearnerList<T>(
 	path: string
 ): Promise<{ status: 'ready'; list: T } | { status: SessionStatus }> {
-	const session = await openSession();
-	if (session !== 'ok') return { status: session };
+	const result = await requestWithSession(path);
+	if (result.status !== 'response') return { status: result.status };
 
-	const response = await request(path);
-
-	if (!response.ok) {
-		return {
-			status: response.status === 403 ? await authFailure(response) : 'unavailable'
-		};
-	}
+	const response = result.response;
+	if (!response.ok) return { status: await sessionFailure(response) };
 
 	return { status: 'ready', list: (await response.json()) as T };
 }

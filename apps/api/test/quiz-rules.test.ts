@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	finishReady,
 	firstUnansweredIndex,
+	focusedSlotPosition,
+	nextReady,
 	nextUnansweredIndex,
 	questionSlotPositions,
 	quizResultCounts,
@@ -33,6 +35,26 @@ describe('Quiz reply rules', () => {
 		expect(replyChoicesComplete(slotted, choices([1, 10], [3, 20]))).toBe(false);
 		expect(replyChoicesComplete(slotted, choices([1, 10], [2, 20], [null, 30]))).toBe(false);
 		expect(replyChoicesComplete(whole, choices([1, 10]))).toBe(false);
+	});
+
+	it('keeps Next enabled for a Question with Slots, but requires a whole answer for a Slot-less Question', () => {
+		expect(nextReady(slotted, [])).toBe(true);
+		expect(nextReady(slotted, choices([1, 10]))).toBe(true);
+		expect(nextReady(slotted, choices([1, 10], [2, 20]))).toBe(true);
+
+		expect(nextReady(whole, [])).toBe(false);
+		expect(nextReady(whole, choices([1, 10]))).toBe(false);
+		expect(nextReady(whole, choices([null, 30]))).toBe(true);
+	});
+});
+
+describe('Quiz slot focus rules', () => {
+	it('keeps one Slot of a Question with Slots focused, falling back to the first', () => {
+		expect(focusedSlotPosition(slotted, null)).toBe(1);
+		expect(focusedSlotPosition(slotted, 2)).toBe(2);
+		expect(focusedSlotPosition(slotted, 9)).toBe(1);
+		expect(focusedSlotPosition(whole, null)).toBeNull();
+		expect(focusedSlotPosition(whole, 2)).toBeNull();
 	});
 });
 

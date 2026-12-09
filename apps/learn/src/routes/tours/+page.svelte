@@ -20,6 +20,7 @@
 		saveTopicProgress,
 		type HomeResult
 	} from '#lib/api';
+	import BackLink from '#lib/back-link.svelte';
 	import { fieldLabel, sideLabel } from '#lib/card';
 	import { overallStats, sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
@@ -364,8 +365,11 @@
 {:else if home && overall}
 <main class="home">
 	<header class="hero">
-		<p class="eyebrow">Susanin · Group {group}</p>
-		<h1 class="name" class:name-long={longName}>{firstName}</h1>
+		<BackLink href={resolve('/')} label="Back to hub" />
+		<div class="hero-title">
+			<p class="eyebrow">Susanin · Group {group}</p>
+			<h1 class="name" class:name-long={longName}>{firstName}</h1>
+		</div>
 	</header>
 
 	<section class="overall" aria-label="Overall progress">
@@ -545,7 +549,14 @@
 	}
 
 	.hero {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
 		margin-bottom: 1.1rem;
+	}
+
+	.hero-title {
+		min-width: 0;
 	}
 
 	.eyebrow {

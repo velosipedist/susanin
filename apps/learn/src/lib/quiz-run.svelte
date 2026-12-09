@@ -5,6 +5,8 @@
 	import {
 		finishReady,
 		firstUnansweredIndex,
+		focusedSlotPosition,
+		nextReady,
 		nextUnansweredIndex,
 		replyChoicesComplete,
 		runProgressFraction,
@@ -80,18 +82,10 @@
 		question ? replyChoicesComplete(question, currentChoices) : false
 	);
 	const segments = $derived(question ? questionSegments(question) : []);
-	const sheetSlot = $derived(
-		question && question.slots.length > 0 && activeSlot !== null
-			? (question.slots.find((slot) => slot.position === activeSlot) ?? null)
-			: null
-	);
-	const visibleOptions = $derived(
-		question && question.slots.length === 0 ? question.options : (sheetSlot?.options ?? [])
-	);
-	const visibleSlot = $derived(
-		question && question.slots.length === 0 ? null : (sheetSlot?.position ?? null)
-	);
+	const visibleSlot = $derived(question ? focusedSlotPosition(question, activeSlot) : null);
+	const visibleOptions = $derived(question ? optionsForSlot(visibleSlot) : []);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
+	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
 
 	function loadMessage(status: RunLoad['status'] | null): string {
 		if (!status) return 'Loading your Quiz Run…';
@@ -239,11 +233,6 @@
 		return optionsForSlot(slot).find((option) => option.id === optionId)?.text ?? '';
 	}
 
-	function optionText(slot: number | null, optionId: number | null): string {
-		if (optionId === null) return '';
-		return optionsForSlot(slot).find((option) => option.id === optionId)?.text ?? '';
-	}
-
 	function revealForSlot(slot: number | null): QuizFeedbackChoiceReveal | null {
 		return currentReveal?.choices.find((choice) => choice.slot === slot) ?? null;
 	}
@@ -256,7 +245,7 @@
 	}
 
 	function selectSlot(position: number) {
-		if (busy || submitted) return;
+		if (busy) return;
 		error = '';
 		promptOptions = false;
 		activeSlot = position;
@@ -277,8 +266,8 @@
 		error = '';
 		promptOptions = false;
 
-		if (item.slots.length > 0) {
-			activeSlot = nextUnfilledSlot(item, choices, typeof slot === 'number' ? slot : null);
+		if (slot !== null) {
+			activeSlot = nextUnfilledSlot(item, choices, slot) ?? slot;
 		}
 	}
 
@@ -553,11 +542,11 @@
 					<button
 						class="blank"
 						class:blank-filled={chosenText(segment.position) !== ''}
-						class:blank-active={activeSlot === segment.position}
+						class:blank-active={visibleSlot === segment.position}
 						class:blank-correct={revealForSlot(segment.position)?.correct === true}
 						class:blank-wrong={revealForSlot(segment.position)?.correct === false}
 						type="button"
-						disabled={busy || submitted}
+						disabled={busy}
 						aria-label="Blank {segment.position}{chosenText(segment.position)
 							? `, ${chosenText(segment.position)}`
 							: ''}"
@@ -569,7 +558,13 @@
 			{/each}
 		</h1>
 		{#if submitted}
-			<p class="question-hint">This reply is locked. Review the result below.</p>
+			<p class="question-hint">
+				{#if question.slots.length > 0}
+					This reply is locked. Tap a blank to review its Options.
+				{:else}
+					This reply is locked. The correct answer is highlighted below.
+				{/if}
+			</p>
 		{:else if question.slots.length > 0}
 			<p class="question-hint">Choose one Option for every blank.</p>
 		{:else}
@@ -577,41 +572,15 @@
 		{/if}
 	</article>
 
-	{#if currentReveal}
-		<section
-			class="reveal-panel"
-			class:reveal-panel-correct={currentReveal.correct}
-			class:reveal-panel-wrong={!currentReveal.correct}
-			aria-live="polite"
-		>
-			<p class="reveal-title">{currentReveal.correct ? 'Correct' : 'Not quite'}</p>
-			<ul class="reveal-list">
-				{#each currentReveal.choices as choice}
-					<li
-						class="reveal-row"
-						class:reveal-row-correct={choice.correct}
-						class:reveal-row-wrong={!choice.correct}
-					>
-						<span class="reveal-label">
-							{choice.slot === null ? 'Your answer' : `Blank ${choice.slot}`}
-						</span>
-						<span class="reveal-chosen">{chosenText(choice.slot)}</span>
-						{#if !choice.correct}
-							<span class="reveal-answer">
-								Correct: {optionText(choice.slot, choice.correctOptionId)}
-							</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
-
-	{#if question.slots.length === 0 || sheetSlot}
+	{#if question.slots.length === 0 || visibleSlot !== null}
 		<section class="options-panel" class:options-prompt={promptOptions}>
 			<h2 class="options-title">
-				{#if sheetSlot}
-					Blank {sheetSlot.position}: choose an Option
+				{#if visibleSlot !== null && submitted}
+					Blank {visibleSlot}
+				{:else if visibleSlot !== null}
+					Blank {visibleSlot}: choose an Option
+				{:else if submitted}
+					Answer
 				{:else}
 					Choose an Option
 				{/if}
@@ -655,7 +624,12 @@
 				Skip
 			</button>
 		{/if}
-		<button class="nav-next" type="button" disabled={busy} onclick={() => void next()}>
+		<button
+			class="nav-next"
+			type="button"
+			disabled={busy || nextDisabled}
+			onclick={() => void next()}
+		>
 			{busy ? 'Saving…' : nextLabel}
 		</button>
 	</nav>
@@ -893,84 +867,6 @@
 		color: #8b2f27;
 	}
 
-	.reveal-panel {
-		margin-top: 0.9rem;
-		padding: 0.95rem 1rem;
-		border: 1px solid #d9e1d4;
-		border-radius: 18px;
-		background: #fff;
-	}
-
-	.reveal-panel-correct {
-		border-color: #bfe0cb;
-		background: #f1f9f4;
-	}
-
-	.reveal-panel-wrong {
-		border-color: #f0c9c4;
-		background: #fdf5f4;
-	}
-
-	.reveal-title {
-		margin: 0 0 0.55rem;
-		font-size: 0.9rem;
-		font-weight: 700;
-	}
-
-	.reveal-panel-correct .reveal-title {
-		color: #2f7d4f;
-	}
-
-	.reveal-panel-wrong .reveal-title {
-		color: #9c352d;
-	}
-
-	.reveal-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0.5rem;
-	}
-
-	.reveal-row {
-		display: grid;
-		gap: 0.15rem;
-		padding: 0.55rem 0.65rem;
-		border: 1px solid transparent;
-		border-radius: 12px;
-		background: rgba(255, 255, 255, 0.72);
-	}
-
-	.reveal-row-correct {
-		border-color: #bfe0cb;
-	}
-
-	.reveal-row-wrong {
-		border-color: #f0c9c4;
-	}
-
-	.reveal-label {
-		font-size: 0.68rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: #5f6f63;
-	}
-
-	.reveal-chosen {
-		font-size: 0.84rem;
-		line-height: 1.4;
-		color: #26352b;
-	}
-
-	.reveal-answer {
-		font-size: 0.8rem;
-		line-height: 1.4;
-		font-weight: 650;
-		color: #2f7d4f;
-	}
-
 	.options-panel {
 		margin-top: 0.9rem;
 		background: #fff;
@@ -1130,10 +1026,14 @@
 		color: #fff;
 	}
 
-	.nav-skip:disabled,
-	.nav-next:disabled {
+	.nav-skip:disabled {
 		opacity: 0.7;
 		cursor: progress;
+	}
+
+	.nav-next:disabled {
+		opacity: 0.4;
+		cursor: default;
 	}
 
 	.result {
