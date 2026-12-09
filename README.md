@@ -585,9 +585,12 @@ surviving replies; an existing open run, including an empty Start-over run, is
 left alone. The completed result stays until the continuation's first reply.
 Other Quizzes, Accounts, Group memberships and Tour content are kept. Fresh
 installs and reset Questions get a deterministic stored Option order; unchanged
-Questions keep their stored Option order, ids and positions, so stored order is
-stable across retries and resumes. A changed `quiz_code` creates a different
-Quiz and leaves the old one untouched.
+Questions keep their stored Option order and Option ids. Stored order is an
+internal persist detail, not learner-visible: every Blind Run and Feedback Run
+entrance shuffles each Question's whole-answer Options and each Slot's Options
+independently, keeps that order fixed for the entrance, and assigns A–D labels
+by displayed order, while grading still uses Option identity. A changed
+`quiz_code` creates a different Quiz and leaves the old one untouched.
 
 Dev never prompts. On prod, persist shows exact counts of Questions kept (and
 edited), reset, added and removed, plus replies kept and reset, learners losing
@@ -725,12 +728,13 @@ directories:
   generation, and the `multi_item` list hint, all against the fake DeepSeek
   server.
 - `quiz:persist`: required flags and file, valid and invalid YAML, added, kept,
-  edited, reset and removed Questions, Slot and choice shapes, stable Option
-  order and ids, reply survival through text and Distractor edits, answer-change
-  resets, Feedback Run pruning and removal, completed Blind Runs kept with a
-  recomputed Rating, continuation runs seeded with surviving replies, other
-  Quizzes untouched, missing Distractors pointing at `quiz:parse:distractors`,
-  missing or uninitialized databases, dev without a prompt, and the full prod
+  edited, reset and removed Questions, Slot and choice shapes, stable stored
+  Option order and ids, reply survival through text and Distractor edits,
+  answer-change resets, Feedback Run pruning and removal, completed Blind Runs
+  kept with a recomputed Rating, continuation runs seeded with surviving
+  replies, other Quizzes untouched, missing Distractors pointing at
+  `quiz:parse:distractors`, missing or uninitialized databases, dev without a
+  prompt, and the full prod
   summary and typed confirmation's accept/reject/abort flows.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
