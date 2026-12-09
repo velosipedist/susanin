@@ -255,20 +255,16 @@ export function finishBlindRun(
 
 	const questions = loadStoredQuestions(db, quiz.id);
 	const replies = loadBlindReplies(db, run.id);
-	const dontKnow = new Set(loadDontKnow(db, run.id));
+	const marked = new Set(loadDontKnowQuestionNumbers(db, run.id));
 	const answered = questions.map((question) =>
-		questionAnswered(
-			question,
-			replies[String(question.number)] ?? [],
-			dontKnow.has(question.number)
-		)
+		questionAnswered(question, replies[String(question.number)] ?? [], marked.has(question.number))
 	);
 	if (!finishReady(answered)) return failure('run-incomplete', 409);
 
 	const counts = quizResultCounts(
 		questions.map(
 			(question) =>
-				!dontKnow.has(question.number) &&
+				!marked.has(question.number) &&
 				questionCorrect(question, replies[String(question.number)] ?? [])
 		)
 	);
@@ -322,6 +318,7 @@ export function validateChoices(
 	return resolved;
 }
 
+/** Whether every reply is a correct Option; an incomplete reply is never correct. */
 export function questionCorrect(
 	question: StoredQuestion,
 	choices: readonly QuizReplyChoice[]
@@ -340,7 +337,7 @@ export function questionCorrect(
 function loadPayload(db: SusaninDatabase, quiz: QuizRow, run: RunRow): QuizBlindRunView {
 	const questions = loadStoredQuestions(db, quiz.id);
 	const replies = loadBlindReplies(db, run.id);
-	const dontKnow = loadDontKnow(db, run.id);
+	const dontKnow = loadDontKnowQuestionNumbers(db, run.id);
 	return buildPayload(quiz, run, questions, replies, dontKnow);
 }
 
@@ -481,7 +478,7 @@ export function repliesByQuestion(rows: readonly StoredReplyRow[]): QuizRunRepli
 }
 
 /** Stored Don't know markers as Question numbers, in number order. */
-export function loadDontKnow(db: SusaninDatabase, runId: number): number[] {
+export function loadDontKnowQuestionNumbers(db: SusaninDatabase, runId: number): number[] {
 	return db
 		.select({ questionNumber: quizQuestions.number })
 		.from(blindDontKnows)
@@ -490,6 +487,30 @@ export function loadDontKnow(db: SusaninDatabase, runId: number): number[] {
 		.orderBy(quizQuestions.number)
 		.all()
 		.map((row) => row.questionNumber);
+}
+
+export type DontKnowsByRun = Map<number, Set<number>>;
+
+/** Stored Don't know markers grouped by run and Question id. */
+export function loadDontKnowsByRun(
+	db: SusaninDatabase,
+	runIds: readonly number[]
+): DontKnowsByRun {
+	if (runIds.length === 0) return new Map();
+
+	const rows = db
+		.select({ runId: blindDontKnows.runId, questionId: blindDontKnows.questionId })
+		.from(blindDontKnows)
+		.where(inArray(blindDontKnows.runId, [...runIds]))
+		.all();
+
+	const byRun = new Map<number, Set<number>>();
+	for (const row of rows) {
+		const marked = byRun.get(row.runId);
+		if (marked) marked.add(row.questionId);
+		else byRun.set(row.runId, new Set([row.questionId]));
+	}
+	return byRun;
 }
 
 /** Stored Blind replies keyed by Question number. */

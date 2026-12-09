@@ -24,7 +24,7 @@ import {
 	choiceSlot,
 	findQuiz,
 	loadBlindReplies,
-	loadDontKnow,
+	loadDontKnowQuestionNumbers,
 	loadStoredQuestions,
 	questionCorrect,
 	repliesByQuestion,
@@ -127,14 +127,12 @@ function failedQuestionIds(
 	blindRunId: number
 ): number[] {
 	const replies = loadBlindReplies(db, blindRunId);
-	const marked = new Set(loadDontKnow(db, blindRunId));
+	const marked = new Set(loadDontKnowQuestionNumbers(db, blindRunId));
 
 	return loadStoredQuestions(db, quizId)
 		.filter((question) => {
 			if (marked.has(question.number)) return true;
-			const choices = replies[String(question.number)] ?? [];
-			if (!replyChoicesComplete(question, choices)) return true;
-			return !questionCorrect(question, choices);
+			return !questionCorrect(question, replies[String(question.number)] ?? []);
 		})
 		.map((question) => question.id);
 }

@@ -49,10 +49,9 @@
 	let { mode, code }: { mode: Mode; code: string } = $props();
 
 	let load = $state<RunLoad | null>(null);
-	let run = $state<QuizRunView | QuizFeedbackRunView | null>(null);
+	let run = $state<QuizBlindRunView | QuizFeedbackRunView | null>(null);
 	let display = $state<QuizDisplay | null>(null);
 	let replies = $state<QuizRunReplies>({});
-	let dontKnow = $state<number[]>([]);
 	let reveals = $state<QuizFeedbackReveals>({});
 	let index = $state(0);
 	let activeSlot = $state<number | null>(null);
@@ -76,6 +75,7 @@
 	});
 
 	const question = $derived(run ? (run.questions[index] ?? null) : null);
+	const dontKnow = $derived(run !== null && 'dontKnow' in run ? run.dontKnow : []);
 	const answered = $derived(run ? answeredFlags(run, replies) : []);
 	const answeredCount = $derived(answered.filter(Boolean).length);
 	const total = $derived(run?.questions.length ?? 0);
@@ -87,8 +87,8 @@
 	const currentReveal = $derived(
 		question && mode === 'feedback' ? (reveals[String(question.number)] ?? null) : null
 	);
-	const currentMarked = $derived(question ? dontKnow.includes(question.number) : false);
-	const marked = $derived(currentMarked && currentChoices.length === 0);
+	const storedMarked = $derived(question ? dontKnow.includes(question.number) : false);
+	const dontKnowPressed = $derived(storedMarked && currentChoices.length === 0);
 	const emptyDisplaySet: QuizDisplayOptionSet = { options: [], chosenText: '', feedback: null };
 
 	function displaySetFor(slot: number | null): QuizDisplayOptionSet {
@@ -105,7 +105,7 @@
 	const visibleOptions = $derived(displaySetFor(visibleSlot).options);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
 	const nextDisabled = $derived(
-		question !== null && !nextReady(question, currentChoices) && !currentMarked
+		question !== null && !nextReady(question, currentChoices) && !storedMarked
 	);
 
 	function loadMessage(status: RunLoad['status'] | null): string {
@@ -140,7 +140,6 @@
 	function applyRun(next: QuizBlindRunView | QuizFeedbackRunView) {
 		run = next;
 		replies = next.replies;
-		dontKnow = 'dontKnow' in next ? next.dontKnow : [];
 		reveals = mode === 'feedback' && 'reveals' in next ? next.reveals : {};
 		finished = null;
 	}
@@ -301,8 +300,7 @@
 		const result = await saveBlindReply(run.code, item.number, choices);
 
 		if (result.status === 'ready') {
-			run = result.run;
-			replies = result.run.replies;
+			applyRun(result.run);
 			return true;
 		}
 
@@ -659,9 +657,9 @@
 		{#if mode === 'blind'}
 			<button
 				class="nav-dont-know"
-				class:nav-dont-know-marked={marked}
+				class:nav-dont-know-marked={dontKnowPressed}
 				type="button"
-				aria-pressed={marked}
+				aria-pressed={dontKnowPressed}
 				disabled={busy}
 				onclick={() => void markDontKnow()}
 			>

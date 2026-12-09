@@ -25,7 +25,12 @@ import {
 	type QuizSlotContent,
 	type QuizSlotsQuestion
 } from './format';
-import { loadStoredQuestions, type StoredOption, type StoredQuestion } from '../quiz-runs';
+import {
+	loadDontKnowsByRun,
+	loadStoredQuestions,
+	type StoredOption,
+	type StoredQuestion
+} from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
 type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
@@ -381,7 +386,7 @@ function readContinuationImpact(
 	const coverage = currentQuestionCoverage(changes);
 	const completedRunIds = [...completedRunByAccount.values()];
 	const replyCounts = completedReplyCounts(db, completedRunIds);
-	const markers = completedDontKnows(db, completedRunIds);
+	const markers = loadDontKnowsByRun(db, completedRunIds);
 
 	const seeds: ContinuationSeed[] = [];
 	let completedResultsMissingAnswers = 0;
@@ -450,29 +455,6 @@ function completedResultCoversQuestions(
 /** One whole answer for a Slot-less Question, or one reply per Slot. */
 function expectedReplyCount(question: QuizQuestion): number {
 	return question.kind === 'choice' ? 1 : slotSets(question).length;
-}
-
-/** Don't know markers each completed run holds, keyed by run then Question id. */
-function completedDontKnows(
-	db: SusaninDatabase,
-	completedRunIds: readonly number[]
-): Map<number, Set<number>> {
-	const rows = db
-		.select({ runId: blindDontKnows.runId, questionId: blindDontKnows.questionId })
-		.from(blindDontKnows)
-		.where(inArray(blindDontKnows.runId, [...completedRunIds]))
-		.all();
-
-	const markersByRun = new Map<number, Set<number>>();
-	for (const row of rows) {
-		let markers = markersByRun.get(row.runId);
-		if (!markers) {
-			markers = new Set();
-			markersByRun.set(row.runId, markers);
-		}
-		markers.add(row.questionId);
-	}
-	return markersByRun;
 }
 
 /** How many surviving replies each completed run holds per Question. */
@@ -554,10 +536,9 @@ export class QuizNotPlayableError extends Error {
  * and Feedback Runs survive, with Feedback Runs pruned or removed only when
  * their snapshot loses Questions. A completed result that no longer covers every
  * current Question gets a continuation open run with its surviving replies and
- * Don't know markers when
- * the Account has no open run; the completed result itself stays until the
- * continuation's first reply. Other Quizzes, Accounts, Group memberships and
- * Tour content are never touched.
+ * Don't know markers when the Account has no open run; the completed result
+ * itself stays until the continuation's first reply. Other Quizzes, Accounts,
+ * Group memberships and Tour content are never touched.
  */
 export function persistQuiz(input: {
 	db: SusaninDatabase;

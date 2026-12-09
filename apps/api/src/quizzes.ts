@@ -12,7 +12,6 @@ import {
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import {
-	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -23,6 +22,7 @@ import {
 	quizSlots,
 	quizzes
 } from './db/schema';
+import { loadDontKnowsByRun, type DontKnowsByRun } from './quiz-runs';
 
 type QuizRow = { id: number; code: string; name: string };
 type QuestionRow = { id: number; quizId: number; slotCount: number };
@@ -31,14 +31,13 @@ type ReplyRow = { runId: number; questionId: number; correct: boolean };
 type ReplyGroup = { count: number; allCorrect: boolean };
 type RepliesByQuestion = Map<number, ReplyGroup>;
 type RepliesByRun = Map<number, RepliesByQuestion>;
-type MarkedByRun = Map<number, Set<number>>;
 
 type RunStats = {
-	/** Questions with every Slot replied. */
+	/** Questions resolved by a complete reply or a Don't know marker. */
 	answered: number;
-	/** Answered Questions whose every reply was right. */
+	/** Answered Questions whose every reply was right; a marker is never right. */
 	correct: number;
-	/** Answered Questions with at least one wrong reply. */
+	/** Answered Questions with a wrong reply or a Don't know marker. */
 	failed: number;
 };
 
@@ -63,7 +62,7 @@ export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListRe
 	const blindRunsByQuiz = loadBlindRuns(db, accountId);
 	const blindRunIds = [...blindRunsByQuiz.values()].flatMap(runIdsOf);
 	const blindReplies = loadBlindReplies(db, blindRunIds);
-	const blindMarkers = loadBlindMarkers(db, blindRunIds);
+	const blindMarkers = loadDontKnowsByRun(db, blindRunIds);
 	const feedback = loadFeedbackRuns(db, accountId);
 
 	return {
@@ -152,25 +151,6 @@ function loadBlindReplies(db: SusaninDatabase, runIds: number[]): RepliesByRun {
 	return groupReplies(rows);
 }
 
-/** Don't know markers per run, keyed by run then Question id. */
-function loadBlindMarkers(db: SusaninDatabase, runIds: number[]): MarkedByRun {
-	if (runIds.length === 0) return new Map();
-
-	const rows = db
-		.select({ runId: blindDontKnows.runId, questionId: blindDontKnows.questionId })
-		.from(blindDontKnows)
-		.where(inArray(blindDontKnows.runId, runIds))
-		.all();
-
-	const byRun: MarkedByRun = new Map();
-	for (const row of rows) {
-		const marked = byRun.get(row.runId);
-		if (marked) marked.add(row.questionId);
-		else byRun.set(row.runId, new Set([row.questionId]));
-	}
-	return byRun;
-}
-
 type FeedbackLookup = {
 	runs: Map<number, RunRow>;
 	questions: Map<number, number[]>;
@@ -254,7 +234,7 @@ function runStats(
 	replies: RepliesByQuestion | undefined,
 	questionIds: readonly number[],
 	expectedReplies: Map<number, number>,
-	marked: ReadonlySet<number> | undefined
+	marked?: ReadonlySet<number>
 ): RunStats {
 	let answered = 0;
 	let correct = 0;
@@ -281,7 +261,7 @@ function summariseQuiz(
 		expectedReplies: Map<number, number>;
 		blindRuns: RunRow[] | undefined;
 		blindReplies: RepliesByRun;
-		blindMarkers: MarkedByRun;
+		blindMarkers: DontKnowsByRun;
 		feedbackRun: RunRow | undefined;
 		feedbackQuestions: Map<number, number[]>;
 		feedbackReplies: RepliesByRun;
@@ -338,7 +318,7 @@ function currentBlindRun(
 	completed: RunRow | undefined,
 	incomplete: RunRow | undefined,
 	replies: RepliesByRun,
-	markers: MarkedByRun
+	markers: DontKnowsByRun
 ): RunRow | undefined {
 	if (!incomplete) return completed;
 	const hasReply = (replies.get(incomplete.id)?.size ?? 0) > 0;
@@ -352,7 +332,7 @@ function blindSummary(
 	questionIds: readonly number[],
 	replies: RepliesByRun,
 	expectedReplies: Map<number, number>,
-	markers: MarkedByRun
+	markers: DontKnowsByRun
 ): QuizRunSummary {
 	const runReplies = run ? replies.get(run.id) : undefined;
 	const runMarkers = run ? markers.get(run.id) : undefined;
@@ -374,7 +354,7 @@ function feedbackSummary(input: {
 	replies: RepliesByQuestion | undefined;
 	expectedReplies: Map<number, number>;
 }): QuizFeedbackSummary {
-	const stats = runStats(input.replies, input.questionIds, input.expectedReplies, undefined);
+	const stats = runStats(input.replies, input.questionIds, input.expectedReplies);
 
 	return {
 		available: feedbackAvailable(input.failedInLatestBlindResult, input.status),
