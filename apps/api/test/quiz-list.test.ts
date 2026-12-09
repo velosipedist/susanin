@@ -6,10 +6,12 @@ import {
 	blindRunSummaryStatus,
 	feedbackAvailable,
 	quizRating,
+	type QuizFeedbackRunView,
 	type QuizListResponse
 } from '@susanin/shared';
 import {
 	accounts,
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -56,6 +58,21 @@ function seedSecondQuiz(api: TestApi): void {
 			]
 		}
 	});
+}
+
+function fixtureWithTrailColourQuestion() {
+	const quiz = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+	quiz.questions.push({
+		kind: 'choice',
+		number: 5,
+		text: 'What is the invented Sample Trail colour?',
+		choice: {
+			answer: 'teal',
+			distractors: ['amber', 'violet', 'scarlet'],
+			multiItem: false
+		}
+	});
+	return quiz;
 }
 
 function quizId(api: TestApi, code: string): number {
@@ -149,6 +166,14 @@ function answerBlindQuestion(
 			})
 			.run();
 	}
+}
+
+/** Records a deliberate Don't know marker for one Question. */
+function markBlindQuestion(api: TestApi, input: { runId: number; questionId: number }): void {
+	api.db
+		.insert(blindDontKnows)
+		.values({ runId: input.runId, questionId: input.questionId })
+		.run();
 }
 
 /** Creates a completed Blind Result where every Question but the last is correct. */
@@ -332,6 +357,139 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
+	it("counts a Don't know marker as an answered failure in an open run", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8314);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8314),
+			status: 'incomplete'
+		});
+		const [first] = questionsOf(api, 'sample-general-history');
+		markBlindQuestion(api, { runId, questionId: first.id });
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0].rating).toBeNull();
+		expect(list.quizzes[0].blind).toEqual({ status: 'incomplete', answered: 1, total: 4 });
+		api.close();
+	});
+
+	it("shows a continuation holding only Don't know markers as the current incomplete run", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8317);
+		const accountId = accountIdFor(api, 8317);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId,
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			markBlindQuestion(api, { runId, questionId: question.id });
+		}
+
+		persistQuiz({ db: api.db, quiz: fixtureWithTrailColourQuestion() });
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 0,
+			blind: { status: 'incomplete', answered: 4, total: 5 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+		const runs = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.quizId, quizId(api, 'sample-general-history')))
+			.all();
+		const continuation = runs.find((run) => run.status === 'incomplete')!;
+		expect(
+			api.db
+				.select()
+				.from(blindDontKnows)
+				.where(eq(blindDontKnows.runId, continuation.id))
+				.all()
+		).toHaveLength(4);
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(eq(blindReplyChoices.runId, continuation.id))
+				.all()
+		).toEqual([]);
+		api.close();
+	});
+
+	it("excludes a Don't know marker from the Rating and offers Feedback for it", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8315);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8315),
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			if (question.number === 4) {
+				markBlindQuestion(api, { runId, questionId: question.id });
+			} else {
+				answerBlindQuestion(api, { runId, questionId: question.id, correct: true });
+			}
+		}
+
+		const list = await listFor(api, cookie);
+
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+		api.close();
+	});
+
+	it("counts a preserved Don't know as failed in the Rating and Feedback after a content edit", async () => {
+		const api = createTestApi();
+		seedFixtureQuiz(api);
+		const cookie = await cookieForLearner(api, 8316);
+		const runId = addBlindRun(api, {
+			quizCode: 'sample-general-history',
+			accountId: accountIdFor(api, 8316),
+			status: 'completed'
+		});
+		for (const question of questionsOf(api, 'sample-general-history')) {
+			if (question.number === 1) {
+				markBlindQuestion(api, { runId, questionId: question.id });
+			} else {
+				answerBlindQuestion(api, { runId, questionId: question.id, correct: true });
+			}
+		}
+
+		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		if (q1.kind !== 'shorthand') throw new Error('Expected shorthand Question 1');
+		q1.text = 'Edited: in what year was the invented Treaty of Sample Bay signed?';
+		q1.distractors[0] = '1849';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const list = await listFor(api, cookie);
+		expect(list.quizzes[0]).toMatchObject({
+			rating: 75,
+			blind: { status: 'completed', answered: 4, total: 4 },
+			feedback: { available: true, status: 'none', answered: 0, total: 0 }
+		});
+
+		const response = await api.app.request(
+			'/api/quizzes/sample-general-history/feedback-run',
+			{ method: 'POST', headers: { cookie } }
+		);
+		expect(response.status).toBe(200);
+		const feedback = (await response.json()) as QuizFeedbackRunView;
+		expect(feedback.questions.map((question) => question.number)).toEqual([1]);
+		api.close();
+	});
+
 	it('derives the Rating from the latest completed Blind Result and unlocks Learn', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
@@ -361,20 +519,10 @@ describe('Quiz list over HTTP', () => {
 		const accountId = accountIdFor(api, 8313);
 		addCompletedBlindResult(api, { quizCode: 'sample-general-history', accountId });
 
-		const changed = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+		const changed = fixtureWithTrailColourQuestion();
 		const q2 = changed.questions.find((question) => question.number === 2)!;
 		if (q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
 		q2.slots[1].answer = '1,105';
-		changed.questions.push({
-			kind: 'choice',
-			number: 5,
-			text: 'What is the invented Sample Trail colour?',
-			choice: {
-				answer: 'teal',
-				distractors: ['amber', 'violet', 'scarlet'],
-				multiItem: false
-			}
-		});
 		persistQuiz({ db: api.db, quiz: changed });
 
 		const list = await listFor(api, cookie);

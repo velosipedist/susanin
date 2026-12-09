@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { loadQuizList, saveBlindReply } from '../src/lib/api.ts';
+import { loadQuizList, saveBlindDontKnow, saveBlindReply } from '../src/lib/api.ts';
 
 type Call = { path: string; init: RequestInit };
 
@@ -131,4 +131,25 @@ test('a rejected write retries with the same method and body', async () => {
 		assert.equal(attempt.init.method, 'PUT');
 		assert.deepEqual(JSON.parse(String(attempt.init.body)), { choices });
 	}
+});
+
+test("a Don't know write sends only the marker", async () => {
+	const path = '/api/quizzes/demo/blind-run/questions/2';
+	const run = {
+		code: 'demo',
+		name: 'Demo',
+		status: 'incomplete',
+		answered: 1,
+		total: 1,
+		questions: [],
+		replies: {},
+		dontKnow: [2]
+	};
+	installFetch((call) => (call.path === path ? json(run) : json({ error: 'unexpected' }, 500)));
+
+	assert.deepEqual(await saveBlindDontKnow('demo', 2), { status: 'ready', run });
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].init.method, 'PUT');
+	assert.deepEqual(JSON.parse(String(calls[0].init.body)), { dontKnow: true });
 });

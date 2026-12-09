@@ -8,9 +8,9 @@ once generated — three Distractors per Slot or per Slot-less Question.
 `quiz:persist` installs the file into one database. The two commands mirror the
 parse/persist split of the Tour pipeline ([ADR 0009](adr/0009-four-step-tour-installation.md)).
 Real quiz content stays in the gitignored `_local/` directory and is never
-committed; the decision records are [ADR 0010](adr/0010-quiz-rating-blind-runs.md)
-and, for progress-preserving re-persists,
-[ADR 0011](adr/0011-quiz-persist-keeps-progress.md).
+committed; the decision records are [ADR 0010](adr/0010-quiz-rating-blind-runs.md),
+[ADR 0011](adr/0011-quiz-persist-keeps-progress.md) for progress-preserving
+re-persists, and [ADR 0012](adr/0012-quiz-dont-know-resolution.md) for Don't know.
 
 ## Running the commands
 
@@ -170,16 +170,19 @@ their stable `number`:
    Slots, Options, replies and Feedback snapshot rows. Added Questions receive
    fresh deterministic Options and have no replies.
 5. Blind Runs and Feedback Runs survive. An incomplete Blind Run keeps its
-   surviving replies; a completed Blind Run stays completed and its Rating is
-   derived over the currently installed Questions, with reset and added
-   Questions counted as unanswered. Feedback Runs keep unaffected failed
-   Questions and replies; reset or removed Questions leave their snapshot, and
-   a Feedback Run whose snapshot becomes empty is deleted.
+   surviving replies and Don't know markers; a completed Blind Run stays
+   completed and its Rating is derived over the currently installed Questions,
+   with reset and added Questions counted as unanswered. A Don't know marker is
+   a reply: text and Distractor edits keep it on a kept Question, while a reset
+   or removed Question loses it. Feedback Runs keep unaffected failed Questions
+   and replies; reset or removed Questions leave their snapshot, and a Feedback
+   Run whose snapshot becomes empty is deleted.
 6. A completed Blind Run that no longer covers every current Question gets a
    continuation open Blind Run, seeded with the completed run's surviving
-   replies, when the Account has no open Blind Run. An existing open run,
-   including an empty Start-over run, is never seeded, merged or replaced. The
-   completed result stays until the continuation's first reply.
+   replies and Don't know markers, when the Account has no open Blind Run. An
+   existing open run, including an empty Start-over run, is never seeded, merged
+   or replaced. The completed result stays until the continuation's first
+   reply.
 7. Other Quizzes' content and progress, Accounts, Group memberships and invite
    attempts are never touched.
 
@@ -209,20 +212,26 @@ otherwise), and two icon buttons whose labels stay neutral and whose progress
 rings are blue:
 
 - **Quiz Run** starts or resumes a Blind Run. It shows a circular progress ring
-  when the run has at least one reply, and a play icon when there is no run or
-  the last Blind Run is complete.
+  when the run has at least one reply or Don't know marker, and a play icon when
+  there is no run or the last Blind Run is complete.
 - **Learn** starts or resumes a Feedback Run. It is hidden unless the latest
   Blind Result has failures or a Feedback Run is in progress; its ring follows
   the same rule.
+
+In the list summary a Don't know marker counts as an answered, failed Question.
+An open run holding only markers is still the current run and shows incomplete;
+its markers count toward the answered total and progress ring, and a completed
+result whose only failures are markers still offers Learn. The Rating counts a
+marker as wrong, never as right.
 
 On every entrance to either run mode — a **Blind Run** (Quiz Run) or a
 **Feedback Run** (Learn) — the app shuffles each Question's whole-answer
 Options and each Slot's Options independently. A new run, a resumed run,
 reopening the run from the Quiz list and **Start over** all count as entrances.
 Within an entrance the order stays fixed: moving between Questions, using Back
-or Skip, saving a reply, retrying a failed save and revealing a Feedback result
-never regenerate it. A–D labels follow the displayed order, and replies are
-matched by Option id, so a saved choice stays selected at its shuffled
+or Don't know, saving a reply, retrying a failed save and revealing a Feedback
+result never regenerate it. A–D labels follow the displayed order, and replies
+are matched by Option id, so a saved choice stays selected at its shuffled
 position. Shuffling is presentation-only: stored Option order, API payload
 order and grading stay unchanged.
 
@@ -233,15 +242,27 @@ Option auto-advances focus to the next unfilled blank, and Next is never
 disabled: while blanks remain it moves focus to the next unfilled blank; once all
 blanks are filled it navigates. A Slot-less Question has no slot-focus step;
 Next stays disabled until its one Option is chosen, then navigates normally.
-Next always targets the next unanswered Question, so skipped Questions are
-revisited. Once the last unanswered Question is fully answered, the button
+
+Every Question's bottom nav also offers **Don't know** in place of Skip. It is a
+reply, not navigation: it resolves the Question as a deliberate failure without
+choosing an Option, discards any partial Slot picks, and advances to the next
+unresolved Question; on the last unresolved Question it opens the Finish
+confirmation. A marked Question shows the button pressed, with no extra hint.
+Choosing an Option unpresses it, and pressing Don't know again clears the local
+picks and advances. A complete answer chosen after the marker replaces it when
+committed by Next, Back or leaving, and is then graded normally. The marker is
+stored immediately, so an interrupted run resumes with it intact; pressing Don't
+know when the Question is already marked keeps the same marker.
+
+Next always targets the next unresolved Question, so unanswered Questions are
+revisited. Once the last unresolved Question is answered or marked, the button
 reads Finish and asks for confirmation. Interrupting is always safe — every
 reply is stored immediately and the run resumes where it left off — but results
-and the Rating appear only once every Question is answered. Starting a retry
-after a completed Blind Run replaces the previous Blind Result once the retry's
-first reply is confirmed; until then nothing changes. An existing Feedback Run
-survives a blind retry untouched; the new Blind Run's completion is what
-deletes it.
+and the Rating appear only once every Question is answered or marked. Starting a
+retry after a completed Blind Run replaces the previous Blind Result once the
+retry's first reply is confirmed; until then nothing changes. An existing
+Feedback Run survives a blind retry untouched; the new Blind Run's completion is
+what deletes it.
 
 A content re-persist keeps progress for Questions whose correct-answer structure
 did not change. Text and Distractor edits leave replies in place; a changed
@@ -257,11 +278,13 @@ replaces the old completed result and Rating. An existing open run, including
 an empty Start-over run, is left untouched and never seeded.
 
 The **Blind results** screen shows counts only — how many Questions were
-answered right and how many failed — never which ones. With failures it offers
+answered right and how many failed — never which ones. A Question marked Don't
+know counts as failed, with no separate category. With failures it offers
 "Learn Failures" and Back; with none, Back only.
 
-A **Feedback Run** practices the Questions failed in the latest Blind Result.
-A slotted Question uses the same blank-filling flow; a Slot-less Question shows
+A **Feedback Run** practices the Questions failed in the latest Blind Result,
+including Questions marked Don't know. A slotted Question uses the same
+blank-filling flow; a Slot-less Question shows
 its four whole-answer Options and submits one choice. Submitting reveals the
 result: green when every Slot is right, red/green per Slot otherwise; for a
 Slot-less Question the single answer is green or red and the correct whole answer

@@ -24,6 +24,7 @@ import {
 	choiceSlot,
 	findQuiz,
 	loadBlindReplies,
+	loadDontKnowQuestionNumbers,
 	loadStoredQuestions,
 	questionCorrect,
 	repliesByQuestion,
@@ -116,9 +117,9 @@ function loadSnapshotQuestionIds(db: SusaninDatabase, runId: number): number[] {
 }
 
 /**
- * The Questions failed in a completed Blind Result: any Question with a wrong
- * Slot. A missing reply is treated as failed so a corrupt baseline never
- * silently drops practice material.
+ * The Questions failed in a completed Blind Result: any Don't know marker or
+ * Question with a wrong Slot. A missing reply is treated as failed so a corrupt
+ * baseline never silently drops practice material.
  */
 function failedQuestionIds(
 	db: SusaninDatabase,
@@ -126,12 +127,12 @@ function failedQuestionIds(
 	blindRunId: number
 ): number[] {
 	const replies = loadBlindReplies(db, blindRunId);
+	const marked = new Set(loadDontKnowQuestionNumbers(db, blindRunId));
 
 	return loadStoredQuestions(db, quizId)
 		.filter((question) => {
-			const choices = replies[String(question.number)] ?? [];
-			if (!replyChoicesComplete(question, choices)) return true;
-			return !questionCorrect(question, choices);
+			if (marked.has(question.number)) return true;
+			return !questionCorrect(question, replies[String(question.number)] ?? []);
 		})
 		.map((question) => question.id);
 }

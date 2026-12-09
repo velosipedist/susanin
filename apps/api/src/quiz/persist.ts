@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import type { SusaninDatabase } from '../db';
 import {
+	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
@@ -24,7 +25,12 @@ import {
 	type QuizSlotContent,
 	type QuizSlotsQuestion
 } from './format';
-import { loadStoredQuestions, type StoredOption, type StoredQuestion } from '../quiz-runs';
+import {
+	loadDontKnowsByRun,
+	loadStoredQuestions,
+	type StoredOption,
+	type StoredQuestion
+} from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
 type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
@@ -262,7 +268,7 @@ function distractorTextUpdates(
 
 type ReplyImpact = Pick<QuizPersistCounts, 'repliesKept' | 'repliesReset' | 'learnersLosingReply'>;
 
-/** Tallies kept and reset replies and the learners whose reply is reset. */
+/** Tallies kept and reset replies, including Don't know markers, and affected learners. */
 function readReplyImpact(
 	db: SusaninDatabase,
 	quizId: number,
@@ -272,6 +278,12 @@ function readReplyImpact(
 		.select({ questionId: blindReplyChoices.questionId, accountId: blindRuns.accountId })
 		.from(blindReplyChoices)
 		.innerJoin(blindRuns, eq(blindRuns.id, blindReplyChoices.runId))
+		.where(eq(blindRuns.quizId, quizId))
+		.all();
+	const blindMarkers = db
+		.select({ questionId: blindDontKnows.questionId, accountId: blindRuns.accountId })
+		.from(blindDontKnows)
+		.innerJoin(blindRuns, eq(blindRuns.id, blindDontKnows.runId))
 		.where(eq(blindRuns.quizId, quizId))
 		.all();
 	const feedback = db
@@ -285,7 +297,7 @@ function readReplyImpact(
 	let repliesReset = 0;
 	const learnersLosingReply = new Set<number>();
 
-	for (const reply of [...blind, ...feedback]) {
+	for (const reply of [...blind, ...blindMarkers, ...feedback]) {
 		if (!lostQuestionIds.has(reply.questionId)) {
 			repliesKept += 1;
 			continue;
@@ -372,13 +384,23 @@ function readContinuationImpact(
 	if (completedRunByAccount.size === 0) return { seeds: [], completedResultsMissingAnswers: 0 };
 
 	const coverage = currentQuestionCoverage(changes);
-	const replyCounts = completedReplyCounts(db, [...completedRunByAccount.values()]);
+	const completedRunIds = [...completedRunByAccount.values()];
+	const replyCounts = completedReplyCounts(db, completedRunIds);
+	const markers = loadDontKnowsByRun(db, completedRunIds);
 
 	const seeds: ContinuationSeed[] = [];
 	let completedResultsMissingAnswers = 0;
 
 	for (const [accountId, completedRunId] of completedRunByAccount) {
-		if (completedResultCoversQuestions(coverage, replyCounts.get(completedRunId))) continue;
+		if (
+			completedResultCoversQuestions(
+				coverage,
+				replyCounts.get(completedRunId),
+				markers.get(completedRunId)
+			)
+		) {
+			continue;
+		}
 
 		completedResultsMissingAnswers += 1;
 		if (!accountsWithOpenRun.has(accountId)) {
@@ -416,14 +438,17 @@ function currentQuestionCoverage(changes: readonly QuizQuestionChange[]): Curren
 	return { hasAddedOrResetQuestion, questions };
 }
 
-/** Whether a completed result holds a full reply for every current Question. */
+/** Whether a completed result holds a full reply or marker for every current Question. */
 function completedResultCoversQuestions(
 	coverage: CurrentQuestionCoverage,
-	replyCounts: ReadonlyMap<number, number> | undefined
+	replyCounts: ReadonlyMap<number, number> | undefined,
+	markers: ReadonlySet<number> | undefined
 ): boolean {
 	if (coverage.hasAddedOrResetQuestion) return false;
 	return coverage.questions.every(
-		(question) => (replyCounts?.get(question.questionId) ?? 0) >= question.expectedReplies
+		(question) =>
+			(markers?.has(question.questionId) ?? false) ||
+			(replyCounts?.get(question.questionId) ?? 0) >= question.expectedReplies
 	);
 }
 
@@ -510,10 +535,10 @@ export class QuizNotPlayableError extends Error {
  * added Questions have no replies; removed Questions are deleted. Blind Runs
  * and Feedback Runs survive, with Feedback Runs pruned or removed only when
  * their snapshot loses Questions. A completed result that no longer covers every
- * current Question gets a continuation open run with its surviving replies when
- * the Account has no open run; the completed result itself stays until the
- * continuation's first reply. Other Quizzes, Accounts, Group memberships and
- * Tour content are never touched.
+ * current Question gets a continuation open run with its surviving replies and
+ * Don't know markers when the Account has no open run; the completed result
+ * itself stays until the continuation's first reply. Other Quizzes, Accounts,
+ * Group memberships and Tour content are never touched.
  */
 export function persistQuiz(input: {
 	db: SusaninDatabase;
@@ -550,6 +575,9 @@ export function persistQuiz(input: {
 		}
 
 		if (plan.resetQuestionIds.length > 0) {
+			tx.delete(blindDontKnows)
+				.where(inArray(blindDontKnows.questionId, plan.resetQuestionIds))
+				.run();
 			tx.delete(feedbackRunQuestions)
 				.where(inArray(feedbackRunQuestions.questionId, plan.resetQuestionIds))
 				.run();
@@ -573,8 +601,9 @@ export function persistQuiz(input: {
 
 /**
  * Inserts each continuation open run directly and copies the completed result's
- * surviving replies. It never goes through the reply API, so the old completed
- * result stays until the learner confirms the continuation's first reply.
+ * surviving replies and Don't know markers. It never goes through the reply API,
+ * so the old completed result stays until the learner confirms the continuation's
+ * first reply.
  */
 function seedContinuations(
 	tx: QuizWriter,
@@ -610,6 +639,18 @@ function seedContinuations(
 		for (const reply of replies) {
 			tx.insert(blindReplyChoices)
 				.values({ runId: continuation.id, ...reply })
+				.run();
+		}
+
+		const markers = tx
+			.select({ questionId: blindDontKnows.questionId })
+			.from(blindDontKnows)
+			.where(eq(blindDontKnows.runId, seed.completedRunId))
+			.all();
+
+		for (const marker of markers) {
+			tx.insert(blindDontKnows)
+				.values({ runId: continuation.id, questionId: marker.questionId })
 				.run();
 		}
 	}

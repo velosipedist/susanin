@@ -8,8 +8,10 @@
 		focusedSlotPosition,
 		nextReady,
 		nextUnansweredIndex,
+		questionAnswered,
 		replyChoicesComplete,
 		runProgressFraction,
+		type QuizBlindRunView,
 		type QuizFeedbackReveals,
 		type QuizFeedbackRunView,
 		type QuizOptionView,
@@ -23,6 +25,7 @@
 		finishBlindRun,
 		finishFeedbackRun,
 		restartBlindRun,
+		saveBlindDontKnow,
 		saveBlindReply,
 		saveFeedbackReply,
 		startBlindRun,
@@ -46,7 +49,7 @@
 	let { mode, code }: { mode: Mode; code: string } = $props();
 
 	let load = $state<RunLoad | null>(null);
-	let run = $state<QuizRunView | QuizFeedbackRunView | null>(null);
+	let run = $state<QuizBlindRunView | QuizFeedbackRunView | null>(null);
 	let display = $state<QuizDisplay | null>(null);
 	let replies = $state<QuizRunReplies>({});
 	let reveals = $state<QuizFeedbackReveals>({});
@@ -72,6 +75,7 @@
 	});
 
 	const question = $derived(run ? (run.questions[index] ?? null) : null);
+	const dontKnow = $derived(run !== null && 'dontKnow' in run ? run.dontKnow : []);
 	const answered = $derived(run ? answeredFlags(run, replies) : []);
 	const answeredCount = $derived(answered.filter(Boolean).length);
 	const total = $derived(run?.questions.length ?? 0);
@@ -83,6 +87,8 @@
 	const currentReveal = $derived(
 		question && mode === 'feedback' ? (reveals[String(question.number)] ?? null) : null
 	);
+	const storedMarked = $derived(question ? dontKnow.includes(question.number) : false);
+	const dontKnowPressed = $derived(storedMarked && currentChoices.length === 0);
 	const emptyDisplaySet: QuizDisplayOptionSet = { options: [], chosenText: '', feedback: null };
 
 	function displaySetFor(slot: number | null): QuizDisplayOptionSet {
@@ -98,7 +104,9 @@
 	const visibleSlot = $derived(question ? focusedSlotPosition(question, activeSlot) : null);
 	const visibleOptions = $derived(displaySetFor(visibleSlot).options);
 	const nextLabel = $derived(allAnswered ? 'Finish' : 'Next');
-	const nextDisabled = $derived(question !== null && !nextReady(question, currentChoices));
+	const nextDisabled = $derived(
+		question !== null && !nextReady(question, currentChoices) && !storedMarked
+	);
 
 	function loadMessage(status: RunLoad['status'] | null): string {
 		if (!status) return 'Loading your Quiz Run…';
@@ -112,23 +120,31 @@
 		return statusMessage(status, 'Loading your Quiz Run…');
 	}
 
-	function answeredFlags(current: QuizRunView, currentReplies: QuizRunReplies): boolean[] {
+	function answeredFlags(
+		current: QuizRunView,
+		currentReplies: QuizRunReplies,
+		markedNumbers: number[] = dontKnow
+	): boolean[] {
 		if (mode === 'feedback') {
 			return current.questions.map((item) => reveals[String(item.number)] !== undefined);
 		}
 		return current.questions.map((item) =>
-			replyChoicesComplete(item, currentReplies[String(item.number)] ?? [])
+			questionAnswered(
+				item,
+				currentReplies[String(item.number)] ?? [],
+				markedNumbers.includes(item.number)
+			)
 		);
 	}
 
-	function applyRun(next: QuizRunView | QuizFeedbackRunView) {
+	function applyRun(next: QuizBlindRunView | QuizFeedbackRunView) {
 		run = next;
 		replies = next.replies;
 		reveals = mode === 'feedback' && 'reveals' in next ? next.reveals : {};
 		finished = null;
 	}
 
-	function adoptRun(next: QuizRunView | QuizFeedbackRunView) {
+	function adoptRun(next: QuizBlindRunView | QuizFeedbackRunView) {
 		applyRun(next);
 		display = createQuizDisplay(next.questions);
 		error = '';
@@ -195,10 +211,16 @@
 		return empty[0] ?? null;
 	}
 
+	/** Whether the stored run already resolves this Question with Don't know. */
+	function hasMarker(item: QuizQuestionView): boolean {
+		return dontKnow.includes(item.number);
+	}
+
 	/** Focuses the next unfilled Slot or asks for a whole answer; false when not ready. */
 	function ensureAnswered(): boolean {
 		const item = question;
 		if (!item) return false;
+		if (hasMarker(item)) return true;
 
 		if (item.slots.length > 0) {
 			const empty = unfilledSlots(item, currentChoices);
@@ -259,19 +281,26 @@
 		}
 	}
 
-	/** Saves the current Blind Question when it is fully answered; partial ones stay local. */
+	/**
+	 * Saves the current Blind Question when it is fully answered; partial picks on
+	 * a marked Question are discarded so the marker stays the committed reply.
+	 */
 	async function saveBlindQuestion(): Promise<boolean> {
 		const item = question;
 		if (!run || !item) return false;
 
 		const choices = replies[String(item.number)] ?? [];
-		if (!replyChoicesComplete(item, choices)) return true;
+		if (!replyChoicesComplete(item, choices)) {
+			if (hasMarker(item) && choices.length > 0) {
+				replies = { ...replies, [String(item.number)]: [] };
+			}
+			return true;
+		}
 
 		const result = await saveBlindReply(run.code, item.number, choices);
 
 		if (result.status === 'ready') {
-			run = result.run;
-			replies = result.run.replies;
+			applyRun(result.run);
 			return true;
 		}
 
@@ -280,7 +309,6 @@
 	}
 
 	async function ensureBlindSaved(): Promise<boolean> {
-		if (!currentComplete) return true;
 		busy = true;
 		const saved = await saveBlindQuestion();
 		busy = false;
@@ -358,12 +386,34 @@
 		openQuestion(index - 1);
 	}
 
-	async function skip() {
-		if (!run || busy || allAnswered) return;
-		const saved = await ensureBlindSaved();
-		if (!saved) return;
+	/** Resolves the current Blind Question as Don't know, discarding local picks. */
+	async function markDontKnow() {
+		const item = question;
+		if (!run || !item || busy) return;
 
-		const flags = answeredFlags(run, replies);
+		const alreadyMarked = hasMarker(item);
+		replies = { ...replies, [String(item.number)]: [] };
+		error = '';
+		promptOptions = false;
+
+		if (!alreadyMarked) {
+			busy = true;
+			const result = await saveBlindDontKnow(run.code, item.number);
+			busy = false;
+
+			if (result.status !== 'ready') {
+				error = replyFailure(result.status);
+				return;
+			}
+			applyRun(result.run);
+		}
+
+		const flags = answeredFlags(run, replies, dontKnow);
+		if (finishReady(flags)) {
+			showFinish = true;
+			return;
+		}
+
 		const nextIndex = nextUnansweredIndex(run.questions.length, index, flags);
 		if (nextIndex !== null) openQuestion(nextIndex);
 	}
@@ -591,9 +641,16 @@
 		>
 			Back
 		</button>
-		{#if mode === 'blind' && !allAnswered}
-			<button class="nav-skip" type="button" disabled={busy} onclick={() => void skip()}>
-				Skip
+		{#if mode === 'blind'}
+			<button
+				class="nav-dont-know"
+				class:nav-dont-know-marked={dontKnowPressed}
+				type="button"
+				aria-pressed={dontKnowPressed}
+				disabled={busy}
+				onclick={() => void markDontKnow()}
+			>
+				Don't know
 			</button>
 		{/if}
 		<button
@@ -937,7 +994,7 @@
 	}
 
 	.nav-back,
-	.nav-skip,
+	.nav-dont-know,
 	.nav-next {
 		border-radius: 14px;
 		padding: 0.8rem 0.9rem;
@@ -959,11 +1016,17 @@
 		cursor: default;
 	}
 
-	.nav-skip {
-		flex: 0 0 22%;
+	.nav-dont-know {
+		flex: 0 0 28%;
 		border: 1px solid #d9e1d4;
 		background: #fff;
 		color: #5f6f63;
+	}
+
+	.nav-dont-know-marked {
+		border-color: #2f5fa8;
+		background: #eef3fc;
+		color: #1e3f74;
 	}
 
 	.nav-next {
@@ -973,7 +1036,7 @@
 		color: #fff;
 	}
 
-	.nav-skip:disabled {
+	.nav-dont-know:disabled {
 		opacity: 0.7;
 		cursor: progress;
 	}

@@ -97,14 +97,19 @@ const verdictsSchema = z.object({
 	verdicts: z.record(z.string(), z.enum(FIELD_STATE_VALUES))
 });
 
-const quizReplySchema = z.object({
-	choices: z.array(
-		z.object({
-			slot: z.number().int().positive().nullable(),
-			optionId: z.number().int().positive()
-		})
-	)
+const quizReplyChoiceSchema = z.object({
+	slot: z.number().int().positive().nullable(),
+	optionId: z.number().int().positive()
 });
+
+const quizReplySchema = z.object({
+	choices: z.array(quizReplyChoiceSchema)
+});
+
+const blindReplySchema = z.union([
+	quizReplySchema,
+	z.object({ dontKnow: z.literal(true) })
+]);
 
 const sectionOrderSchema = z.object({
 	topicIds: z.array(z.number().int().positive())
@@ -248,7 +253,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'question-not-found' }, 404);
 		}
 
-		const parsed = quizReplySchema.safeParse(await readJson(c.req.raw));
+		const parsed = blindReplySchema.safeParse(await readJson(c.req.raw));
 		if (!parsed.success) {
 			return c.json({ error: 'invalid-reply' }, 400);
 		}
@@ -257,7 +262,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			accountId: learner.account.id,
 			code: c.req.param('code'),
 			questionNumber,
-			choices: parsed.data.choices
+			choices: 'choices' in parsed.data ? parsed.data.choices : [],
+			dontKnow: 'dontKnow' in parsed.data
 		});
 		return runResponse(c, result);
 	});
