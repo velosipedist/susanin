@@ -91,17 +91,22 @@ export function createQuizDisplay(
 ): QuizDisplay {
 	const optionOrders = new Map<string, readonly QuizOptionView[]>();
 
+	function setShuffledOptions(
+		questionNumber: number,
+		slot: number | null,
+		options: readonly QuizOptionView[]
+	): void {
+		optionOrders.set(optionKey(questionNumber, slot), shuffleOptions(options, random));
+	}
+
 	for (const question of questions) {
 		if (question.slots.length === 0) {
-			optionOrders.set(optionKey(question.number, null), shuffleOptions(question.options, random));
+			setShuffledOptions(question.number, null, question.options);
 			continue;
 		}
 
 		for (const slot of question.slots) {
-			optionOrders.set(
-				optionKey(question.number, slot.position),
-				shuffleOptions(slot.options, random)
-			);
+			setShuffledOptions(question.number, slot.position, slot.options);
 		}
 	}
 

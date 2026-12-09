@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { QuizFeedbackReveal, QuizOptionView, QuizQuestionView } from '@susanin/shared';
-import { createQuizDisplay } from '../src/lib/quiz-display.ts';
+import { createQuizDisplay, type QuizDisplayOptionSet } from '../src/lib/quiz-display.ts';
 
 function option(id: number, text: string): QuizOptionView {
 	return { id, text };
@@ -13,8 +13,12 @@ function sequence(...values: number[]): () => number {
 	return () => values[index++] ?? 0;
 }
 
-function optionIds(displayed: readonly QuizOptionView[]): number[] {
-	return displayed.map((candidate) => candidate.id);
+function optionIds(options: readonly QuizOptionView[]): number[] {
+	return options.map((candidate) => candidate.id);
+}
+
+function displayedOptionIds(set: QuizDisplayOptionSet): number[] {
+	return optionIds(set.options.map((displayed) => displayed.option));
 }
 
 const wholeQuestion: QuizQuestionView = {
@@ -98,14 +102,9 @@ test('the same Question and Slot keep one order within a display session', () =>
 		choices: [{ slot: null, correct: true, correctOptionId: null }]
 	});
 
-	assert.deepEqual(optionIds(second.options.map((displayed) => displayed.option)), [
-		73, 71, 72, 74
-	]);
-	assert.deepEqual(
-		second.options.map((displayed) => displayed.letter),
-		first.options.map((displayed) => displayed.letter)
-	);
-	assert.deepEqual(optionIds(display.optionsFor(7, null)), [73, 71, 72, 74]);
+	assert.deepEqual(displayedOptionIds(first), [73, 71, 72, 74]);
+	assert.deepEqual(displayedOptionIds(second), displayedOptionIds(first));
+	assert.deepEqual(optionIds(display.optionsFor(7, null)), displayedOptionIds(first));
 	assert.deepEqual(display.optionsFor(3, null), []);
 	assert.deepEqual(display.optionsFor(7, 1), []);
 });
@@ -130,9 +129,7 @@ test('A–D labels follow the displayed index, not the stored Option position', 
 
 	const whole = display.resolve(7, null, [], null);
 
-	assert.deepEqual(optionIds(whole.options.map((displayed) => displayed.option)), [
-		72, 73, 74, 71
-	]);
+	assert.deepEqual(displayedOptionIds(whole), [72, 73, 74, 71]);
 	assert.deepEqual(
 		whole.options.map((displayed) => displayed.letter),
 		['A', 'B', 'C', 'D']
@@ -152,9 +149,7 @@ test('resumed replies resolve chosen text by Option id in every shuffled Slot sh
 	);
 
 	const whole = display.resolve(7, null, [{ slot: null, optionId: 73 }], null);
-	assert.deepEqual(optionIds(whole.options.map((displayed) => displayed.option)), [
-		72, 73, 74, 71
-	]);
+	assert.deepEqual(displayedOptionIds(whole), [72, 73, 74, 71]);
 	assert.equal(whole.chosenText, '1901');
 	assert.deepEqual(
 		whole.options.map((displayed) => displayed.chosen),
@@ -190,9 +185,7 @@ test('Feedback marks a chosen correct Option as correct after reordering', () =>
 
 	const set = display.resolve(7, null, choices, reveal);
 
-	assert.deepEqual(optionIds(set.options.map((displayed) => displayed.option)), [
-		72, 73, 74, 71
-	]);
+	assert.deepEqual(displayedOptionIds(set), [72, 73, 74, 71]);
 	assert.equal(set.chosenText, '1901');
 	assert.equal(set.feedback, 'correct');
 	assert.deepEqual(
@@ -214,9 +207,7 @@ test('Feedback resolves a chosen wrong Option and the revealed correct Option by
 	};
 
 	const whole = display.resolve(7, null, wholeChoices, wholeReveal);
-	assert.deepEqual(optionIds(whole.options.map((displayed) => displayed.option)), [
-		72, 73, 74, 71
-	]);
+	assert.deepEqual(displayedOptionIds(whole), [72, 73, 74, 71]);
 	assert.equal(whole.chosenText, '1898');
 	assert.equal(whole.feedback, 'wrong');
 	assert.deepEqual(
@@ -245,9 +236,7 @@ test('Feedback resolves a chosen wrong Option and the revealed correct Option by
 	);
 
 	const secondSlot = display.resolve(3, 2, slotChoices, slotReveal);
-	assert.deepEqual(optionIds(secondSlot.options.map((displayed) => displayed.option)), [
-		42, 43, 44, 41
-	]);
+	assert.deepEqual(displayedOptionIds(secondSlot), [42, 43, 44, 41]);
 	assert.equal(secondSlot.chosenText, '1902');
 	assert.equal(secondSlot.feedback, 'wrong');
 	assert.deepEqual(
