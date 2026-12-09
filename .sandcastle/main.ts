@@ -175,11 +175,12 @@ const MODELS = {
 // Hooks run inside the sandbox when it starts, before the first agent run.
 // pnpm install ensures the sandbox has fresh dependencies.
 //
-// CI=true keeps pnpm non-interactive. pnpm otherwise aborts when it has to
-// change node_modules without a TTY (e.g.
-// ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY).
+// CI=true keeps pnpm non-interactive. Without it, pnpm aborts when it has to
+// recreate node_modules without a TTY (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY).
 const hooks = {
-  sandbox: { onSandboxReady: [{ command: "CI=true pnpm install" }] },
+  sandbox: {
+    onSandboxReady: [{ command: "CI=true pnpm install 1>&2" }],
+  },
 };
 
 // ---------------------------------------------------------------------------
