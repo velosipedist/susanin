@@ -33,7 +33,7 @@ import {
 } from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
-type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
+export type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
 
 /** The content and learner-progress impact of one persist. */
 export type QuizPersistCounts = {
@@ -57,7 +57,7 @@ export type QuizPersistReport = QuizPersistCounts & {
 	questions: number;
 };
 
-type OptionTextUpdate = { optionId: number; text: string };
+export type OptionTextUpdate = { optionId: number; text: string };
 
 type AddedQuestionChange = { action: 'added'; question: QuizQuestion };
 
@@ -90,6 +90,16 @@ export type QuizPersistPlan = {
 	feedbackRunIdsToRemove: number[];
 	continuationSeeds: ContinuationSeed[];
 };
+
+/** Whether an installed Quiz carries the Admin-touched flag; a missing Quiz is unflagged. */
+export function isQuizAdminTouched(db: SusaninDatabase, code: string): boolean {
+	const stored = db
+		.select({ adminTouched: quizzes.adminTouched })
+		.from(quizzes)
+		.where(eq(quizzes.code, code))
+		.get();
+	return stored?.adminTouched ?? false;
+}
 
 /**
  * Reads the stored Quiz and classifies every file Question by stable `number`.
@@ -180,7 +190,7 @@ function slotSets(question: QuizShorthandQuestion | QuizSlotsQuestion): QuizSlot
 }
 
 /** The single correct Option of a well-formed four-Option set, or null. */
-function correctOption(options: readonly StoredOption[]): StoredOption | null {
+export function correctOption(options: readonly StoredOption[]): StoredOption | null {
 	if (options.length !== OPTIONS_PER_SET) return null;
 	const correct = options.filter((option) => option.isCorrect);
 	return correct.length === 1 ? correct[0] : null;
@@ -243,7 +253,7 @@ function buildKeptChange(
  * Matches the stored Distractors to the new texts where possible and rewrites
  * only the unmatched rows, so every retained Option keeps its id and position.
  */
-function distractorTextUpdates(
+export function distractorTextUpdates(
 	storedOptions: readonly StoredOption[],
 	newTexts: readonly string[]
 ): OptionTextUpdate[] {
@@ -537,8 +547,9 @@ export class QuizNotPlayableError extends Error {
  * their snapshot loses Questions. A completed result that no longer covers every
  * current Question gets a continuation open run with its surviving replies and
  * Don't know markers when the Account has no open run; the completed result
- * itself stays until the continuation's first reply. Other Quizzes, Accounts,
- * Group memberships and Tour content are never touched.
+ * itself stays until the continuation's first reply. The Quiz's `admin_touched`
+ * flag clears in the same transaction as the content write. Other Quizzes,
+ * Accounts, Group memberships and Tour content are never touched.
  */
 export function persistQuiz(input: {
 	db: SusaninDatabase;
@@ -574,20 +585,7 @@ export function persistQuiz(input: {
 			}
 		}
 
-		if (plan.resetQuestionIds.length > 0) {
-			tx.delete(blindDontKnows)
-				.where(inArray(blindDontKnows.questionId, plan.resetQuestionIds))
-				.run();
-			tx.delete(feedbackRunQuestions)
-				.where(inArray(feedbackRunQuestions.questionId, plan.resetQuestionIds))
-				.run();
-		}
-		if (plan.feedbackRunIdsToRemove.length > 0) {
-			tx.delete(feedbackRuns)
-				.where(inArray(feedbackRuns.id, plan.feedbackRunIdsToRemove))
-				.run();
-		}
-
+		deleteResetQuestionProgress(tx, plan.resetQuestionIds, plan.feedbackRunIdsToRemove);
 		seedContinuations(tx, quizId, plan.continuationSeeds, startedAt);
 	});
 
@@ -600,12 +598,37 @@ export function persistQuiz(input: {
 }
 
 /**
+ * Clears Don't know markers and Feedback snapshot rows for Questions that
+ * reset, and deletes Feedback Runs whose snapshot becomes empty. Reply choices
+ * cascade from the Option rows the reset replaces.
+ */
+export function deleteResetQuestionProgress(
+	tx: QuizWriter,
+	questionIds: readonly number[],
+	feedbackRunIdsToRemove: readonly number[]
+): void {
+	if (questionIds.length > 0) {
+		tx.delete(blindDontKnows)
+			.where(inArray(blindDontKnows.questionId, [...questionIds]))
+			.run();
+		tx.delete(feedbackRunQuestions)
+			.where(inArray(feedbackRunQuestions.questionId, [...questionIds]))
+			.run();
+	}
+	if (feedbackRunIdsToRemove.length > 0) {
+		tx.delete(feedbackRuns)
+			.where(inArray(feedbackRuns.id, [...feedbackRunIdsToRemove]))
+			.run();
+	}
+}
+
+/**
  * Inserts each continuation open run directly and copies the completed result's
  * surviving replies and Don't know markers. It never goes through the reply API,
  * so the old completed result stays until the learner confirms the continuation's
  * first reply.
  */
-function seedContinuations(
+export function seedContinuations(
 	tx: QuizWriter,
 	quizId: number,
 	seeds: readonly ContinuationSeed[],
@@ -659,13 +682,16 @@ function seedContinuations(
 function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
 	const existing = tx.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, quiz.code)).get();
 	if (existing) {
-		tx.update(quizzes).set({ name: quiz.name }).where(eq(quizzes.id, existing.id)).run();
+		tx.update(quizzes)
+			.set({ name: quiz.name, adminTouched: false })
+			.where(eq(quizzes.id, existing.id))
+			.run();
 		return existing.id;
 	}
 
 	const inserted = tx
 		.insert(quizzes)
-		.values({ code: quiz.code, name: quiz.name })
+		.values({ code: quiz.code, name: quiz.name, adminTouched: false })
 		.returning({ id: quizzes.id })
 		.get();
 	if (!inserted) throw new Error(`Could not insert Quiz ${quiz.code}.`);
@@ -688,10 +714,15 @@ function updateKeptQuestion(tx: QuizWriter, change: KeptQuestionChange): void {
 	}
 }
 
+/** Deletes one Question's Slots and Options, cascading its replies. */
+export function deleteQuestionSets(tx: QuizWriter, questionId: number): void {
+	tx.delete(quizOptions).where(eq(quizOptions.questionId, questionId)).run();
+	tx.delete(quizSlots).where(eq(quizSlots.questionId, questionId)).run();
+}
+
 /** Replaces a reset Question's Slots and Options, cascading its replies. */
 function resetQuestion(tx: QuizWriter, quizCode: string, change: ResetQuestionChange): void {
-	tx.delete(quizOptions).where(eq(quizOptions.questionId, change.questionId)).run();
-	tx.delete(quizSlots).where(eq(quizSlots.questionId, change.questionId)).run();
+	deleteQuestionSets(tx, change.questionId);
 	tx.update(quizQuestions)
 		.set({ text: change.question.text })
 		.where(eq(quizQuestions.id, change.questionId))
@@ -754,7 +785,8 @@ function insertQuestionSets(
 	}
 }
 
-function insertOptions(
+/** Writes one Slot's or whole-answer Option set with deterministic positions. */
+export function insertOptions(
 	tx: QuizWriter,
 	input: {
 		quizCode: string;

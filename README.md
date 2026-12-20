@@ -9,18 +9,21 @@ and SSH tunnel (issues #14–#17), and the explicit-state rework (PRD #20,
 issues #21–#24): a real API over SQLite, Telegram Onboarding that remembers
 accounts, a signed session cookie for the Mini App, the B-layout learner home
 reading from the database, topic cards that write a complete card atomically,
-Learn new / Repeat gaps runs, the no-pagination Section list, and an admin
-dashboard behind Telegram OIDC sign-in with a section and topic editor whose
-save-time Keep/Reset choice protects graded progress — plus two named database
-instances (`--dev` / `--prod`), the four-step Tour installation pipeline, and no
-browser demo mode. Quizzes (PRD #47) add a root study hub, a global written-test
-list, persisted Blind Runs whose latest completed result determines the Quiz's
-Rating, and Feedback practice over exactly the failed Questions.
+Learn new / Repeat gaps runs, the no-pagination Section list, and an
+entity-first admin app behind Telegram OIDC sign-in whose Section and Topic
+editor protects graded progress with a save-time Keep/Reset choice — plus two
+named database instances (`--dev` / `--prod`), the four-step Tour installation
+pipeline, and no browser demo mode. Quizzes (PRD #47) add a root study hub, a
+global written-test list, persisted Blind Runs whose latest completed result
+determines the Quiz's Rating, and Feedback practice over exactly the failed
+Questions. The admin app also edits installed Quiz names, answers and
+Distractors behind an Admin-touched guard, and shows read-only Quiz monitoring.
 [ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
 [ADR 0009](docs/adr/0009-four-step-tour-installation.md),
-[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md) and
-[ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md) record the instance,
-installation and Quiz decisions.
+[ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md),
+[ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md) and
+[ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md) record the
+instance, installation, Quiz and admin-app decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
 [Manual E2E walkthrough](#manual-e2e-walkthrough).
@@ -43,8 +46,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
   installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; re-persisting
   keeps progress for Questions whose correct-answer structure did not change.
-  The file shape and every rerun rule are specified in
-  [docs/quiz-format.md](docs/quiz-format.md).
+  An Admin-touched Quiz (edited in the admin app) is guarded: persist writes
+  nothing until the operator interactively types its exact `quiz_code` on dev
+  or prod, and prod still also requires typing `prod`; a confirmed persist
+  clears the flag in the same transaction. The file shape and every rerun rule
+  are specified in [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
   whole-answer Option when it has no Slots, or **Don't know**, which resolves it
@@ -93,33 +99,58 @@ start with [Installing the Tour](#installing-the-tour) and the
   and sets the same signed session cookie as the Mini App.
 - Every `/api/admin/*` data route checks `ADMIN_IDS` (or the stored admin flag)
   on the request itself, so a signed-in non-admin gets 403 even on a direct call.
-- The dashboard lists every stored section in one table with topic count,
-  authored / not-applicable / empty field counts, and a status that marks a
-  section with no authored content.
-- Selecting a section name opens the editor: the section name, each topic's name
-  and side, and its six field texts are editable, and any field can be marked not
-  applicable or unmarked. **Review save** shows the changed section name, topics
-  and fields and writes only when confirmed. The API diffs the full draft; topic
-  names, field texts and not-applicable flags are content changes, while reorder,
-  side changes and a section rename are not. A content change to a topic that any
-  account has graded is refused with 409 carrying the affected topic ids and
-  learner count, and nothing is written; the editor then names those topics and
-  asks **Keep progress** or **Reset progress**. Keep writes the change and leaves
-  every verdict, while Reset writes it and returns every field of the affected
-  topics to Untouched for every account. A save with no graded field never asks.
-- Dragging a topic's handle writes the new route order immediately, so cards and
-  runs follow at once, and never asks about progress. **Add topic** appends a
-  topic with six empty fields and no side; it stays in the draft and produces no
-  card until a field is authored. **Delete** asks for confirmation; a topic that
-  any learner has graded first asks Keep or Reset, and the topic and its states
-  are removed either way.
-- The cohort map assigns each section to at most one group A–E, or leaves it
-  unassigned. Each group shows its section count; the split is bootstrapped at
-  installation and the counts never block a change.
-- The people list shows every account's Telegram id, display name, group and the
-  number of sections touched (at least one field state in that section). An admin
-  moves a learner between groups without touching progress, and grants or revokes
-  admin rights in-app; `ADMIN_IDS` still grants admin.
+- The home screen at `/admin/` is an entity-first directory of three minimal
+  tables with no counts or edit forms: **Sections** (number, name, group
+  select), **Quizzes** (display name, Quiz Code, Admin-touched indicator), and
+  **Learners** (display name and Group). Every screen or modal transition is its
+  own URL, so browser Back, refresh and deep links work; the concrete screens,
+  API, stats and validation rules are in [docs/admin-ui.md](docs/admin-ui.md)
+  and [ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md).
+- Selecting a Section opens `/admin/sections/[number]`: its number is read-only,
+  its name and group save from their own controls without a progress prompt, and
+  its Topics are listed in route order. Dragging a Topic's handle writes the new
+  order immediately, so cards and runs follow at once, and never asks about
+  progress. Selecting a Topic opens `/admin/topics/[id]`: its name, Side, six
+  Field texts and Marked not applicable states are editable. **Review save**
+  shows the changed content and writes only when confirmed. The API diffs the
+  full draft; Topic names, Field texts and not-applicable flags are content
+  changes, while reorder, side changes and a Section rename are not. A content
+  change to a Topic that any account has graded is refused with 409 carrying the
+  affected Topic ids and learner count, and nothing is written; the editor then
+  names those Topics and asks **Keep progress** or **Reset progress**. Keep
+  writes the change and leaves every verdict, while Reset writes it and returns
+  every field of the affected Topics to Untouched for every account. A save with
+  no graded field never asks.
+- Tour content lifecycle belongs to installation: there is no Add Topic or
+  Delete Topic control or API endpoint, there are always exactly six Fields per
+  Topic, and there is no Tour entity or screen — the Sections table is the Tour.
+- Selecting a Quiz opens `/admin/quizzes/[code]` for display-name editing, the
+  read-only Question list, and derived stats for every learner with a Group
+  (latest completed Blind Result, Rating, open Blind Run progress, latest
+  Feedback Run). Each Question opens
+  `/admin/quizzes/[code]/questions/[number]`, where only correct answers and
+  Distractor texts are editable; Question text, markers, Slot structure,
+  Question number and Quiz Code are read-only. Every Quiz admin save sets its
+  Admin-touched flag, even a no-op save, and learner activity never sets it. An
+  answer change resets only that Question's Blind and Feedback replies and
+  Don't know markers, rebuilds its Options, seeds continuation runs like
+  `quiz:persist`, and reports how many replies reset; a Distractor edit
+  updates Option rows in place and keeps Option ids and replies; a Quiz name
+  change resets no replies. There is no Quiz or Question create, delete or
+  renumber and no Slot add, remove or reorder.
+- Quiz monitoring is read-only. Selecting a learner on Quiz detail opens
+  `/admin/quizzes/[code]/learners/[telegramId]` with three blocks: latest
+  completed Blind Result, current open Blind Run, and latest Feedback Run, each
+  broken down per Question and per Slot. A Don't know Question has no chosen
+  Option and counts as failed; no attempt history exists or is shown. Selecting
+  a learner on the home Learners table opens the learner summary modal route
+  `/admin/learners/[telegramId]`, listing every Quiz's status, Rating and
+  Feedback status with links to that learner's Quiz stats detail.
+- The people list at `/admin/people` shows every account's Telegram id, display
+  name, group and the number of sections touched (at least one field state in
+  that section). An admin moves a learner between groups without touching
+  progress, and grants or revokes admin rights in-app; `ADMIN_IDS` still grants
+  admin.
 
 ## Architecture
 
@@ -168,7 +199,7 @@ Fill in `.env`:
 - `WEBAPP_URL` — the Mini App URL. Telegram accepts a Web App button only for a
   public HTTPS URL; with `http://localhost` the bot sends a plain browser button
   instead. Use an HTTPS tunnel URL to get the in-Telegram Mini App.
-- `ADMIN_IDS` — comma-separated Telegram ids that may open the admin dashboard.
+- `ADMIN_IDS` — comma-separated Telegram ids that may open the admin app.
 - `TELEGRAM_OIDC_CLIENT_ID` / `TELEGRAM_OIDC_CLIENT_SECRET` — from
   BotFather → your bot → **Login Widget**; leave both blank to disable admin
   login.
@@ -398,9 +429,15 @@ mode is gone, so there is no fake-account shortcut
    the whole answer and locks once submitted. Completing another Blind Run
    replaces the Rating and clears the old Feedback practice.
 6. **Check the admin side.** Sign in at <http://localhost:5174/admin/> with
-   real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app))
-   and verify the dashboard counts and the people list's touched-Section
-   counts.
+   real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app)).
+   The home directory should list Sections, Quizzes and Learners with no counts
+   or edit forms. Open a Section to edit its name or group and drag its Topics;
+   open a Topic to review and save its six Fields with the Keep/Reset prompt
+   when graded content changes (Topics cannot be added or deleted). Open a Quiz
+   to edit its display name and inspect learner stats, open a Question to edit
+   answers or Distractors, and verify the People screen and its touched-Section
+   counts. Any Quiz save should show it as Admin-touched on the home and Quiz
+   screens, and `quiz:persist` should then require typing its exact `quiz_code`.
 
 To rehearse first open again, run `pnpm db:init --wipe --dev`: every Account,
 Field State and Group membership is wiped, so the bot asks for the Invite Code
@@ -419,8 +456,9 @@ with committed migrations in `apps/api/drizzle/`:
   six-field invariant)
 - field states keyed by account/topic/field with `graded_at`; absence means
   Untouched, and a whole topic's verdicts are written in one transaction
-- quizzes (unique `quiz_code`, display name), quiz questions, Slots, and four
-  Options per Slot or per Slot-less Question, with exactly one correct Option
+- quizzes (unique `quiz_code`, display name, `admin_touched` flag), quiz
+  questions, Slots, and four Options per Slot or per Slot-less Question, with
+  exactly one correct Option
 - Blind Runs with one reply choice per Slot or whole answer, Don't know markers,
   and Feedback Runs with the failed Questions they snapshot and their write-once
   replies
@@ -601,12 +639,18 @@ assigns A–D labels by displayed order, while grading still uses Option
 identity. A changed `quiz_code` creates a different Quiz and leaves the old one
 untouched.
 
-Dev never prompts. On prod, persist shows exact counts of Questions kept (and
-edited), reset, added and removed, plus replies kept and reset, learners losing
-a reply, continuation open runs created, completed results left with missing
-answers, and Feedback Runs pruned or removed, and requires typing `prod`; any
-other answer or EOF aborts nonzero with nothing written. A missing or
-uninitialized database refuses and points at `db:init`.
+Dev never prompts for an unflagged Quiz. On prod, persist shows exact counts of
+Questions kept (and edited), reset, added and removed, plus replies kept and
+reset, learners losing a reply, continuation open runs created, completed results
+left with missing answers, and Feedback Runs pruned or removed, and requires
+typing `prod`; any other answer or EOF aborts nonzero with nothing written. If
+the Quiz is Admin-touched (edited in the admin app), persist writes nothing
+until the operator interactively types its exact `quiz_code`, on dev and prod;
+prod still also requires typing `prod`. A wrong value, EOF, or non-interactive
+stdin aborts nonzero with the database and flag unchanged; a confirmed persist
+applies the whole file under the rules above and clears `admin_touched` in the
+same transaction. A missing or uninitialized database refuses and points at
+`db:init`.
 
 ### First boot on the VPS
 
@@ -696,17 +740,25 @@ onboarding over HTTP (including a Groups-only database with empty Scope), the
 invite-code failure limit, persistent membership, `initData` validation, session
 rejection, the group-required rule, the home payload, the filled-section list,
 single-section cards, atomic whole-topic writes, multi-section run construction
-for Learn new and Repeat gaps, the admin OIDC round trip, dashboard counts,
-non-admin rejection, the cohort map with its unique section assignment, the
+for Learn new and Repeat gaps, the admin OIDC round trip, entity-first admin
+home lists (Sections cohort with unique assignment, Quizzes with the
+Admin-touched state, Learners), non-admin rejection on every admin route, the
 people list and touched-section counts, group moves with progress untouched,
-in-app promotion and demotion on the next request, the editor's load and diff
-rules (content changes versus reorder, side and rename), not-applicable fields
-disappearing from cards and progress, invalid drafts, the 409 refusal with its
-affected topics and learner count without writing anything, the Keep/Reset round
-trip with Reset clearing states across several learners and Keep preserving them,
-the no-prompt path for a reorder, side change or rename, appended empty topics
-producing no card, dragged order reaching cards at once, and deletion with and
-without states and its Keep/Reset gate.
+in-app promotion and demotion on the next request, Section detail and Topic
+detail loads, the editor's diff rules (content changes versus reorder, side and
+rename), not-applicable fields disappearing from cards and progress, invalid
+drafts, the 409 refusal with its affected topics and learner count without
+writing anything, the Keep/Reset round trip with Reset clearing states across
+several learners and Keep preserving them, the no-prompt path for a reorder,
+side change or rename, dragged order reaching cards at once, the removed Topic
+create and delete routes, Quiz name saves including no-op saves, learner
+activity never setting the flag, Question editor reads and answer/Distractor
+saves with validation, read-only field rejection, Option id and reply
+preservation, answer-change resets and continuation seeding, the learner roster
+and per-learner Quiz stats blocks including Don't know and unanswered after
+content changes, learner summary data, and admin auth 401/403 on the new
+routes. The admin SvelteKit app is checked by `svelte-check` (`pnpm typecheck`)
+and a production build (`pnpm build:admin`).
 
 The command entry points are tested as real subprocesses in temporary working
 directories:
@@ -743,8 +795,9 @@ directories:
   kept with a recomputed Rating, continuation runs seeded with surviving
   replies, other Quizzes untouched, missing Distractors pointing at
   `quiz:parse:distractors`, missing or uninitialized databases, dev without a
-  prompt, and the full prod summary and typed confirmation's
-  accept/reject/abort flows.
+  prompt, the full prod summary and typed confirmation's accept/reject/abort
+  flows, and the Admin-touched `quiz_code` guard on dev and prod including
+  non-TTY, EOF, wrong-code aborts and clearing the flag on confirmation.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
@@ -787,6 +840,6 @@ shapes.
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
-| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers and guarding Admin-touched Quizzes behind a typed `quiz_code` confirmation |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

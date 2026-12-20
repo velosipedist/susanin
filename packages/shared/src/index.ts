@@ -681,12 +681,6 @@ export type AdminSectionSaveResponse = {
 	draft: AdminSectionDraft;
 };
 
-/** An appended topic, with the six empty fields the database trigger created. */
-export type AdminTopicCreateResponse = {
-	ok: true;
-	topic: AdminDraftTopic;
-};
-
 /** Dragging sends the section's topic ids in their new route order. */
 export type AdminSectionOrderBody = {
 	topicIds: number[];
@@ -698,18 +692,225 @@ export type AdminSectionOrderResponse = {
 	draft: AdminSectionDraft;
 };
 
-/**
- * Deletion is gated like any content change: when the topic carries verdicts,
- * the request is refused until the caller answers Keep (false) or Reset (true).
- */
-export type AdminTopicDeleteBody = {
-	resetProgress?: boolean;
+/** One Quiz row in the admin home directory. */
+export type AdminQuizSummary = {
+	code: string;
+	name: string;
+	adminTouched: boolean;
 };
 
-/** A refused deletion. The topic and its states are still stored. */
-export type AdminTopicDeleteConflict = {
-	error: 'progress-affected';
-	affectedTopicIds: number[];
-	affectedLearners: number;
-	topicName: string;
+export type AdminQuizListResponse = {
+	quizzes: AdminQuizSummary[];
+};
+
+/** Read-only Question row in Quiz detail: Slot positions in order; empty means Slot-less. */
+export type AdminQuizQuestionSummary = {
+	number: number;
+	text: string;
+	slots: number[];
+};
+
+/** The latest completed Blind Result counters over the currently installed Questions. */
+export type AdminQuizBlindResult = {
+	right: number;
+	failed: number;
+	total: number;
+};
+
+/** Progress on the current open Blind Run; null when none is open. */
+export type AdminQuizOpenBlindRun = {
+	answered: number;
+	total: number;
+};
+
+/** The latest Feedback Run counters over its snapshot Questions; null when none exists. */
+export type AdminQuizFeedbackRun = {
+	right: number;
+	wrong: number;
+	total: number;
+};
+
+/** One learner row in the Quiz detail roster; stats are always derived on read. */
+export type AdminQuizLearnerRow = {
+	telegramId: number;
+	displayName: string;
+	group: Group;
+	rating: number | null;
+	blindResult: AdminQuizBlindResult | null;
+	openBlindRun: AdminQuizOpenBlindRun | null;
+	feedbackRun: AdminQuizFeedbackRun | null;
+};
+
+/** The Quiz overview with its read-only Question list and learner roster. */
+export type AdminQuizDetail = {
+	quiz: AdminQuizSummary;
+	questions: AdminQuizQuestionSummary[];
+	roster: AdminQuizLearnerRow[];
+};
+
+/** The body that saves a Quiz display name; the Quiz Code lives in the URL. */
+export type AdminQuizNameBody = {
+	name: string;
+};
+
+/** A saved Quiz display name; every save marks the Quiz admin-touched. */
+export type AdminQuizNameSaveResponse = {
+	ok: true;
+	quiz: AdminQuizSummary;
+};
+
+/** One editable answer set: a Slot, or the whole answer of a Slot-less Question. */
+export type AdminQuizQuestionAnswer = {
+	/** Slot position, or null for a Slot-less Question's whole answer. */
+	slot: number | null;
+	answer: string;
+	distractors: string[];
+};
+
+/** Read-only Question identity and shape plus its editable answers and Distractors. */
+export type AdminQuizQuestionEditor = {
+	quizCode: string;
+	number: number;
+	text: string;
+	markers: number[];
+	shape: 'slotted' | 'slot-less';
+	slotCount: number;
+	slots: number[];
+	answers: AdminQuizQuestionAnswer[];
+};
+
+/** The body that saves one Question's answers and Distractors; no read-only field is accepted. */
+export type AdminQuizQuestionSaveBody = {
+	answers: AdminQuizQuestionAnswer[];
+};
+
+/** A saved Question editor view and how many replies the save reset. */
+export type AdminQuizQuestionSaveResponse = {
+	ok: true;
+	question: AdminQuizQuestionEditor;
+	repliesReset: number;
+};
+
+/** Right/wrong state of one Slot (or the single whole answer) in a completed result. */
+export type AdminQuizAnswerMark = 'right' | 'wrong' | 'unanswered';
+
+/** One Slot's result, or a Slot-less Question's single whole-answer result with a null Slot. */
+export type AdminQuizSlotResult = {
+	slot: number | null;
+	chosenOption: string | null;
+	correctAnswer: string;
+	mark: AdminQuizAnswerMark;
+};
+
+/** One current Question in the latest completed Blind Result. */
+export type AdminQuizBlindResultQuestion = {
+	number: number;
+	text: string;
+	status: 'right' | 'wrong' | 'dont-know' | 'unanswered';
+	/** The completed run's timestamps are the stored timestamp context for each reply. */
+	startedAt: number;
+	completedAt: number | null;
+	slots: AdminQuizSlotResult[];
+};
+
+/** The latest completed Blind Result block over the currently installed Questions. */
+export type AdminQuizBlindResultBlock = {
+	right: number;
+	failed: number;
+	total: number;
+	rating: number | null;
+	startedAt: number;
+	completedAt: number | null;
+	questions: AdminQuizBlindResultQuestion[];
+};
+
+/** One chosen Option in the open Blind Run, without correctness. */
+export type AdminQuizOpenChoice = {
+	slot: number | null;
+	text: string;
+};
+
+/** One current Question in the open Blind Run; carries no right/wrong or correct answers. */
+export type AdminQuizOpenBlindRunQuestion = {
+	number: number;
+	text: string;
+	status: 'answered' | 'unanswered';
+	dontKnow: boolean;
+	choices: AdminQuizOpenChoice[];
+};
+
+/** The current open Blind Run block; null when no incomplete run exists. */
+export type AdminQuizOpenBlindRunBlock = {
+	answered: number;
+	total: number;
+	startedAt: number;
+	questions: AdminQuizOpenBlindRunQuestion[];
+};
+
+/** One snapshot Question in the latest Feedback Run. */
+export type AdminQuizFeedbackQuestion = {
+	number: number;
+	text: string;
+	status: 'right' | 'wrong' | 'unanswered';
+	slots: AdminQuizSlotResult[];
+};
+
+/** The latest Feedback Run block over its snapshot Questions. */
+export type AdminQuizFeedbackRunBlock = {
+	right: number;
+	wrong: number;
+	total: number;
+	startedAt: number;
+	completedAt: number | null;
+	questions: AdminQuizFeedbackQuestion[];
+};
+
+/** One learner's Quiz stats detail: three read-only blocks and no attempt history. */
+export type AdminQuizLearnerDetail = {
+	quiz: AdminQuizSummary;
+	learner: {
+		telegramId: number;
+		displayName: string;
+		group: Group;
+	};
+	blindResult: AdminQuizBlindResultBlock | null;
+	openBlindRun: AdminQuizOpenBlindRunBlock | null;
+	feedbackRun: AdminQuizFeedbackRunBlock | null;
+};
+
+/** One row of the admin home Learners table: display name and Group only. */
+export type AdminLearnerListRow = {
+	telegramId: number;
+	displayName: string;
+	group: Group;
+};
+
+/** Every account with a Group, for the admin home directory. */
+export type AdminLearnerListResponse = {
+	learners: AdminLearnerListRow[];
+};
+
+/** A learner's Blind Run state for one Quiz in the learner summary. */
+export type AdminLearnerQuizStatus = 'not-started' | 'open' | 'completed';
+
+/** A learner's Feedback Run state for one Quiz in the learner summary. */
+export type AdminLearnerFeedbackStatus = 'none' | 'open' | 'completed';
+
+/** One Quiz row in the learner summary: status, Rating and Feedback status only. */
+export type AdminLearnerQuizSummary = {
+	code: string;
+	name: string;
+	status: AdminLearnerQuizStatus;
+	rating: number | null;
+	feedbackStatus: AdminLearnerFeedbackStatus;
+};
+
+/** One learner's cross-Quiz summary for the modal route; no per-Question breakdown. */
+export type AdminLearnerSummary = {
+	learner: {
+		telegramId: number;
+		displayName: string;
+		group: Group;
+	};
+	quizzes: AdminLearnerQuizSummary[];
 };

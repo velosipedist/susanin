@@ -125,11 +125,16 @@ export const inviteAttempts = sqliteTable(
 	(table) => [index('invite_attempts_lookup').on(table.telegramId, table.attemptedAt)]
 );
 
-/** A named question set shared by every learner; the code is its identity. */
+/**
+ * A named question set shared by every learner; the code is its identity.
+ * `admin_touched` records that an admin saved a name, answer or Distractor;
+ * installation and learner activity never set it.
+ */
 export const quizzes = sqliteTable('quizzes', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	code: text('code').notNull().unique(),
-	name: text('name').notNull()
+	name: text('name').notNull(),
+	adminTouched: integer('admin_touched', { mode: 'boolean' }).notNull().default(false)
 });
 
 /** One numbered item of a Quiz. */

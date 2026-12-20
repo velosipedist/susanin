@@ -1,4 +1,4 @@
-import { confirmTypedProd } from '../confirm';
+import { confirmAdminTouchedQuiz, confirmTypedProd } from '../confirm';
 import { parseInstanceFileCliArgs } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
@@ -6,6 +6,7 @@ import { quizPlayabilityIssues, readQuizFile, type QuizPlayabilityIssue } from '
 import {
 	formatQuizPersistReport,
 	formatQuizPersistSummary,
+	isQuizAdminTouched,
 	persistQuiz,
 	quizPersistPlan,
 	QuizNotPlayableError
@@ -36,11 +37,16 @@ choice must have exactly three Distractors; run
 pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
 Fresh installs and reset Questions get a deterministic stored Option order;
 unchanged Questions keep their stored Option order and ids. The command is
-deterministic: it calls no model and needs no network. Dev never prompts. On
-prod it shows exact counts of Questions kept (and edited), reset, added and
-removed, the reply and Feedback Run impact, and the continuation open runs
-created, and requires typing "prod"; any other answer or EOF aborts nonzero
-with nothing written. The YAML shape is specified in docs/quiz-format.md.`;
+deterministic: it calls no model and needs no network. Dev never prompts for an
+unflagged Quiz. On prod it shows exact counts of Questions kept (and edited),
+reset, added and removed, the reply and Feedback Run impact, and the
+continuation open runs created, and requires typing "prod"; any other answer or
+EOF aborts nonzero with nothing written. When the Quiz is Admin-touched (its
+admin_touched flag is set), persist writes nothing until the operator types the
+exact quiz_code in an interactive terminal, on dev and prod; prod also still
+requires typing "prod". Both confirmations must pass, and a confirmed persist
+clears the flag in the same transaction. The YAML shape and the Admin-touched
+guard are specified in docs/quiz-format.md (ADR 0013).`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Quiz');
@@ -77,18 +83,25 @@ async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	const plan =
-		options.instance === 'prod'
-			? withExistingDatabase(file, (db) => quizPersistPlan(db, loaded.quiz))
-			: undefined;
+	const { adminTouched, plan } = withExistingDatabase(file, (db) => ({
+		adminTouched: isQuizAdminTouched(db, loaded.quiz.code),
+		plan: options.instance === 'prod' ? quizPersistPlan(db, loaded.quiz) : undefined
+	}));
 
-	if (plan) {
-		const confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
-		if (!confirmed) {
-			console.error('Aborted: nothing was changed.');
-			process.exitCode = 1;
-			return;
-		}
+	let confirmed = true;
+	if (adminTouched) {
+		confirmed = await confirmAdminTouchedQuiz({
+			name: loaded.quiz.name,
+			code: loaded.quiz.code,
+			prodSummary: plan ? formatQuizPersistSummary(loaded.quiz, plan) : undefined
+		});
+	} else if (plan) {
+		confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
+	}
+	if (!confirmed) {
+		console.error('Aborted: nothing was changed.');
+		process.exitCode = 1;
+		return;
 	}
 
 	const { db, close } = openDatabase(file);

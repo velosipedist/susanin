@@ -1,0 +1,449 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { PageProps } from './$types';
+	import {
+		SIDES,
+		isSide,
+		type AdminDraftTopic,
+		type AdminProgressConflict,
+		type AdminSectionDraft,
+		type AdminSectionDraftBody,
+		type AdminSectionReview,
+		type AdminSectionSaveBody,
+		type AdminSectionSaveResponse
+	} from '@susanin/shared';
+	import { parseRouteId, postApi, putApi, request } from '../../../lib/api';
+	import { sideLabel } from '../../../lib/sides';
+
+	let { params }: PageProps = $props();
+
+	type State =
+		| { status: 'loading' }
+		| { status: 'not-found' }
+		| { status: 'error'; message: string }
+		| {
+				status: 'ready';
+				draft: AdminSectionDraft;
+				topic: AdminDraftTopic;
+				review: AdminSectionReview | null;
+				conflict: AdminProgressConflict | null;
+				error: string;
+				busy: boolean;
+		  };
+
+	type ReadyState = Extract<State, { status: 'ready' }>;
+
+	let view = $state<State>({ status: 'loading' });
+	let notice = $state('');
+	let loadId = 0;
+
+	$effect(() => {
+		const topicParam = params.id;
+		void load(topicParam);
+	});
+
+	async function load(raw: string): Promise<void> {
+		const id = ++loadId;
+		view = { status: 'loading' };
+		notice = '';
+
+		const topicId = parseRouteId(raw);
+		if (topicId === undefined) {
+			view = { status: 'not-found' };
+			return;
+		}
+
+		const response = await request(`/api/admin/topics/${topicId}`);
+		if (id !== loadId) return;
+
+		if (!response) {
+			view = {
+				status: 'error',
+				message: 'The admin API could not be reached. Try again in a moment.'
+			};
+			return;
+		}
+
+		if (response.status === 404) {
+			view = { status: 'not-found' };
+			return;
+		}
+
+		if (!response.ok) {
+			view = { status: 'error', message: 'Could not load this topic. Try again.' };
+			return;
+		}
+
+		const draft = (await response.json()) as AdminSectionDraft;
+		if (id !== loadId) return;
+		const topic = draft.topics.find((candidate) => candidate.id === topicId);
+		if (!topic) {
+			view = { status: 'not-found' };
+			return;
+		}
+
+		view = {
+			status: 'ready',
+			draft,
+			topic,
+			review: null,
+			conflict: null,
+			error: '',
+			busy: false
+		};
+	}
+
+	function draftBody(current: ReadyState): AdminSectionDraftBody {
+		return {
+			name: current.draft.section.name,
+			topics: current.draft.topics.map((topic) =>
+				topic.id === current.topic.id ? current.topic : topic
+			)
+		};
+	}
+
+	/** Drops the review panel and any pending Keep/Reset choice. */
+	function dismissReview(): void {
+		if (view.status !== 'ready') return;
+		view.review = null;
+		view.conflict = null;
+	}
+
+	/** Any edit after a review makes that review stale, so it is dropped. */
+	function invalidateReview(): void {
+		if (view.status !== 'ready') return;
+		if (!view.review && !view.conflict) return;
+		dismissReview();
+		view.error = '';
+	}
+
+	function changeSide(value: string): void {
+		if (view.status !== 'ready') return;
+		view.topic.side = isSide(value) ? value : null;
+		invalidateReview();
+	}
+
+	async function reviewDraft(): Promise<void> {
+		const current = view;
+		if (current.status !== 'ready' || current.busy) return;
+
+		current.busy = true;
+		current.error = '';
+		notice = '';
+
+		const response = await postApi(
+			`/api/admin/sections/${current.draft.section.number}/review`,
+			draftBody(current)
+		);
+		if (view !== current) return;
+		current.busy = false;
+
+		if (!response) {
+			current.error = 'The review could not be prepared. Try again.';
+			return;
+		}
+
+		if (!response.ok) {
+			current.error =
+				response.status === 400
+					? 'This draft is invalid. Every topic needs a name, a valid side and exactly six distinct fields.'
+					: 'The review could not be prepared. Try again.';
+			return;
+		}
+
+		const review = (await response.json()) as AdminSectionReview;
+		if (view !== current) return;
+		current.review = review;
+		current.conflict = null;
+	}
+
+	/**
+	 * Saves the reviewed topic. The optional choice answers the 409's question:
+	 * false keeps progress, true resets it. Without a choice the API refuses to
+	 * write while the changed topic carries a verdict.
+	 */
+	async function saveDraft(resetProgress?: boolean): Promise<void> {
+		const current = view;
+		if (current.status !== 'ready' || current.busy) return;
+
+		const sectionNumber = current.draft.section.number;
+		const body: AdminSectionSaveBody = draftBody(current);
+		if (resetProgress !== undefined) body.resetProgress = resetProgress;
+
+		current.busy = true;
+		current.error = '';
+		notice = '';
+
+		const response = await putApi(`/api/admin/sections/${sectionNumber}`, body);
+		if (view !== current) return;
+		current.busy = false;
+
+		if (!response) {
+			current.error = 'The save request could not be made. Try again.';
+			return;
+		}
+
+		if (response.status === 409) {
+			const conflict = (await response.json()) as AdminProgressConflict;
+			if (view !== current) return;
+			current.conflict = conflict;
+			current.review = conflict.review;
+			current.error = '';
+			return;
+		}
+
+		if (!response.ok) {
+			current.error =
+				response.status === 400
+					? 'This draft is invalid. Nothing has been written.'
+					: 'The topic could not be saved. Try again.';
+			return;
+		}
+
+		const saved = (await response.json()) as AdminSectionSaveResponse;
+		if (view !== current) return;
+		const savedTopic = saved.draft.topics.find((candidate) => candidate.id === current.topic.id);
+		if (!savedTopic) {
+			view = { status: 'not-found' };
+			return;
+		}
+
+		current.draft = saved.draft;
+		current.topic = savedTopic;
+		current.review = null;
+		current.conflict = null;
+		notice = 'Topic saved.';
+	}
+
+	/** The changed topic names whose verdicts a Reset would clear. */
+	function affectedTopicNames(review: AdminSectionReview): string[] {
+		const ids = new Set(review.affectedTopicIds);
+		return review.topics
+			.filter((topic) => ids.has(topic.id))
+			.map((topic) => topic.previousName);
+	}
+
+	function sectionHref(sectionNumber: number): string {
+		return resolve('/sections/[number]', { number: String(sectionNumber) });
+	}
+</script>
+
+{#if view.status === 'loading'}
+	<p class="muted">Loading topic…</p>
+{:else if view.status === 'not-found'}
+	<section class="panel sign-in">
+		<h2>Topic not found</h2>
+		<p>This topic does not exist.</p>
+		<a class="button button-quiet" href={resolve('/')}>Back to Sections</a>
+	</section>
+{:else if view.status === 'error'}
+	<section class="panel sign-in">
+		<h2>Topic unavailable</h2>
+		<p>{view.message}</p>
+		<button class="button button-quiet" type="button" onclick={() => void load(params.id)}>
+			Retry
+		</button>
+	</section>
+{:else}
+	<p class="crumbs">
+		<a href={sectionHref(view.draft.section.number)}>
+			← Section {view.draft.section.number}: {view.draft.section.name}
+		</a>
+	</p>
+
+	{#if notice}
+		<p class="notice" role="status">{notice}</p>
+	{/if}
+
+	{#if view.error}
+		<p class="notice notice-error" role="alert">{view.error}</p>
+	{/if}
+
+	<section class="editor-panel" aria-labelledby="topic-heading">
+		<div class="editor-heading">
+			<div>
+				<p class="eyebrow">Topic</p>
+				<h2 id="topic-heading">Topic {view.topic.id}</h2>
+			</div>
+		</div>
+
+		<div class="topic-heading">
+			<label>
+				<span>Name</span>
+				<input
+					type="text"
+					bind:value={view.topic.name}
+					maxlength="200"
+					oninput={invalidateReview}
+				/>
+			</label>
+			<label>
+				<span>Side</span>
+				<select
+					value={view.topic.side ?? ''}
+					onchange={(event) => changeSide(event.currentTarget.value)}
+				>
+					<option value="">Not set</option>
+					{#each SIDES as side (side)}
+						<option value={side}>{sideLabel(side)}</option>
+					{/each}
+				</select>
+			</label>
+		</div>
+
+		<div class="field-editors">
+			{#each view.topic.fields as field (field.key)}
+				<label class="field-editor" class:not-applicable={field.notApplicable}>
+					<span class="field-key">{field.key}</span>
+					<span class="na-toggle">
+						<input
+							type="checkbox"
+							bind:checked={field.notApplicable}
+							onchange={invalidateReview}
+						/>
+						Not applicable
+					</span>
+					<textarea
+						bind:value={field.text}
+						rows="2"
+						placeholder={`Write the ${field.key} fact…`}
+						oninput={invalidateReview}
+					></textarea>
+				</label>
+			{/each}
+		</div>
+
+		<div class="editor-actions">
+			<button
+				class="button"
+				type="button"
+				onclick={() => void reviewDraft()}
+				disabled={view.busy}
+			>
+				{view.busy ? 'Working…' : 'Review save…'}
+			</button>
+			<a class="button button-quiet" href={sectionHref(view.draft.section.number)}>
+				Back to section
+			</a>
+		</div>
+
+		{#if view.review}
+			{@const review = view.review}
+			{@const affectedLearners = review.affectedLearners}
+			{@const learnersHave = affectedLearners === 1 ? 'learner has' : 'learners have'}
+			<section class="review-panel" aria-labelledby="review-heading">
+				<h3 id="review-heading">Review before saving</h3>
+
+				{#if review.topics.length === 0}
+					<p class="muted">No content changes.</p>
+				{:else}
+					<p>
+						{review.topics.length} changed
+						{review.topics.length === 1 ? 'topic' : 'topics'}:
+					</p>
+					<ul class="review-topics">
+						{#each review.topics as topic (topic.id)}
+							<li>
+								<h4>
+									{topic.previousName}
+									{#if topic.previousName !== topic.name}
+										→ <strong>{topic.name}</strong>
+									{/if}
+								</h4>
+								{#if topic.fields.length === 0}
+									<p class="muted">Name changed only.</p>
+								{:else}
+									<ul class="review-fields">
+										{#each topic.fields as field (field.key)}
+											<li>
+												<span class="field-key">{field.key}</span>
+												{#if field.previousNotApplicable !== field.notApplicable}
+													<span>
+														{field.previousNotApplicable ? 'Not applicable' : 'Applicable'}
+														→ {field.notApplicable ? 'not applicable' : 'applicable'}
+													</span>
+												{/if}
+												{#if field.previousText !== field.text}
+													<span class="old">{field.previousText || 'empty'}</span> →
+													<span>{field.text || 'empty'}</span>
+												{/if}
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+
+				{#if review.sideChanges.length > 0}
+					<p class="muted">Side changes are saved without prompting.</p>
+				{/if}
+
+				{#if view.conflict}
+					{@const affected = affectedTopicNames(view.conflict.review)}
+					{@const gradedTopics = affected.length === 1 ? 'this topic' : 'these topics'}
+					<section class="choice-panel" aria-labelledby="choice-heading">
+						<h4 id="choice-heading">Keep or reset progress?</h4>
+						<p>
+							{affectedLearners}
+							{learnersHave}
+							graded {gradedTopics}:
+							<strong>{affected.join(', ')}</strong>.
+						</p>
+						<p class="muted">
+							Nothing has been written yet. <strong>Keep</strong> preserves every verdict,
+							which will then certify the corrected text. <strong>Reset</strong> returns
+							every field of {gradedTopics} to Untouched for every learner, so they must be
+							learned again.
+						</p>
+						<div class="editor-actions">
+							<button
+								class="button"
+								type="button"
+								onclick={() => void saveDraft(false)}
+								disabled={view.busy}
+							>
+								{view.busy ? 'Working…' : 'Keep progress'}
+							</button>
+							<button
+								class="button button-danger"
+								type="button"
+								onclick={() => void saveDraft(true)}
+								disabled={view.busy}
+							>
+								Reset progress
+							</button>
+							<button class="button button-quiet" type="button" onclick={dismissReview}>
+								Back to editing
+							</button>
+						</div>
+					</section>
+				{:else}
+					{#if review.affectedTopicIds.length > 0}
+						<p class="notice">
+							{affectedLearners}
+							{learnersHave}
+							graded the affected topics. Saving will ask whether to keep or reset their
+							progress before anything is written.
+						</p>
+					{/if}
+
+					<div class="editor-actions">
+						<button
+							class="button"
+							type="button"
+							onclick={() => void saveDraft()}
+							disabled={view.busy}
+						>
+							Confirm save
+						</button>
+						<button class="button button-quiet" type="button" onclick={dismissReview}>
+							Back to editing
+						</button>
+					</div>
+				{/if}
+			</section>
+		{/if}
+	</section>
+{/if}

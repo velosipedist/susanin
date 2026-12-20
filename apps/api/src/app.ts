@@ -13,15 +13,29 @@ import {
 	setAccountAdmin
 } from './admin';
 import {
-	appendTopic,
-	deleteTopic,
 	draftMatchesStoredTopics,
 	loadSectionDraft,
+	loadTopicSectionDraft,
 	reorderSectionTopics,
 	reviewSectionDraft,
 	saveSectionDraft,
 	sectionDraftBodySchema
 } from './admin-content';
+import {
+	loadAdminLearnerList,
+	loadAdminLearnerSummary
+} from './admin-learners';
+import {
+	loadAdminQuizDetail,
+	loadAdminQuizLearnerDetail,
+	loadAdminQuizList,
+	saveAdminQuizName
+} from './admin-quizzes';
+import {
+	loadAdminQuizQuestion,
+	questionSaveBodySchema,
+	saveAdminQuizQuestion
+} from './admin-questions';
 import { InitDataError, validateInitData, type TelegramInitUser } from './auth/init-data';
 import {
 	createOidcState,
@@ -114,11 +128,11 @@ const blindReplySchema = z.union([
 const sectionOrderSchema = z.object({
 	topicIds: z.array(z.number().int().positive())
 });
-const topicDeleteSchema = z.object({ resetProgress: z.boolean().optional() });
 
 const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
 const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
+const quizNameSchema = z.object({ name: z.string().trim().min(1).max(200) });
 
 type RunFailure = BlindRunFailure | FeedbackRunFailure;
 type RunOutcome = BlindRunOutcome | FeedbackRunOutcome;
@@ -517,6 +531,23 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(draft);
 	});
 
+	app.get('/api/admin/topics/:topicId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const topicId = routeId(c.req.param('topicId'));
+		if (topicId === undefined) {
+			return c.json({ error: 'topic-not-found' }, 404);
+		}
+
+		const draft = loadTopicSectionDraft(db, topicId);
+		if (!draft) {
+			return c.json({ error: 'topic-not-found' }, 404);
+		}
+
+		return c.json(draft);
+	});
+
 	app.post('/api/admin/sections/:number/review', async (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
@@ -579,23 +610,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.post('/api/admin/sections/:number/topics', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const sectionNumber = routeId(c.req.param('number'));
-		if (sectionNumber === undefined) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		const topic = appendTopic(db, sectionNumber);
-		if (!topic) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		return c.json({ ok: true, topic });
-	});
-
 	app.put('/api/admin/sections/:number/order', async (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
@@ -619,40 +633,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 				return c.json({ error: 'section-not-found' }, 404);
 			case 'invalid-topics':
 				return c.json({ error: 'invalid-topics' }, 400);
-		}
-	});
-
-	app.delete('/api/admin/topics/:topicId', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const topicId = routeId(c.req.param('topicId'));
-		if (topicId === undefined) {
-			return c.json({ error: 'topic-not-found' }, 404);
-		}
-
-		const parsed = topicDeleteSchema.safeParse((await readJson(c.req.raw)) ?? {});
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-request' }, 400);
-		}
-
-		const result = deleteTopic(db, topicId, parsed.data.resetProgress);
-
-		switch (result.status) {
-			case 'ok':
-				return c.json({ ok: true });
-			case 'not-found':
-				return c.json({ error: 'topic-not-found' }, 404);
-			case 'progress-affected':
-				return c.json(
-					{
-						error: 'progress-affected',
-						affectedTopicIds: result.affectedTopicIds,
-						affectedLearners: result.affectedLearners,
-						topicName: result.topicName
-					},
-					409
-				);
 		}
 	});
 
@@ -740,6 +720,150 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json(loadPeople(db, config));
+	});
+
+	app.get('/api/admin/learners', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		return c.json(loadAdminLearnerList(db));
+	});
+
+	app.get('/api/admin/learners/:telegramId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const telegramId = routeId(c.req.param('telegramId'));
+		if (telegramId === undefined) {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		const result = loadAdminLearnerSummary(db, telegramId);
+		if (result.status === 'not-found') {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		return c.json(result.summary);
+	});
+
+	app.get('/api/admin/quizzes', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		return c.json(loadAdminQuizList(db));
+	});
+
+	app.get('/api/admin/quizzes/:code', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const detail = loadAdminQuizDetail(db, c.req.param('code'));
+		if (!detail) {
+			return c.json({ error: 'quiz-not-found' }, 404);
+		}
+
+		return c.json(detail);
+	});
+
+	app.get('/api/admin/quizzes/:code/questions/:number', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const result = loadAdminQuizQuestion(db, {
+			code: c.req.param('code'),
+			number: questionNumber
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'question-not-found':
+				return c.json({ error: 'question-not-found' }, 404);
+			case 'ok':
+				return c.json(result.question);
+		}
+	});
+
+	app.put('/api/admin/quizzes/:code/questions/:number', async (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const parsed = questionSaveBodySchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-question' }, 400);
+		}
+
+		const result = saveAdminQuizQuestion(db, {
+			code: c.req.param('code'),
+			number: questionNumber,
+			answers: parsed.data.answers
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'question-not-found':
+				return c.json({ error: 'question-not-found' }, 404);
+			case 'invalid':
+				return c.json({ error: 'invalid-question' }, 400);
+			case 'ok':
+				return c.json({
+					ok: true,
+					question: result.question,
+					repliesReset: result.repliesReset
+				});
+		}
+	});
+
+	app.get('/api/admin/quizzes/:code/learners/:telegramId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const telegramId = routeId(c.req.param('telegramId'));
+		if (telegramId === undefined) {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		const result = loadAdminQuizLearnerDetail(db, {
+			code: c.req.param('code'),
+			telegramId
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'learner-not-found':
+				return c.json({ error: 'learner-not-found' }, 404);
+			case 'ok':
+				return c.json(result.detail);
+		}
+	});
+
+	app.put('/api/admin/quizzes/:code', async (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const parsed = quizNameSchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-name' }, 400);
+		}
+
+		const result = saveAdminQuizName(db, {
+			code: c.req.param('code'),
+			name: parsed.data.name
+		});
+		if (result.status === 'not-found') {
+			return c.json({ error: 'quiz-not-found' }, 404);
+		}
+
+		return c.json({ ok: true, quiz: result.quiz });
 	});
 
 	app.use('/api/bot/*', async (c, next) => {

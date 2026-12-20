@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { parse, stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { openDatabase, type SusaninDatabase } from '../src/db';
@@ -24,12 +24,31 @@ import {
 	prodFile,
 	provisionGroups,
 	runCli,
+	runCliAsync,
 	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
 
 const CLI = fileURLToPath(new URL('../src/quiz/persist-cli.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
+const QUIZ_CODE = 'sample-general-history';
+
+function runPersistTty(
+	cwd: string,
+	args: string[],
+	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
+) {
+	return runCliAsync(CLI, cwd, args, { ...options, tty: true });
+}
+
+function markAdminTouched(file: string, code: string): void {
+	const { db, close } = openDatabase(file);
+	try {
+		db.update(quizzes).set({ adminTouched: true }).where(eq(quizzes.code, code)).run();
+	} finally {
+		close();
+	}
+}
 
 type RawQuiz = Record<string, unknown> & { questions: Record<string, unknown>[] };
 
@@ -1554,6 +1573,271 @@ describe('quiz:persist prerequisites leave everything untouched', () => {
 		expect(stderr).toContain('schema is incomplete');
 		expect(stderr).toContain('pnpm db:init --dev');
 		expect(readFileSync(devFile(cwd))).toEqual(bytes);
+	});
+});
+
+describe('quiz:persist Admin-touched guard', () => {
+	it('dev flagged Quiz aborts with no stdin, wrong code, EOF and non-TTY input without writing', async () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, QUIZ_CODE)!;
+		const accountId = addAccount(db, 8130);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const feedbackId = addFeedbackRun(db, {
+			quizId: quiz.id,
+			accountId,
+			blindRunId: blindId,
+			questionIds: [questionAt(db, quiz.id, 1).id]
+		});
+		answerFeedback(db, feedbackId, questionAt(db, quiz.id, 1).id, true);
+		close();
+
+		markAdminTouched(devFile(cwd), QUIZ_CODE);
+		const before = snapshotOf(devFile(cwd));
+
+		const noStdin = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(noStdin.status).toBe(1);
+		expect(noStdin.stdout).toContain('Sample General History');
+		expect(noStdin.stdout).toContain(QUIZ_CODE);
+		expect(noStdin.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const nonTty = runPersist(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: `${QUIZ_CODE}\n`
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const wrongCode = await runPersistTty(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: 'Sample General History\n'
+		});
+		expect(wrongCode.status).toBe(1);
+		expect(wrongCode.stdout).toContain(QUIZ_CODE);
+		expect(`${wrongCode.stdout}${wrongCode.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const eof = await runPersistTty(cwd, ['--dev', '--file', FIXTURE]);
+		expect(eof.status).toBe(1);
+		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('dev flagged Quiz confirmed with the exact quiz_code applies ADR 0011 rules and clears the flag', async () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		const quiz = quizRow(db, QUIZ_CODE)!;
+		const accountId = addAccount(db, 8131);
+		const blindId = addBlindRun(db, { quizId: quiz.id, accountId, status: 'completed' });
+		for (const question of questionsOf(db, quiz.id)) {
+			answerBlind(db, blindId, question.id, true);
+		}
+		const q1Before = questionAt(db, quiz.id, 1);
+		const q1OptionIdsBefore = optionsForQuestion(db, q1Before.id).map((option) => option.id);
+		const q3Before = questionAt(db, quiz.id, 3);
+		const q3OptionIdsBefore = optionsForQuestion(db, q3Before.id).map((option) => option.id);
+		const blindBefore = blindReplyRows(db, blindId);
+		close();
+
+		markAdminTouched(devFile(cwd), QUIZ_CODE);
+		const changed = readFixture();
+		changed.name = 'Dev Guard Replacement';
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		q1.text = 'Admin-overwritten text for the invented Treaty of Sample Bay?';
+		const q3 = changed.questions.find((question) => question.number === 3)!;
+		(q3.choice as { answer: string }).answer = 'A brand new corrected whole answer.';
+		const changedFile = writeQuiz(cwd, changed, 'flagged-dev.yaml');
+
+		const { status, stdout, stderr } = await runPersistTty(
+			cwd,
+			['--dev', '--file', changedFile],
+			{ stdin: `${QUIZ_CODE}\n` }
+		);
+
+		expect(status).toBe(0);
+		expect(stderr).toBe('');
+		expect(stdout).toContain('Admin-touched Quiz');
+		expect(stdout).toContain('Dev Guard Replacement');
+		expect(stdout).toContain(
+			'Persisted Quiz "Dev Guard Replacement" (sample-general-history): 4 question(s) ' +
+				'(0 added, 3 kept, 1 edited, 1 reset, 0 removed).'
+		);
+		expect(stdout).toContain('Kept 4 reply(s); reset 1 reply(s); 1 learner(s) lost at least one reply.');
+		expect(stdout).toContain('Continuation open runs created: 1.');
+
+		const after = openDatabase(devFile(cwd));
+		try {
+			const updated = quizRow(after.db, QUIZ_CODE)!;
+			expect(updated.name).toBe('Dev Guard Replacement');
+			expect(updated.adminTouched).toBe(false);
+
+			const q1After = questionAt(after.db, updated.id, 1);
+			expect(q1After.text).toBe('Admin-overwritten text for the invented Treaty of Sample Bay?');
+			expect(optionsForQuestion(after.db, q1After.id).map((option) => option.id)).toEqual(
+				q1OptionIdsBefore
+			);
+
+			const q3After = questionAt(after.db, updated.id, 3);
+			expect(slotsOf(after.db, q3After.id)).toEqual([]);
+			expect(
+				optionsForQuestion(after.db, q3After.id)
+					.filter((option) => option.isCorrect)
+					.map((option) => option.text)
+			).toEqual(['A brand new corrected whole answer.']);
+			expect(optionsForQuestion(after.db, q3After.id).map((option) => option.id)).not.toEqual(
+				q3OptionIdsBefore
+			);
+
+			const blindAfter = blindReplyRows(after.db, blindId);
+			expect(blindAfter.map((reply) => reply.questionId)).not.toContain(q3Before.id);
+			expect(blindAfter).toHaveLength(blindBefore.length - 1);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('a failed confirmed persist rolls back the admin_touched clear', async () => {
+		const cwd = tempDir();
+		provisionGroups(cwd);
+		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
+		markAdminTouched(devFile(cwd), QUIZ_CODE);
+
+		const { db, close } = openDatabase(devFile(cwd));
+		try {
+			db.run(
+				sql.raw(
+					"CREATE TRIGGER fail_question_update BEFORE UPDATE ON quiz_questions " +
+						"BEGIN SELECT RAISE(ABORT, 'forced persist failure'); END"
+				)
+			);
+		} finally {
+			close();
+		}
+		const before = snapshotOf(devFile(cwd));
+
+		const changed = readFixture();
+		const q1 = changed.questions.find((question) => question.number === 1)!;
+		q1.text = 'This edit must fail and roll back.';
+		const result = await runPersistTty(
+			cwd,
+			['--dev', '--file', writeQuiz(cwd, changed)],
+			{ stdin: `${QUIZ_CODE}\n` }
+		);
+
+		expect(result.status).toBe(1);
+		expect(`${result.stdout}${result.stderr}`).toContain('forced persist failure');
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+		const after = openDatabase(devFile(cwd));
+		try {
+			expect(quizRow(after.db, QUIZ_CODE)?.adminTouched).toBe(true);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('prod flagged Quiz requires both the exact quiz_code and prod before writing', async () => {
+		const cwd = tempDir();
+		provisionGroups(cwd, prodFile(cwd));
+		expect(
+			runPersist(cwd, ['--prod', '--file', FIXTURE], {
+				stdin: 'prod\n',
+				env: prodEnv(cwd)
+			}).status
+		).toBe(0);
+		markAdminTouched(prodFile(cwd), QUIZ_CODE);
+		const before = snapshotOf(prodFile(cwd));
+
+		const changed = readFixture();
+		changed.name = 'Prod Guard Replacement';
+		const changedFile = writeQuiz(cwd, changed, 'flagged-prod.yaml');
+
+		const codeOnly = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: `${QUIZ_CODE}\n`, env: prodEnv(cwd) }
+		);
+		expect(codeOnly.status).toBe(1);
+		expect(codeOnly.stdout).toContain('Questions kept: 4');
+		expect(`${codeOnly.stdout}${codeOnly.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const prodOnly = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: 'prod\n', env: prodEnv(cwd) }
+		);
+		expect(prodOnly.status).toBe(1);
+		expect(`${prodOnly.stdout}${prodOnly.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const wrongCode = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: `wrong-code\nprod\n`, env: prodEnv(cwd) }
+		);
+		expect(wrongCode.status).toBe(1);
+		expect(`${wrongCode.stdout}${wrongCode.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const wrongProd = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: `${QUIZ_CODE}\nyes\n`, env: prodEnv(cwd) }
+		);
+		expect(wrongProd.status).toBe(1);
+		expect(`${wrongProd.stdout}${wrongProd.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const nonTty = runPersist(cwd, ['--prod', '--file', changedFile], {
+			stdin: `${QUIZ_CODE}\nprod\n`,
+			env: prodEnv(cwd)
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		for (const [index, [stdin, name]] of (
+			[
+				[`prod\n${QUIZ_CODE}\n`, 'Prod Guard Replacement'],
+				[`${QUIZ_CODE}\nprod\n`, 'Prod Guard Replacement Again']
+			] as const
+		).entries()) {
+			markAdminTouched(prodFile(cwd), QUIZ_CODE);
+			const confirmationFile = writeQuiz(
+				cwd,
+				{ ...readFixture(), name },
+				`confirmed-prod-${index}.yaml`
+			);
+			const confirmed = await runPersistTty(
+				cwd,
+				['--prod', '--file', confirmationFile],
+				{ stdin, env: prodEnv(cwd) }
+			);
+			expect(confirmed.status).toBe(0);
+			expect(confirmed.stdout).toContain('Questions kept: 4');
+			expect(confirmed.stdout).toContain(`Persisted Quiz "${name}"`);
+			expect(confirmed.stdout).toContain('Other Quizzes, accounts, Group memberships and Tour content were kept.');
+
+			const after = openDatabase(prodFile(cwd));
+			try {
+				const updated = quizRow(after.db, QUIZ_CODE)!;
+				expect(updated.name).toBe(name);
+				expect(updated.adminTouched).toBe(false);
+			} finally {
+				after.close();
+			}
+		}
 	});
 });
 
