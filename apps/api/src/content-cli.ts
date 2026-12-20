@@ -2,18 +2,23 @@ import { readFileSync } from 'node:fs';
 import { ContentFormatError, parseContent, type ContentFile } from './content';
 import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
 
-export type ContentCliOptions = {
+export type InstanceFileCliOptions = {
 	instance: Instance;
 	filePath: string;
 };
 
 /**
- * Parses the arguments every instance-targeted content CLI shares: exactly one
- * instance flag, a required --file, --help, and nothing else. A parse error
- * prints the message and the usage text, sets a failing exit code and returns
- * null; the caller then returns without touching anything.
+ * Parses the arguments every instance-targeted file CLI shares: exactly one
+ * instance flag, a required --file, --help, and nothing else. `fileKind` names
+ * the file in the missing-path error ("Content", "Quiz"). A parse error prints
+ * the message and the usage text, sets a failing exit code and returns null;
+ * the caller then returns without touching anything.
  */
-export function parseContentCliArgs(argv: string[], usage: string): ContentCliOptions | null {
+export function parseInstanceFileCliArgs(
+	argv: string[],
+	usage: string,
+	fileKind: string
+): InstanceFileCliOptions | null {
 	exitOnHelp(argv, usage);
 
 	try {
@@ -37,7 +42,7 @@ export function parseContentCliArgs(argv: string[], usage: string): ContentCliOp
 		}
 
 		if (filePath === null) {
-			throw new Error('A Content file path is required: pass --file <yaml>.');
+			throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
 		}
 
 		return { instance, filePath };

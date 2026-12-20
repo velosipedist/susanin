@@ -128,15 +128,31 @@ export async function verifyIdToken(
 		throw new OidcError('invalid-id-token');
 	}
 
-	const telegramId = typeof payload.id === 'number' ? payload.id : Number(payload.sub);
-	if (!Number.isInteger(telegramId) || telegramId <= 0) {
+	return {
+		telegramId: telegramIdFromClaims(payload),
+		firstName: firstNameFromClaims(payload)
+	};
+}
+
+/**
+ * Telegram's docs show `id` as a number, but live ID tokens send it as a
+ * string. Never fall back to `sub`: that is a per-bot identifier, not the
+ * Telegram user id.
+ */
+function telegramIdFromClaims(payload: Record<string, unknown>): number {
+	const raw = payload.id;
+	const telegramId =
+		typeof raw === 'number'
+			? raw
+			: typeof raw === 'string' && /^[1-9]\d*$/.test(raw)
+				? Number(raw)
+				: Number.NaN;
+
+	if (!Number.isSafeInteger(telegramId) || telegramId <= 0) {
 		throw new OidcError('missing-telegram-id');
 	}
 
-	return {
-		telegramId,
-		firstName: firstNameFromClaims(payload)
-	};
+	return telegramId;
 }
 
 /** Signs the state and verifier that travel in the login cookie. */

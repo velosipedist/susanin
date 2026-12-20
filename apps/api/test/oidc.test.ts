@@ -80,6 +80,41 @@ describe('Telegram ID token verification', () => {
 		expect(identity).toEqual({ telegramId: 987654321, firstName: 'Mei' });
 	});
 
+	it('reads the Telegram id from the live string form of the id claim', async () => {
+		const keys = await testKeys();
+
+		const identity = await verify(
+			keys,
+			await idToken(keys, { claims: { id: '987654321', given_name: 'Mei' } })
+		);
+
+		expect(identity).toEqual({ telegramId: 987654321, firstName: 'Mei' });
+	});
+
+	it('does not treat the per-bot sub claim as the Telegram user id', async () => {
+		const keys = await testKeys();
+
+		await expect(
+			verify(
+				keys,
+				await idToken(keys, {
+					claims: { sub: '1234123412341234123', given_name: 'Mei' }
+				})
+			)
+		).rejects.toThrow('missing-telegram-id');
+	});
+
+	it('rejects a malformed Telegram id claim', async () => {
+		const keys = await testKeys();
+
+		await expect(
+			verify(
+				keys,
+				await idToken(keys, { claims: { id: '123abc', given_name: 'Mei' } })
+			)
+		).rejects.toThrow('missing-telegram-id');
+	});
+
 	it('rejects a token with the wrong issuer', async () => {
 		const keys = await testKeys();
 

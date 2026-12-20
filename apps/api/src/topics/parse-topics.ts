@@ -1,6 +1,5 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import type { Group } from '@susanin/shared';
+import { writeFileAtomically } from '../atomic-file';
 import { contentReport, type ContentReport } from '../content-report';
 import type { ContentSection, ContentTopic } from '../content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
@@ -129,7 +128,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 		const completedCount = [...completed.values()].reduce((count, topics) => count + topics.size, 0);
 		// Preserve every completed Topic (and any existing content), but never
 		// create a file when a first run finished nothing.
-		if (completedCount > 0 || existing) writeAtomically(input.outPath, output.text);
+		if (completedCount > 0 || existing) writeFileAtomically(input.outPath, output.text);
 		const missing = missingTopics(sections, completed);
 		input.onWarning?.(
 			`Crashed after ${completedCount} completed topics; ${missing.length} missing: ${missing.join('; ')}.`
@@ -137,7 +136,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 		throw crash.error;
 	}
 
-	writeAtomically(input.outPath, output.text);
+	writeFileAtomically(input.outPath, output.text);
 	return contentReport(output.content);
 }
 
@@ -173,13 +172,5 @@ function writeCompleted(
 	bootstrapGroups: ReadonlyMap<number, Group>
 ): void {
 	const { text } = serializeContent(sections, storedSections, completed, { bootstrapGroups });
-	writeAtomically(outPath, text);
-}
-
-/** Writes through a sibling temp file, then renames so readers see whole files only. */
-function writeAtomically(outPath: string, yamlText: string): void {
-	mkdirSync(dirname(outPath), { recursive: true });
-	const tempPath = `${outPath}.tmp`;
-	writeFileSync(tempPath, yamlText, 'utf8');
-	renameSync(tempPath, outPath);
+	writeFileAtomically(outPath, text);
 }

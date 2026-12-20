@@ -174,14 +174,14 @@ const MODELS = {
 
 // Hooks run inside the sandbox when it starts, before the first agent run.
 // pnpm install ensures the sandbox has fresh dependencies.
+//
+// CI=true keeps pnpm non-interactive. Without it, pnpm aborts when it has to
+// recreate node_modules without a TTY (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY).
 const hooks = {
-  sandbox: { onSandboxReady: [{ command: "pnpm install" }] },
+  sandbox: {
+    onSandboxReady: [{ command: "CI=true pnpm install 1>&2" }],
+  },
 };
-
-// Copy node_modules from the host into the worktree before the sandbox
-// starts. Avoids a full npm install from scratch; the hook above handles
-// platform-specific binaries and any packages added since the last copy.
-const copyToWorktree = ["node_modules"];
 
 // ---------------------------------------------------------------------------
 // Main loop
@@ -206,7 +206,6 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     baseBranch: currentBase,
     sandbox: seatbelt(),
     hooks,
-    copyToWorktree,
   });
 
   let closeResult: sandcastle.CloseResult | undefined;
