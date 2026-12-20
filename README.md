@@ -43,8 +43,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   from their YAML file with `pnpm quiz:parse:distractors --file <yaml>` and
   installed with `pnpm quiz:persist --dev|--prod --file <yaml>`; re-persisting
   keeps progress for Questions whose correct-answer structure did not change.
-  The file shape and every rerun rule are specified in
-  [docs/quiz-format.md](docs/quiz-format.md).
+  An Admin-touched Quiz (edited in the admin app) is guarded: persist writes
+  nothing until the operator interactively types its exact `quiz_code` on dev
+  or prod, and prod still also requires typing `prod`; a confirmed persist
+  clears the flag in the same transaction. The file shape and every rerun rule
+  are specified in [docs/quiz-format.md](docs/quiz-format.md).
 - **Quiz Run** starts or resumes a Blind Run over every Question in number order
   with no right/wrong feedback. Each Question needs one Option per Slot, or one
   whole-answer Option when it has no Slots, or **Don't know**, which resolves it
@@ -601,12 +604,18 @@ assigns A–D labels by displayed order, while grading still uses Option
 identity. A changed `quiz_code` creates a different Quiz and leaves the old one
 untouched.
 
-Dev never prompts. On prod, persist shows exact counts of Questions kept (and
-edited), reset, added and removed, plus replies kept and reset, learners losing
-a reply, continuation open runs created, completed results left with missing
-answers, and Feedback Runs pruned or removed, and requires typing `prod`; any
-other answer or EOF aborts nonzero with nothing written. A missing or
-uninitialized database refuses and points at `db:init`.
+Dev never prompts for an unflagged Quiz. On prod, persist shows exact counts of
+Questions kept (and edited), reset, added and removed, plus replies kept and
+reset, learners losing a reply, continuation open runs created, completed results
+left with missing answers, and Feedback Runs pruned or removed, and requires
+typing `prod`; any other answer or EOF aborts nonzero with nothing written. If
+the Quiz is Admin-touched (edited in the admin app), persist writes nothing
+until the operator interactively types its exact `quiz_code`, on dev and prod;
+prod still also requires typing `prod`. A wrong value, EOF, or non-interactive
+stdin aborts nonzero with the database and flag unchanged; a confirmed persist
+applies the whole file under the rules above and clears `admin_touched` in the
+same transaction. A missing or uninitialized database refuses and points at
+`db:init`.
 
 ### First boot on the VPS
 
@@ -743,8 +752,9 @@ directories:
   kept with a recomputed Rating, continuation runs seeded with surviving
   replies, other Quizzes untouched, missing Distractors pointing at
   `quiz:parse:distractors`, missing or uninitialized databases, dev without a
-  prompt, and the full prod summary and typed confirmation's
-  accept/reject/abort flows.
+  prompt, the full prod summary and typed confirmation's accept/reject/abort
+  flows, and the Admin-touched `quiz_code` guard on dev and prod including
+  non-TTY, EOF, wrong-code aborts and clearing the flag on confirmation.
 
 A shared pipeline test asserts each command's checklist and prerequisite errors,
 and a retirement test asserts the old scripts and CLI entry points are gone while
@@ -787,6 +797,6 @@ shapes.
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>` | Author the Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the instance's Tour content from the Content file |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
-| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers |
+| `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers and guarding Admin-touched Quizzes behind a typed `quiz_code` confirmation |
 | `pnpm typecheck` | Type-check every workspace package |
 | `pnpm test` | Run every package's tests and the dev-runner tests |

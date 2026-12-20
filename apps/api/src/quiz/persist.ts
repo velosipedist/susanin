@@ -91,6 +91,16 @@ export type QuizPersistPlan = {
 	continuationSeeds: ContinuationSeed[];
 };
 
+/** Whether an installed Quiz carries the Admin-touched flag; a missing Quiz is unflagged. */
+export function isQuizAdminTouched(db: SusaninDatabase, code: string): boolean {
+	const stored = db
+		.select({ adminTouched: quizzes.adminTouched })
+		.from(quizzes)
+		.where(eq(quizzes.code, code))
+		.get();
+	return stored?.adminTouched ?? false;
+}
+
 /**
  * Reads the stored Quiz and classifies every file Question by stable `number`.
  * A Question is kept when its shape and correct answers are unchanged; its text
@@ -537,8 +547,9 @@ export class QuizNotPlayableError extends Error {
  * their snapshot loses Questions. A completed result that no longer covers every
  * current Question gets a continuation open run with its surviving replies and
  * Don't know markers when the Account has no open run; the completed result
- * itself stays until the continuation's first reply. Other Quizzes, Accounts,
- * Group memberships and Tour content are never touched.
+ * itself stays until the continuation's first reply. The Quiz's `admin_touched`
+ * flag clears in the same transaction as the content write. Other Quizzes,
+ * Accounts, Group memberships and Tour content are never touched.
  */
 export function persistQuiz(input: {
 	db: SusaninDatabase;
@@ -659,13 +670,16 @@ function seedContinuations(
 function upsertQuiz(tx: QuizWriter, quiz: QuizFile): number {
 	const existing = tx.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, quiz.code)).get();
 	if (existing) {
-		tx.update(quizzes).set({ name: quiz.name }).where(eq(quizzes.id, existing.id)).run();
+		tx.update(quizzes)
+			.set({ name: quiz.name, adminTouched: false })
+			.where(eq(quizzes.id, existing.id))
+			.run();
 		return existing.id;
 	}
 
 	const inserted = tx
 		.insert(quizzes)
-		.values({ code: quiz.code, name: quiz.name })
+		.values({ code: quiz.code, name: quiz.name, adminTouched: false })
 		.returning({ id: quizzes.id })
 		.get();
 	if (!inserted) throw new Error(`Could not insert Quiz ${quiz.code}.`);

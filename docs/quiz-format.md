@@ -1,16 +1,23 @@
 # Quiz format
 
 A Quiz is a named set of Questions on general history beyond the Tour, shared by
-every learner. One YAML file per Quiz is the source of truth: its stable
-`quiz_code`, display name, numbered Questions, their Slots (when present), and —
-once generated — three Distractors per Slot or per Slot-less Question.
+every learner. One YAML file per Quiz is the source of truth for installation
+and refinement: its stable `quiz_code`, display name, numbered Questions, their
+Slots (when present), and — once generated — three Distractors per Slot or per
+Slot-less Question.
 `quiz:parse:distractors` authors missing distractors into that same file;
 `quiz:persist` installs the file into one database. The two commands mirror the
 parse/persist split of the Tour pipeline ([ADR 0009](adr/0009-four-step-tour-installation.md)).
-Real quiz content stays in the gitignored `_local/` directory and is never
-committed; the decision records are [ADR 0010](adr/0010-quiz-rating-blind-runs.md),
+[ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) amends that
+file-is-truth rule for Quizzes edited in the admin app: after an admin edit, the
+database is authoritative for that Admin-touched Quiz until a confirmed
+`quiz:persist` overwrites it. Real quiz content stays in the gitignored `_local/`
+directory and is never committed; the decision records are
+[ADR 0010](adr/0010-quiz-rating-blind-runs.md),
 [ADR 0011](adr/0011-quiz-persist-keeps-progress.md) for progress-preserving
-re-persists, and [ADR 0012](adr/0012-quiz-dont-know-resolution.md) for Don't know.
+re-persists, [ADR 0012](adr/0012-quiz-dont-know-resolution.md) for Don't know,
+and [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) for the
+Admin-touched Quiz guard.
 
 ## Running the commands
 
@@ -163,12 +170,23 @@ Persist is deterministic: it calls no model and needs no network. The file is
 the source of truth for the Quiz whose `quiz_code` it contains, so a confirmed
 persist overwrites any manual database edits to that Quiz's content.
 
-On prod, persist first shows exact counts of Questions kept (including how many
-were edited), reset, added and removed, plus replies kept and reset, learners
-losing a reply, continuation open runs created, completed results left with
-missing answers, and Feedback Runs pruned or removed. It then requires the
+An Admin-touched Quiz is guarded by its `admin_touched` flag set by the admin
+app. When the flag is absent, persist behaves exactly as before. When the flag is
+present, persist writes nothing until the operator types the exact `quiz_code`
+in an interactive terminal, on both dev and prod. On prod, the existing summary
+and typed `prod` confirmation still also apply; both confirmations must pass
+before any write. A wrong value, EOF, or non-interactive stdin aborts nonzero
+with the database, runs, replies, and `admin_touched` flag unchanged. A confirmed
+persist applies the whole file under the ADR 0011 matching and reply rules in one
+transaction and clears `admin_touched` in that same transaction. There are no
+partial keep/overwrite options or force-persist tickboxes.
+
+On prod, an unflagged Quiz first shows exact counts of Questions kept (including
+how many were edited), reset, added and removed, plus replies kept and reset,
+learners losing a reply, continuation open runs created, completed results left
+with missing answers, and Feedback Runs pruned or removed. It then requires the
 operator to type `prod`; any other answer or EOF aborts nonzero with nothing
-written. Dev never prompts.
+written. Dev never prompts for an unflagged Quiz.
 
 ## Learner behaviour
 
@@ -284,5 +302,9 @@ is no flashcard-style self-grading on Questions.
   the flag is a generation hint and is not stored.
 - A missing database makes `quiz:persist` exit nonzero and point at
   `pnpm db:init --dev|--prod`.
+- `quiz:persist` on an Admin-touched Quiz exits nonzero and writes nothing when
+  the exact `quiz_code` confirmation is wrong, on EOF, or when stdin is not an
+  interactive terminal; on prod a wrong or missing `prod` also aborts. The
+  database, runs, replies, and the `admin_touched` flag stay unchanged.
 - A missing `DEEPSEEK_API_KEY` makes `quiz:parse:distractors` exit nonzero
   before any model call or write.
