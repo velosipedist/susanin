@@ -23,7 +23,7 @@ Distractors behind an Admin-touched guard, and shows read-only Quiz monitoring.
 [ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md),
 [ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md) and
 [ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md) record the
-instance, installation and Quiz decisions.
+instance, installation, Quiz and admin-app decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
 [Manual E2E walkthrough](#manual-e2e-walkthrough).
@@ -125,15 +125,16 @@ start with [Installing the Tour](#installing-the-tour) and the
   Delete Topic control or API endpoint, there are always exactly six Fields per
   Topic, and there is no Tour entity or screen — the Sections table is the Tour.
 - Selecting a Quiz opens `/admin/quizzes/[code]` for display-name editing, the
-  read-only Question list, and every grouped learner's derived stats (latest
-  completed Blind Result, Rating, open Blind Run progress, latest Feedback Run).
-  Each Question opens `/admin/quizzes/[code]/questions/[number]`, where only
-  correct answers and Distractor texts are editable; Question text, markers,
-  Slot structure, Question number and Quiz Code are read-only. Every admin save
-  sets the Quiz's Admin-touched flag, even a no-op save, and learner activity
-  never sets it. An answer change resets only that Question's Blind and Feedback
-  replies and Don't know markers, rebuilds its Options, seeds continuation runs
-  like `quiz:persist`, and reports how many replies reset; a Distractor edit
+  read-only Question list, and derived stats for every learner with a Group
+  (latest completed Blind Result, Rating, open Blind Run progress, latest
+  Feedback Run). Each Question opens
+  `/admin/quizzes/[code]/questions/[number]`, where only correct answers and
+  Distractor texts are editable; Question text, markers, Slot structure,
+  Question number and Quiz Code are read-only. Every Quiz admin save sets its
+  Admin-touched flag, even a no-op save, and learner activity never sets it. An
+  answer change resets only that Question's Blind and Feedback replies and
+  Don't know markers, rebuilds its Options, seeds continuation runs like
+  `quiz:persist`, and reports how many replies reset; a Distractor edit
   updates Option rows in place and keeps Option ids and replies; a Quiz name
   change resets no replies. There is no Quiz or Question create, delete or
   renumber and no Slot add, remove or reorder.
@@ -750,14 +751,14 @@ drafts, the 409 refusal with its affected topics and learner count without
 writing anything, the Keep/Reset round trip with Reset clearing states across
 several learners and Keep preserving them, the no-prompt path for a reorder,
 side change or rename, dragged order reaching cards at once, the removed Topic
-create and delete routes, Quiz name saves including no-op saves and learner
+create and delete routes, Quiz name saves including no-op saves, learner
 activity never setting the flag, Question editor reads and answer/Distractor
 saves with validation, read-only field rejection, Option id and reply
 preservation, answer-change resets and continuation seeding, the learner roster
 and per-learner Quiz stats blocks including Don't know and unanswered after
 content changes, learner summary data, and admin auth 401/403 on the new
-routes. The admin SvelteKit app is verified by `svelte-check` typecheck and a
-production build.
+routes. The admin SvelteKit app is checked by `svelte-check` (`pnpm typecheck`)
+and a production build (`pnpm build:admin`).
 
 The command entry points are tested as real subprocesses in temporary working
 directories:
