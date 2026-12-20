@@ -25,7 +25,12 @@ import {
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import { accounts, blindRuns, feedbackRuns, quizzes } from './db/schema';
-import { loadDontKnowsByRun, loadStoredQuestions, type StoredQuestion } from './quiz-runs';
+import {
+	loadDontKnowsByRun,
+	loadStoredQuestions,
+	type DontKnowsByRun,
+	type StoredQuestion
+} from './quiz-runs';
 import {
 	loadBlindReplyDetails,
 	loadBlindReplyGroups,
@@ -93,28 +98,40 @@ type RosterAccount = {
 	group: Group;
 };
 
+const rosterAccountColumns = {
+	id: accounts.id,
+	telegramId: accounts.telegramId,
+	displayName: accounts.displayName,
+	groupName: accounts.groupName
+};
+
+function toRosterAccount(row: {
+	id: number;
+	telegramId: number;
+	displayName: string;
+	groupName: string | null;
+}): RosterAccount | null {
+	if (!isGroup(row.groupName)) return null;
+	return {
+		id: row.id,
+		telegramId: row.telegramId,
+		displayName: row.displayName,
+		group: row.groupName
+	};
+}
+
 /** Every account that has chosen a Group, ordered by display name then Telegram id. */
 function loadRosterAccounts(db: SusaninDatabase): RosterAccount[] {
 	const rows = db
-		.select({
-			id: accounts.id,
-			telegramId: accounts.telegramId,
-			displayName: accounts.displayName,
-			groupName: accounts.groupName
-		})
+		.select(rosterAccountColumns)
 		.from(accounts)
 		.orderBy(accounts.displayName, accounts.telegramId)
 		.all();
 
 	const learners: RosterAccount[] = [];
 	for (const row of rows) {
-		if (!isGroup(row.groupName)) continue;
-		learners.push({
-			id: row.id,
-			telegramId: row.telegramId,
-			displayName: row.displayName,
-			group: row.groupName
-		});
+		const learner = toRosterAccount(row);
+		if (learner) learners.push(learner);
 	}
 	return learners;
 }
@@ -262,26 +279,34 @@ function loadAdminQuizRoster(
 	});
 }
 
-type BlindRunDetailRow = {
+type RunDetailRow = {
 	id: number;
 	status: 'incomplete' | 'completed';
 	startedAt: number;
 	completedAt: number | null;
 };
 
-type FeedbackRunDetailRow = {
+function toRunDetailRow(row: {
 	id: number;
-	status: 'incomplete' | 'completed';
+	status: string;
 	startedAt: number;
 	completedAt: number | null;
-};
+}): RunDetailRow | null {
+	if (!isQuizRunStatus(row.status)) return null;
+	return {
+		id: row.id,
+		status: row.status,
+		startedAt: row.startedAt,
+		completedAt: row.completedAt
+	};
+}
 
 /** At most one open and one completed Blind Run for one learner and Quiz. */
 function loadBlindRunDetailRows(
 	db: SusaninDatabase,
 	quizId: number,
 	accountId: number
-): { completed?: BlindRunDetailRow; incomplete?: BlindRunDetailRow } {
+): { completed?: RunDetailRow; incomplete?: RunDetailRow } {
 	const rows = db
 		.select({
 			id: blindRuns.id,
@@ -293,16 +318,11 @@ function loadBlindRunDetailRows(
 		.where(and(eq(blindRuns.quizId, quizId), eq(blindRuns.accountId, accountId)))
 		.all();
 
-	const runs: { completed?: BlindRunDetailRow; incomplete?: BlindRunDetailRow } = {};
+	const runs: { completed?: RunDetailRow; incomplete?: RunDetailRow } = {};
 	for (const row of rows) {
-		if (!isQuizRunStatus(row.status)) continue;
-		const run: BlindRunDetailRow = {
-			id: row.id,
-			status: row.status,
-			startedAt: row.startedAt,
-			completedAt: row.completedAt
-		};
-		if (row.status === 'completed') runs.completed = run;
+		const run = toRunDetailRow(row);
+		if (!run) continue;
+		if (run.status === 'completed') runs.completed = run;
 		else runs.incomplete = run;
 	}
 	return runs;
@@ -312,7 +332,7 @@ function loadFeedbackRunDetailRow(
 	db: SusaninDatabase,
 	quizId: number,
 	accountId: number
-): FeedbackRunDetailRow | null {
+): RunDetailRow | null {
 	const row = db
 		.select({
 			id: feedbackRuns.id,
@@ -323,33 +343,16 @@ function loadFeedbackRunDetailRow(
 		.from(feedbackRuns)
 		.where(and(eq(feedbackRuns.quizId, quizId), eq(feedbackRuns.accountId, accountId)))
 		.get();
-	if (!row || !isQuizRunStatus(row.status)) return null;
-	return {
-		id: row.id,
-		status: row.status,
-		startedAt: row.startedAt,
-		completedAt: row.completedAt
-	};
+	return row ? toRunDetailRow(row) : null;
 }
 
 function findRosterAccount(db: SusaninDatabase, telegramId: number): RosterAccount | null {
 	const row = db
-		.select({
-			id: accounts.id,
-			telegramId: accounts.telegramId,
-			displayName: accounts.displayName,
-			groupName: accounts.groupName
-		})
+		.select(rosterAccountColumns)
 		.from(accounts)
 		.where(eq(accounts.telegramId, telegramId))
 		.get();
-	if (!row || !isGroup(row.groupName)) return null;
-	return {
-		id: row.id,
-		telegramId: row.telegramId,
-		displayName: row.displayName,
-		group: row.groupName
-	};
+	return row ? toRosterAccount(row) : null;
 }
 
 type SlotExpectation = { slot: number | null; correctAnswer: string };
@@ -365,20 +368,34 @@ function slotExpectations(question: StoredQuestion): SlotExpectation[] {
 
 function hasCompleteReply(
 	question: StoredQuestion,
-	choices: readonly ReplyChoiceDetail[] | undefined
+	choices: readonly ReplyChoiceDetail[]
 ): boolean {
-	if (!choices) return false;
 	const expected = questionSlotPositions(question);
 	if (choices.length !== expected.length) return false;
-	return expected.every((slot) =>
-		choices.some((choice) => choice.slotPosition === slot)
-	);
+	return expected.every((slot) => choices.some((choice) => choice.slotPosition === slot));
+}
+
+function replyStatus(
+	question: StoredQuestion,
+	choices: readonly ReplyChoiceDetail[] | undefined
+): 'right' | 'wrong' | 'unanswered' {
+	if (!choices || !hasCompleteReply(question, choices)) return 'unanswered';
+	return choices.every((choice) => choice.optionCorrect) ? 'right' : 'wrong';
+}
+
+function slotMark(
+	status: AdminQuizBlindResultQuestion['status'],
+	choice: ReplyChoiceDetail | undefined
+): AdminQuizAnswerMark {
+	if (status === 'unanswered') return 'unanswered';
+	if (status === 'dont-know') return 'wrong';
+	return choice?.optionCorrect ? 'right' : 'wrong';
 }
 
 function slotResults(
 	question: StoredQuestion,
 	choices: readonly ReplyChoiceDetail[] | undefined,
-	markFor: (choice: ReplyChoiceDetail | undefined) => AdminQuizAnswerMark
+	status: AdminQuizBlindResultQuestion['status']
 ): AdminQuizSlotResult[] {
 	return slotExpectations(question).map(({ slot, correctAnswer }) => {
 		const choice = choices?.find((candidate) => candidate.slotPosition === slot);
@@ -386,7 +403,7 @@ function slotResults(
 			slot,
 			chosenOption: choice?.optionText ?? null,
 			correctAnswer,
-			mark: markFor(choice)
+			mark: slotMark(status, choice)
 		};
 	});
 }
@@ -395,15 +412,11 @@ function blindResultQuestion(
 	question: StoredQuestion,
 	choices: readonly ReplyChoiceDetail[] | undefined,
 	dontKnow: boolean,
-	run: BlindRunDetailRow
+	run: RunDetailRow
 ): AdminQuizBlindResultQuestion {
-	const status: AdminQuizBlindResultQuestion['status'] = dontKnow
-		? 'dont-know'
-		: !hasCompleteReply(question, choices)
-			? 'unanswered'
-			: choices!.every((choice) => choice.optionCorrect)
-				? 'right'
-				: 'wrong';
+	let status: AdminQuizBlindResultQuestion['status'];
+	if (dontKnow) status = 'dont-know';
+	else status = replyStatus(question, choices);
 
 	return {
 		number: question.number,
@@ -411,11 +424,7 @@ function blindResultQuestion(
 		status,
 		startedAt: run.startedAt,
 		completedAt: run.completedAt,
-		slots: slotResults(question, choices, (choice) => {
-			if (status === 'unanswered') return 'unanswered';
-			if (status === 'dont-know') return 'wrong';
-			return choice?.optionCorrect ? 'right' : 'wrong';
-		})
+		slots: slotResults(question, choices, status)
 	};
 }
 
@@ -424,13 +433,12 @@ function openBlindRunQuestion(
 	choices: readonly ReplyChoiceDetail[] | undefined,
 	dontKnow: boolean
 ): AdminQuizOpenBlindRunQuestion {
-	const status: AdminQuizOpenBlindRunQuestion['status'] =
-		dontKnow || hasCompleteReply(question, choices) ? 'answered' : 'unanswered';
+	const answered = dontKnow || (choices !== undefined && hasCompleteReply(question, choices));
 
 	return {
 		number: question.number,
 		text: question.text,
-		status,
+		status: answered ? 'answered' : 'unanswered',
 		dontKnow,
 		choices: dontKnow
 			? []
@@ -445,20 +453,13 @@ function feedbackQuestion(
 	question: StoredQuestion,
 	choices: readonly ReplyChoiceDetail[] | undefined
 ): AdminQuizFeedbackQuestion {
-	const status: AdminQuizFeedbackQuestion['status'] = !hasCompleteReply(question, choices)
-		? 'unanswered'
-		: choices!.every((choice) => choice.optionCorrect)
-			? 'right'
-			: 'wrong';
+	const status = replyStatus(question, choices);
 
 	return {
 		number: question.number,
 		text: question.text,
 		status,
-		slots: slotResults(question, choices, (choice) => {
-			if (status === 'unanswered') return 'unanswered';
-			return choice?.optionCorrect ? 'right' : 'wrong';
-		})
+		slots: slotResults(question, choices, status)
 	};
 }
 
@@ -491,9 +492,9 @@ export function loadAdminQuizLearnerDetail(
 	const questions = loadStoredQuestions(db, quizId);
 
 	const blindRuns = loadBlindRunDetailRows(db, quizId, learner.id);
-	const blindRunIds = [blindRuns.completed?.id, blindRuns.incomplete?.id].filter(
-		(runId): runId is number => runId !== undefined
-	);
+	const blindRunIds: number[] = [];
+	if (blindRuns.completed) blindRunIds.push(blindRuns.completed.id);
+	if (blindRuns.incomplete) blindRunIds.push(blindRuns.incomplete.id);
 	const blindReplies = loadBlindReplyDetails(db, blindRunIds);
 	const blindMarkers = loadDontKnowsByRun(db, blindRunIds);
 
@@ -539,9 +540,9 @@ export function loadAdminQuizLearnerDetail(
 
 function buildBlindResultBlock(
 	questions: readonly StoredQuestion[],
-	run: BlindRunDetailRow | undefined,
+	run: RunDetailRow | undefined,
 	replies: ReplyChoiceDetailsByRun,
-	markers: ReturnType<typeof loadDontKnowsByRun>
+	markers: DontKnowsByRun
 ): AdminQuizBlindResultBlock | null {
 	if (!run) return null;
 
@@ -574,9 +575,9 @@ function buildBlindResultBlock(
 
 function buildOpenBlindRunBlock(
 	questions: readonly StoredQuestion[],
-	run: BlindRunDetailRow | undefined,
+	run: RunDetailRow | undefined,
 	replies: ReplyChoiceDetailsByRun,
-	markers: ReturnType<typeof loadDontKnowsByRun>
+	markers: DontKnowsByRun
 ): AdminQuizOpenBlindRunBlock | null {
 	if (!run) return null;
 
@@ -601,7 +602,7 @@ function buildOpenBlindRunBlock(
 
 function buildFeedbackRunBlock(
 	questions: readonly StoredQuestion[],
-	run: FeedbackRunDetailRow | null,
+	run: RunDetailRow | null,
 	replies: ReplyChoiceDetailsByRun,
 	snapshots: ReturnType<typeof loadFeedbackSnapshots>
 ): AdminQuizFeedbackRunBlock | null {

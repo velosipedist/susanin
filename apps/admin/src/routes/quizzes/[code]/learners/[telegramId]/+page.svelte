@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
-	import type { AdminQuizLearnerDetail, AdminQuizAnswerMark } from '@susanin/shared';
+	import type {
+		AdminQuizAnswerMark,
+		AdminQuizBlindResultQuestion,
+		AdminQuizLearnerDetail,
+		AdminQuizOpenBlindRunQuestion,
+		AdminQuizSlotResult
+	} from '@susanin/shared';
 	import { parseRouteId, request } from '../../../../../lib/api';
 
 	let { params }: PageProps = $props();
@@ -68,7 +74,11 @@
 		return slot === null ? 'Whole answer' : `Slot ${slot}`;
 	}
 
-	function statusText(status: string): string {
+	type QuestionStatus =
+		| AdminQuizBlindResultQuestion['status']
+		| AdminQuizOpenBlindRunQuestion['status'];
+
+	function statusText(status: QuestionStatus): string {
 		switch (status) {
 			case 'dont-know':
 				return "Don't know";
@@ -89,6 +99,23 @@
 		return `stats-mark stats-mark-${mark}`;
 	}
 </script>
+
+{#snippet slotList(slots: AdminQuizSlotResult[])}
+	<ul class="stats-slots">
+		{#each slots as slot (slot.slot)}
+			<li class="stats-slot">
+				<span class="muted">{slotLabel(slot.slot)}</span>
+				<span class={markClass(slot.mark)}>{statusText(slot.mark)}</span>
+				{#if slot.chosenOption === null}
+					<span>No chosen Option</span>
+				{:else}
+					<span>Chosen: {slot.chosenOption}</span>
+				{/if}
+				<span>Correct: {slot.correctAnswer}</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
 
 {#if view.status === 'loading'}
 	<p class="muted">Loading learner stats…</p>
@@ -165,20 +192,7 @@
 							Started {formatTimestamp(question.startedAt)} · Completed
 							{formatTimestamp(question.completedAt)}
 						</p>
-						<ul class="stats-slots">
-							{#each question.slots as slot (slot.slot)}
-								<li class="stats-slot">
-									<span class="muted">{slotLabel(slot.slot)}</span>
-									<span class={markClass(slot.mark)}>{statusText(slot.mark)}</span>
-									{#if slot.chosenOption === null}
-										<span>No chosen Option</span>
-									{:else}
-										<span>Chosen: {slot.chosenOption}</span>
-									{/if}
-									<span>Correct: {slot.correctAnswer}</span>
-								</li>
-							{/each}
-						</ul>
+						{@render slotList(question.slots)}
 					</li>
 				{/each}
 			</ol>
@@ -207,9 +221,7 @@
 						<div class="stats-question-heading">
 							<span class="stats-question-number">Q{question.number}</span>
 							<span class="stats-question-text">{question.text}</span>
-							<span class={markClass(question.status === 'answered' ? 'answered' : 'unanswered')}>
-								{statusText(question.status)}
-							</span>
+							<span class={markClass(question.status)}>{statusText(question.status)}</span>
 						</div>
 						{#if question.dontKnow}
 							<p class="stats-meta">Don't know</p>
@@ -258,20 +270,7 @@
 							<span class="stats-question-text">{question.text}</span>
 							<span class={markClass(question.status)}>{statusText(question.status)}</span>
 						</div>
-						<ul class="stats-slots">
-							{#each question.slots as slot (slot.slot)}
-								<li class="stats-slot">
-									<span class="muted">{slotLabel(slot.slot)}</span>
-									<span class={markClass(slot.mark)}>{statusText(slot.mark)}</span>
-									{#if slot.chosenOption === null}
-										<span>No chosen Option</span>
-									{:else}
-										<span>Chosen: {slot.chosenOption}</span>
-									{/if}
-									<span>Correct: {slot.correctAnswer}</span>
-								</li>
-							{/each}
-						</ul>
+						{@render slotList(question.slots)}
 					</li>
 				{/each}
 			</ol>

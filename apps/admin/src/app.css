@@ -340,7 +340,8 @@ th.count {
 	outline-offset: 1px;
 }
 
-.topics-panel {
+.topics-panel,
+.stats-block {
 	overflow: hidden;
 	margin-top: 1.25rem;
 	border: 1px solid #dfe6da;
@@ -524,15 +525,6 @@ th.count {
 .old {
 	color: #8a5a13;
 	text-decoration: line-through;
-}
-
-.stats-block {
-	overflow: hidden;
-	margin-top: 1.25rem;
-	border: 1px solid #dfe6da;
-	border-radius: 18px;
-	background: #fff;
-	box-shadow: 0 10px 26px rgba(20, 34, 26, 0.05);
 }
 
 .stats-meta {

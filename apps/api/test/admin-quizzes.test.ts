@@ -132,8 +132,9 @@ function replySnapshot(api: TestApi) {
 
 type StoredQuestion = ReturnType<typeof loadStoredQuestions>[number];
 type StoredOption = StoredQuestion['wholeOptions'][number];
-type BlindOutcome = 'right' | 'wrong' | 'dontKnow';
-type FeedbackOutcome = 'right' | 'wrong' | 'unanswered' | Record<number, boolean>;
+type SlotOutcomes = Record<number, boolean>;
+type BlindOutcome = 'right' | 'wrong' | 'dontKnow' | SlotOutcomes;
+type FeedbackOutcome = 'right' | 'wrong' | 'unanswered' | SlotOutcomes;
 
 type ChosenOption = {
 	slotId: number | null;
@@ -171,8 +172,9 @@ function chooseOption(options: readonly StoredOption[], correct: boolean): Store
 	return option;
 }
 
-function chosenOptions(question: StoredQuestion, correct: boolean): ChosenOption[] {
+function chosenOptions(question: StoredQuestion, correct: boolean | SlotOutcomes): ChosenOption[] {
 	if (question.slots.length === 0) {
+		if (typeof correct !== 'boolean') return [];
 		return [
 			{
 				slotId: null,
@@ -182,18 +184,17 @@ function chosenOptions(question: StoredQuestion, correct: boolean): ChosenOption
 		];
 	}
 
-	return question.slots.map((slot) => ({
-		slotId: slot.id,
-		slotPosition: slot.position,
-		optionId: chooseOption(slot.options, correct).id
-	}));
-}
-
-function replyChoicesFor(
-	question: StoredQuestion,
-	correct: boolean
-): Array<{ slotId: number | null; optionId: number }> {
-	return chosenOptions(question, correct).map(({ slotId, optionId }) => ({ slotId, optionId }));
+	const choices: ChosenOption[] = [];
+	for (const slot of question.slots) {
+		const correctForSlot = typeof correct === 'boolean' ? correct : correct[slot.position];
+		if (correctForSlot === undefined) continue;
+		choices.push({
+			slotId: slot.id,
+			slotPosition: slot.position,
+			optionId: chooseOption(slot.options, correctForSlot).id
+		});
+	}
+	return choices;
 }
 
 function httpReplyBody(
@@ -240,10 +241,11 @@ function recordBlindReplies(
 			continue;
 		}
 
-		for (const choice of replyChoicesFor(question, result === 'right')) {
+		const correct = typeof result === 'object' ? result : result === 'right';
+		for (const { slotId, optionId } of chosenOptions(question, correct)) {
 			api.db
 				.insert(blindReplyChoices)
-				.values({ runId, questionId: question.id, ...choice })
+				.values({ runId, questionId: question.id, slotId, optionId })
 				.run();
 		}
 	}
@@ -271,25 +273,6 @@ function seedOpenBlindRun(
 	return runId;
 }
 
-/** Records one multi-Slot Question's replies with right or wrong per Slot position. */
-function recordBlindSlotChoices(
-	api: TestApi,
-	runId: number,
-	number: number,
-	correctBySlot: Record<number, boolean>
-): void {
-	const question = storedQuestion(api, number);
-	for (const slot of question.slots) {
-		const correct = correctBySlot[slot.position];
-		if (correct === undefined) continue;
-		const option = chooseOption(slot.options, correct);
-		api.db
-			.insert(blindReplyChoices)
-			.values({ runId, questionId: question.id, slotId: slot.id, optionId: option.id })
-			.run();
-	}
-}
-
 function seedFeedbackRun(
 	api: TestApi,
 	input: {
@@ -302,6 +285,8 @@ function seedFeedbackRun(
 ): number {
 	const status = input.status ?? 'incomplete';
 	const startedAt = input.startedAt ?? 30;
+	let completedAt: number | null = null;
+	if (status === 'completed') completedAt = input.completedAt ?? startedAt + 10;
 	const run = api.db
 		.insert(feedbackRuns)
 		.values({
@@ -310,7 +295,7 @@ function seedFeedbackRun(
 			blindRunId: null,
 			status,
 			startedAt,
-			completedAt: status === 'completed' ? (input.completedAt ?? startedAt + 10) : null
+			completedAt
 		})
 		.returning({ id: feedbackRuns.id })
 		.get();
@@ -324,28 +309,11 @@ function seedFeedbackRun(
 			.run();
 		if (result === 'unanswered') continue;
 
-		if (typeof result === 'object') {
-			for (const slot of question.slots) {
-				const correct = result[slot.position];
-				if (correct === undefined) continue;
-				const option = chooseOption(slot.options, correct);
-				api.db
-					.insert(feedbackReplyChoices)
-					.values({
-						runId: run.id,
-						questionId: question.id,
-						slotId: slot.id,
-						optionId: option.id
-					})
-					.run();
-			}
-			continue;
-		}
-
-		for (const choice of replyChoicesFor(question, result === 'right')) {
+		const correct = typeof result === 'object' ? result : result === 'right';
+		for (const { slotId, optionId } of chosenOptions(question, correct)) {
 			api.db
 				.insert(feedbackReplyChoices)
-				.values({ runId: run.id, questionId: question.id, ...choice })
+				.values({ runId: run.id, questionId: question.id, slotId, optionId })
 				.run();
 		}
 	}
@@ -818,8 +786,12 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 			status: 'completed',
 			startedAt: 10
 		});
-		recordBlindReplies(api, completedRun, { 1: 'right', 3: 'wrong', 4: 'dontKnow' });
-		recordBlindSlotChoices(api, completedRun, 2, { 1: true, 2: false });
+		recordBlindReplies(api, completedRun, {
+			1: 'right',
+			2: { 1: true, 2: false },
+			3: 'wrong',
+			4: 'dontKnow'
+		});
 
 		seedOpenBlindRun(api, LEARNER_TELEGRAM_ID, { 1: 'right', 2: 'dontKnow' }, 100);
 		seedFeedbackRun(api, {
