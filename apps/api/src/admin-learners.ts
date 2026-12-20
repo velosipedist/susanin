@@ -1,6 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import {
-	isGroup,
 	isQuizRunStatus,
 	quizRating,
 	type AdminLearnerFeedbackStatus,
@@ -9,32 +8,21 @@ import {
 	type AdminLearnerQuizStatus,
 	type AdminLearnerSummary
 } from '@susanin/shared';
+import { findGroupedAccount, loadGroupedAccounts } from './admin-accounts';
 import type { SusaninDatabase } from './db';
-import { accounts, blindRuns, feedbackRuns, quizzes } from './db/schema';
-import { loadDontKnowsByRun, loadStoredQuestions } from './quiz-runs';
+import { blindRuns, feedbackRuns, quizzes } from './db/schema';
+import { expectedRepliesByQuestion, loadDontKnowsByRun, loadStoredQuestions } from './quiz-runs';
 import { loadBlindReplyGroups, runStats } from './quiz-stats';
 
 /** Every account that has chosen a Group, ordered by display name then Telegram id. */
 export function loadAdminLearnerList(db: SusaninDatabase): AdminLearnerListResponse {
-	const rows = db
-		.select({
-			telegramId: accounts.telegramId,
-			displayName: accounts.displayName,
-			groupName: accounts.groupName
+	const learners = loadGroupedAccounts(db).map(
+		(account): AdminLearnerListRow => ({
+			telegramId: account.telegramId,
+			displayName: account.displayName,
+			group: account.group
 		})
-		.from(accounts)
-		.orderBy(accounts.displayName, accounts.telegramId)
-		.all();
-
-	const learners: AdminLearnerListRow[] = [];
-	for (const row of rows) {
-		if (!isGroup(row.groupName)) continue;
-		learners.push({
-			telegramId: row.telegramId,
-			displayName: row.displayName,
-			group: row.groupName
-		});
-	}
+	);
 
 	return { learners };
 }
@@ -54,22 +42,13 @@ export function loadAdminLearnerSummary(
 	db: SusaninDatabase,
 	telegramId: number
 ): LoadAdminLearnerSummaryResult {
-	const account = db
-		.select({
-			id: accounts.id,
-			telegramId: accounts.telegramId,
-			displayName: accounts.displayName,
-			groupName: accounts.groupName
-		})
-		.from(accounts)
-		.where(eq(accounts.telegramId, telegramId))
-		.get();
-	if (!account || !isGroup(account.groupName)) return { status: 'not-found' };
+	const account = findGroupedAccount(db, telegramId);
+	if (!account) return { status: 'not-found' };
 
 	const learner = {
 		telegramId: account.telegramId,
 		displayName: account.displayName,
-		group: account.groupName
+		group: account.group
 	};
 
 	const quizRows = db
@@ -91,49 +70,38 @@ export function loadAdminLearnerSummary(
 	const blindMarkers = loadDontKnowsByRun(db, completedRunIds);
 	const feedbackByQuiz = loadLearnerFeedbackStatus(db, account.id, quizIds);
 
-	const ratings = new Map<number, number | null>();
-	for (const quiz of quizRows) {
-		const completedRunId = blindRunsByQuiz.get(quiz.id)?.completed;
-		if (completedRunId === undefined) {
-			ratings.set(quiz.id, null);
-			continue;
-		}
-
-		const questions = loadStoredQuestions(db, quiz.id);
-		const questionIds = questions.map((question) => question.id);
-		const expectedReplies = new Map(
-			questions.map((question) => [
-				question.id,
-				question.slots.length === 0 ? 1 : question.slots.length
-			])
-		);
-		const stats = runStats(
-			blindReplies.get(completedRunId),
-			questionIds,
-			expectedReplies,
-			blindMarkers.get(completedRunId)
-		);
-		ratings.set(
-			quiz.id,
-			quizRating({ correct: stats.correct, total: questionIds.length })
-		);
-	}
-
 	return {
 		status: 'ok',
 		summary: {
 			learner,
 			quizzes: quizRows.map((quiz) => {
 				const runs = blindRunsByQuiz.get(quiz.id);
+				const completedRunId = runs?.completed;
 				let status: AdminLearnerQuizStatus = 'not-started';
 				if (runs?.incomplete) status = 'open';
-				else if (runs?.completed !== undefined) status = 'completed';
+				else if (completedRunId !== undefined) status = 'completed';
+
+				let rating: number | null = null;
+				if (completedRunId !== undefined) {
+					const questions = loadStoredQuestions(db, quiz.id);
+					const questionIds = questions.map((question) => question.id);
+					const stats = runStats(
+						blindReplies.get(completedRunId),
+						questionIds,
+						expectedRepliesByQuestion(questions),
+						blindMarkers.get(completedRunId)
+					);
+					rating = quizRating({
+						correct: stats.correct,
+						total: questionIds.length
+					});
+				}
 
 				return {
 					code: quiz.code,
 					name: quiz.name,
 					status,
-					rating: ratings.get(quiz.id) ?? null,
+					rating,
 					feedbackStatus: feedbackByQuiz.get(quiz.id) ?? 'none'
 				};
 			})

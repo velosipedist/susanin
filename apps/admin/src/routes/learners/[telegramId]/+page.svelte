@@ -93,13 +93,13 @@
 		}
 	}
 
-	const heading = $derived(
-		view.status === 'ready'
-			? view.summary.learner.displayName
-			: view.status === 'not-found'
-				? 'Learner not found'
-				: 'Learner summary'
-	);
+	function summaryHeading(current: State): string {
+		if (current.status === 'ready') return current.summary.learner.displayName;
+		if (current.status === 'not-found') return 'Learner not found';
+		return 'Learner summary';
+	}
+
+	const heading = $derived(summaryHeading(view));
 </script>
 
 <HomeDirectory />

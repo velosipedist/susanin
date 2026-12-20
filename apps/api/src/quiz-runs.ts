@@ -382,6 +382,18 @@ export function toQuestionView(question: StoredQuestion): QuizQuestionView {
 	};
 }
 
+/** How many replies each stored Question expects: its Slot count, or one whole answer. */
+export function expectedRepliesByQuestion(
+	questions: readonly StoredQuestion[]
+): Map<number, number> {
+	return new Map(
+		questions.map((question) => [
+			question.id,
+			question.slots.length === 0 ? 1 : question.slots.length
+		])
+	);
+}
+
 export function loadStoredQuestions(db: SusaninDatabase, quizId: number): StoredQuestion[] {
 	const questionRows = db
 		.select({ id: quizQuestions.id, number: quizQuestions.number, text: quizQuestions.text })

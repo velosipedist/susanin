@@ -1,6 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import {
-	isGroup,
 	isQuizRunStatus,
 	questionSlotPositions,
 	quizRating,
@@ -20,12 +19,13 @@ import {
 	type AdminQuizOpenBlindRunQuestion,
 	type AdminQuizQuestionSummary,
 	type AdminQuizSlotResult,
-	type AdminQuizSummary,
-	type Group
+	type AdminQuizSummary
 } from '@susanin/shared';
+import { findGroupedAccount, loadGroupedAccounts } from './admin-accounts';
 import type { SusaninDatabase } from './db';
-import { accounts, blindRuns, feedbackRuns, quizzes } from './db/schema';
+import { blindRuns, feedbackRuns, quizzes } from './db/schema';
 import {
+	expectedRepliesByQuestion,
 	loadDontKnowsByRun,
 	loadStoredQuestions,
 	type DontKnowsByRun,
@@ -91,51 +91,6 @@ export function loadAdminQuizDetail(
 	};
 }
 
-type RosterAccount = {
-	id: number;
-	telegramId: number;
-	displayName: string;
-	group: Group;
-};
-
-const rosterAccountColumns = {
-	id: accounts.id,
-	telegramId: accounts.telegramId,
-	displayName: accounts.displayName,
-	groupName: accounts.groupName
-};
-
-function toRosterAccount(row: {
-	id: number;
-	telegramId: number;
-	displayName: string;
-	groupName: string | null;
-}): RosterAccount | null {
-	if (!isGroup(row.groupName)) return null;
-	return {
-		id: row.id,
-		telegramId: row.telegramId,
-		displayName: row.displayName,
-		group: row.groupName
-	};
-}
-
-/** Every account that has chosen a Group, ordered by display name then Telegram id. */
-function loadRosterAccounts(db: SusaninDatabase): RosterAccount[] {
-	const rows = db
-		.select(rosterAccountColumns)
-		.from(accounts)
-		.orderBy(accounts.displayName, accounts.telegramId)
-		.all();
-
-	const learners: RosterAccount[] = [];
-	for (const row of rows) {
-		const learner = toRosterAccount(row);
-		if (learner) learners.push(learner);
-	}
-	return learners;
-}
-
 type AccountBlindRuns = { completed?: number; incomplete?: number };
 
 /** At most one open and one completed Blind Run per learner and Quiz, keyed by Account id. */
@@ -197,17 +152,12 @@ function loadAdminQuizRoster(
 	quizId: number,
 	questions: readonly StoredQuestion[]
 ): AdminQuizLearnerRow[] {
-	const learners = loadRosterAccounts(db);
+	const learners = loadGroupedAccounts(db);
 	if (learners.length === 0) return [];
 
 	const accountIds = learners.map((learner) => learner.id);
 	const questionIds = questions.map((question) => question.id);
-	const expectedReplies = new Map(
-		questions.map((question) => [
-			question.id,
-			question.slots.length === 0 ? 1 : question.slots.length
-		])
-	);
+	const expectedReplies = expectedRepliesByQuestion(questions);
 
 	const { byAccount: blindRunsByAccount, runIds: blindRunIds } = loadRosterBlindRuns(
 		db,
@@ -346,15 +296,6 @@ function loadFeedbackRunDetailRow(
 	return row ? toRunDetailRow(row) : null;
 }
 
-function findRosterAccount(db: SusaninDatabase, telegramId: number): RosterAccount | null {
-	const row = db
-		.select(rosterAccountColumns)
-		.from(accounts)
-		.where(eq(accounts.telegramId, telegramId))
-		.get();
-	return row ? toRosterAccount(row) : null;
-}
-
 type SlotExpectation = { slot: number | null; correctAnswer: string };
 
 /** Each Slot's correct answer, or one Slot-less whole answer with a null Slot. */
@@ -485,7 +426,7 @@ export function loadAdminQuizLearnerDetail(
 		.get();
 	if (!quiz) return { status: 'quiz-not-found' };
 
-	const learner = findRosterAccount(db, input.telegramId);
+	const learner = findGroupedAccount(db, input.telegramId);
 	if (!learner) return { status: 'learner-not-found' };
 
 	const { id: quizId, ...summary } = quiz;
