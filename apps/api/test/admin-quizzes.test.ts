@@ -85,7 +85,12 @@ async function readDetail(
 	return (await response.json()) as AdminQuizDetail;
 }
 
-function saveName(api: TestApi, cookie: string, body: unknown, code = QUIZ_CODE): Response | Promise<Response> {
+async function saveName(
+	api: TestApi,
+	cookie: string,
+	body: unknown,
+	code = QUIZ_CODE
+): Promise<Response> {
 	return api.app.request(`/api/admin/quizzes/${code}`, {
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },

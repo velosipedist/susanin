@@ -8,10 +8,17 @@ import type {
 import type { SusaninDatabase } from './db';
 import { quizQuestions, quizSlots, quizzes } from './db/schema';
 
+/** The columns shared by every Admin Quiz summary response. */
+const quizSummaryColumns = {
+	code: quizzes.code,
+	name: quizzes.name,
+	adminTouched: quizzes.adminTouched
+};
+
 /** Every installed Quiz for the admin home directory, in Quiz Code order. */
 export function loadAdminQuizList(db: SusaninDatabase): AdminQuizListResponse {
 	const rows = db
-		.select({ code: quizzes.code, name: quizzes.name, adminTouched: quizzes.adminTouched })
+		.select(quizSummaryColumns)
 		.from(quizzes)
 		.orderBy(quizzes.code)
 		.all();
@@ -29,21 +36,17 @@ export function loadAdminQuizDetail(
 	code: string
 ): AdminQuizDetail | null {
 	const quiz = db
-		.select({
-			id: quizzes.id,
-			code: quizzes.code,
-			name: quizzes.name,
-			adminTouched: quizzes.adminTouched
-		})
+		.select({ id: quizzes.id, ...quizSummaryColumns })
 		.from(quizzes)
 		.where(eq(quizzes.code, code))
 		.get();
 	if (!quiz) return null;
+	const { id: quizId, ...summary } = quiz;
 
 	const questionRows = db
 		.select({ id: quizQuestions.id, number: quizQuestions.number, text: quizQuestions.text })
 		.from(quizQuestions)
-		.where(eq(quizQuestions.quizId, quiz.id))
+		.where(eq(quizQuestions.quizId, quizId))
 		.orderBy(quizQuestions.number)
 		.all();
 
@@ -74,10 +77,7 @@ export function loadAdminQuizDetail(
 		slots: slotsByQuestion.get(question.id) ?? []
 	}));
 
-	return {
-		quiz: { code: quiz.code, name: quiz.name, adminTouched: quiz.adminTouched },
-		questions
-	};
+	return { quiz: summary, questions };
 }
 
 export type SaveAdminQuizNameResult =
@@ -85,29 +85,20 @@ export type SaveAdminQuizNameResult =
 	| { status: 'not-found' };
 
 /**
- * Saves a Quiz display name and sets `admin_touched` in the same transaction.
- * The flag is set even for a no-op save; no Blind or Feedback reply is touched.
+ * Saves a Quiz display name and sets `admin_touched` in one update. The flag is
+ * set even for a no-op save; no Blind or Feedback reply is touched.
  */
 export function saveAdminQuizName(
 	db: SusaninDatabase,
 	input: { code: string; name: string }
 ): SaveAdminQuizNameResult {
-	return db.transaction((tx) => {
-		const existing = tx
-			.select({ id: quizzes.id })
-			.from(quizzes)
-			.where(eq(quizzes.code, input.code))
-			.get();
-		if (!existing) return { status: 'not-found' as const };
+	const saved = db
+		.update(quizzes)
+		.set({ name: input.name, adminTouched: true })
+		.where(eq(quizzes.code, input.code))
+		.returning(quizSummaryColumns)
+		.get();
+	if (!saved) return { status: 'not-found' };
 
-		tx.update(quizzes)
-			.set({ name: input.name, adminTouched: true })
-			.where(eq(quizzes.id, existing.id))
-			.run();
-
-		return {
-			status: 'ok' as const,
-			quiz: { code: input.code, name: input.name, adminTouched: true }
-		};
-	});
+	return { status: 'ok', quiz: saved };
 }
