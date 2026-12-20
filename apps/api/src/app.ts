@@ -21,7 +21,12 @@ import {
 	saveSectionDraft,
 	sectionDraftBodySchema
 } from './admin-content';
-import { loadAdminQuizDetail, loadAdminQuizList, saveAdminQuizName } from './admin-quizzes';
+import {
+	loadAdminQuizDetail,
+	loadAdminQuizLearnerDetail,
+	loadAdminQuizList,
+	saveAdminQuizName
+} from './admin-quizzes';
 import { InitDataError, validateInitData, type TelegramInitUser } from './auth/init-data';
 import {
 	createOidcState,
@@ -725,6 +730,29 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json(detail);
+	});
+
+	app.get('/api/admin/quizzes/:code/learners/:telegramId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const telegramId = routeId(c.req.param('telegramId'));
+		if (telegramId === undefined) {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		const result = loadAdminQuizLearnerDetail(db, {
+			code: c.req.param('code'),
+			telegramId
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'learner-not-found':
+				return c.json({ error: 'learner-not-found' }, 404);
+			case 'ok':
+				return c.json(result.detail);
+		}
 	});
 
 	app.put('/api/admin/quizzes/:code', async (c) => {

@@ -4,7 +4,8 @@ import {
 	blindReplyChoices,
 	feedbackReplyChoices,
 	feedbackRunQuestions,
-	quizOptions
+	quizOptions,
+	quizSlots
 } from './db/schema';
 
 export type ReplyGroup = { count: number; allCorrect: boolean };
@@ -85,6 +86,94 @@ export function loadFeedbackReplyGroups(
 		.all();
 
 	return groupRepliesByRun(rows);
+}
+
+/** One stored reply choice with its Option text and correctness, never sent in open-run payloads. */
+export type ReplyChoiceDetail = {
+	slotPosition: number | null;
+	optionText: string;
+	optionCorrect: boolean;
+};
+
+export type ReplyChoicesByQuestion = Map<number, ReplyChoiceDetail[]>;
+export type ReplyChoiceDetailsByRun = Map<number, ReplyChoicesByQuestion>;
+
+type DetailedReplyRow = {
+	runId: number;
+	questionId: number;
+	slotPosition: number | null;
+	optionText: string;
+	optionCorrect: boolean;
+};
+
+function groupReplyDetails(rows: readonly DetailedReplyRow[]): ReplyChoiceDetailsByRun {
+	const byRun: ReplyChoiceDetailsByRun = new Map();
+	for (const row of rows) {
+		let byQuestion = byRun.get(row.runId);
+		if (!byQuestion) {
+			byQuestion = new Map();
+			byRun.set(row.runId, byQuestion);
+		}
+		const detail: ReplyChoiceDetail = {
+			slotPosition: row.slotPosition,
+			optionText: row.optionText,
+			optionCorrect: row.optionCorrect
+		};
+		const choices = byQuestion.get(row.questionId);
+		if (choices) choices.push(detail);
+		else byQuestion.set(row.questionId, [detail]);
+	}
+	return byRun;
+}
+
+/** Stored Blind replies with Option text, correctness and Slot position, grouped by Run and Question. */
+export function loadBlindReplyDetails(
+	db: SusaninDatabase,
+	runIds: readonly number[]
+): ReplyChoiceDetailsByRun {
+	if (runIds.length === 0) return new Map();
+
+	const rows = db
+		.select({
+			runId: blindReplyChoices.runId,
+			questionId: blindReplyChoices.questionId,
+			slotPosition: quizSlots.position,
+			optionText: quizOptions.text,
+			optionCorrect: quizOptions.isCorrect
+		})
+		.from(blindReplyChoices)
+		.innerJoin(quizOptions, eq(quizOptions.id, blindReplyChoices.optionId))
+		.leftJoin(quizSlots, eq(quizSlots.id, blindReplyChoices.slotId))
+		.where(inArray(blindReplyChoices.runId, [...runIds]))
+		.orderBy(blindReplyChoices.runId, blindReplyChoices.questionId, quizSlots.position)
+		.all();
+
+	return groupReplyDetails(rows);
+}
+
+/** Stored Feedback replies with Option text, correctness and Slot position, grouped by Run and Question. */
+export function loadFeedbackReplyDetails(
+	db: SusaninDatabase,
+	runIds: readonly number[]
+): ReplyChoiceDetailsByRun {
+	if (runIds.length === 0) return new Map();
+
+	const rows = db
+		.select({
+			runId: feedbackReplyChoices.runId,
+			questionId: feedbackReplyChoices.questionId,
+			slotPosition: quizSlots.position,
+			optionText: quizOptions.text,
+			optionCorrect: quizOptions.isCorrect
+		})
+		.from(feedbackReplyChoices)
+		.innerJoin(quizOptions, eq(quizOptions.id, feedbackReplyChoices.optionId))
+		.leftJoin(quizSlots, eq(quizSlots.id, feedbackReplyChoices.slotId))
+		.where(inArray(feedbackReplyChoices.runId, [...runIds]))
+		.orderBy(feedbackReplyChoices.runId, feedbackReplyChoices.questionId, quizSlots.position)
+		.all();
+
+	return groupReplyDetails(rows);
 }
 
 /** Feedback snapshot Question ids grouped by Run id. */

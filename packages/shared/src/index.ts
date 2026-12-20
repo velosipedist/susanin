@@ -758,3 +758,90 @@ export type AdminQuizNameSaveResponse = {
 	ok: true;
 	quiz: AdminQuizSummary;
 };
+
+/** Right/wrong state of one Slot (or the single whole answer) in a completed result. */
+export type AdminQuizAnswerMark = 'right' | 'wrong' | 'unanswered';
+
+/** One Slot's result, or a Slot-less Question's single whole-answer result with a null Slot. */
+export type AdminQuizSlotResult = {
+	slot: number | null;
+	chosenOption: string | null;
+	correctAnswer: string;
+	mark: AdminQuizAnswerMark;
+};
+
+/** One current Question in the latest completed Blind Result. */
+export type AdminQuizBlindResultQuestion = {
+	number: number;
+	text: string;
+	status: 'right' | 'wrong' | 'dont-know' | 'unanswered';
+	/** The completed run's timestamps are the stored timestamp context for each reply. */
+	startedAt: number;
+	completedAt: number | null;
+	slots: AdminQuizSlotResult[];
+};
+
+/** The latest completed Blind Result block over the currently installed Questions. */
+export type AdminQuizBlindResultBlock = {
+	right: number;
+	failed: number;
+	total: number;
+	rating: number | null;
+	startedAt: number;
+	completedAt: number | null;
+	questions: AdminQuizBlindResultQuestion[];
+};
+
+/** One chosen Option in the open Blind Run, without correctness. */
+export type AdminQuizOpenChoice = {
+	slot: number | null;
+	text: string;
+};
+
+/** One current Question in the open Blind Run; carries no right/wrong or correct answers. */
+export type AdminQuizOpenBlindRunQuestion = {
+	number: number;
+	text: string;
+	status: 'answered' | 'unanswered';
+	dontKnow: boolean;
+	choices: AdminQuizOpenChoice[];
+};
+
+/** The current open Blind Run block; null when no incomplete run exists. */
+export type AdminQuizOpenBlindRunBlock = {
+	answered: number;
+	total: number;
+	startedAt: number;
+	questions: AdminQuizOpenBlindRunQuestion[];
+};
+
+/** One snapshot Question in the latest Feedback Run. */
+export type AdminQuizFeedbackQuestion = {
+	number: number;
+	text: string;
+	status: 'right' | 'wrong' | 'unanswered';
+	slots: AdminQuizSlotResult[];
+};
+
+/** The latest Feedback Run block over its snapshot Questions. */
+export type AdminQuizFeedbackRunBlock = {
+	right: number;
+	wrong: number;
+	total: number;
+	startedAt: number;
+	completedAt: number | null;
+	questions: AdminQuizFeedbackQuestion[];
+};
+
+/** One learner's Quiz stats detail: three read-only blocks and no attempt history. */
+export type AdminQuizLearnerDetail = {
+	quiz: AdminQuizSummary;
+	learner: {
+		telegramId: number;
+		displayName: string;
+		group: Group;
+	};
+	blindResult: AdminQuizBlindResultBlock | null;
+	openBlindRun: AdminQuizOpenBlindRunBlock | null;
+	feedbackRun: AdminQuizFeedbackRunBlock | null;
+};

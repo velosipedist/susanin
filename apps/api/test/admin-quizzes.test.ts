@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type {
 	AdminQuizDetail,
+	AdminQuizLearnerDetail,
 	AdminQuizLearnerRow,
 	AdminQuizListResponse,
 	AdminQuizNameSaveResponse,
@@ -132,7 +133,7 @@ function replySnapshot(api: TestApi) {
 type StoredQuestion = ReturnType<typeof loadStoredQuestions>[number];
 type StoredOption = StoredQuestion['wholeOptions'][number];
 type BlindOutcome = 'right' | 'wrong' | 'dontKnow';
-type FeedbackOutcome = 'right' | 'wrong' | 'unanswered';
+type FeedbackOutcome = 'right' | 'wrong' | 'unanswered' | Record<number, boolean>;
 
 type ChosenOption = {
 	slotId: number | null;
@@ -251,9 +252,10 @@ function recordBlindReplies(
 function seedCompletedBlindRun(
 	api: TestApi,
 	telegramId: number,
-	results: Record<number, BlindOutcome>
+	results: Record<number, BlindOutcome>,
+	startedAt = 10
 ): number {
-	const runId = addBlindRun(api, { telegramId, status: 'completed' });
+	const runId = addBlindRun(api, { telegramId, status: 'completed', startedAt });
 	recordBlindReplies(api, runId, results);
 	return runId;
 }
@@ -261,11 +263,31 @@ function seedCompletedBlindRun(
 function seedOpenBlindRun(
 	api: TestApi,
 	telegramId: number,
-	results: Record<number, BlindOutcome>
+	results: Record<number, BlindOutcome>,
+	startedAt = 10
 ): number {
-	const runId = addBlindRun(api, { telegramId, status: 'incomplete' });
+	const runId = addBlindRun(api, { telegramId, status: 'incomplete', startedAt });
 	recordBlindReplies(api, runId, results);
 	return runId;
+}
+
+/** Records one multi-Slot Question's replies with right or wrong per Slot position. */
+function recordBlindSlotChoices(
+	api: TestApi,
+	runId: number,
+	number: number,
+	correctBySlot: Record<number, boolean>
+): void {
+	const question = storedQuestion(api, number);
+	for (const slot of question.slots) {
+		const correct = correctBySlot[slot.position];
+		if (correct === undefined) continue;
+		const option = chooseOption(slot.options, correct);
+		api.db
+			.insert(blindReplyChoices)
+			.values({ runId, questionId: question.id, slotId: slot.id, optionId: option.id })
+			.run();
+	}
 }
 
 function seedFeedbackRun(
@@ -274,9 +296,12 @@ function seedFeedbackRun(
 		telegramId: number;
 		results: Record<number, FeedbackOutcome>;
 		status?: 'incomplete' | 'completed';
+		startedAt?: number;
+		completedAt?: number;
 	}
 ): number {
 	const status = input.status ?? 'incomplete';
+	const startedAt = input.startedAt ?? 30;
 	const run = api.db
 		.insert(feedbackRuns)
 		.values({
@@ -284,8 +309,8 @@ function seedFeedbackRun(
 			accountId: accountIdFor(api, input.telegramId),
 			blindRunId: null,
 			status,
-			startedAt: 30,
-			completedAt: status === 'completed' ? 40 : null
+			startedAt,
+			completedAt: status === 'completed' ? (input.completedAt ?? startedAt + 10) : null
 		})
 		.returning({ id: feedbackRuns.id })
 		.get();
@@ -298,6 +323,24 @@ function seedFeedbackRun(
 			.values({ runId: run.id, questionId: question.id })
 			.run();
 		if (result === 'unanswered') continue;
+
+		if (typeof result === 'object') {
+			for (const slot of question.slots) {
+				const correct = result[slot.position];
+				if (correct === undefined) continue;
+				const option = chooseOption(slot.options, correct);
+				api.db
+					.insert(feedbackReplyChoices)
+					.values({
+						runId: run.id,
+						questionId: question.id,
+						slotId: slot.id,
+						optionId: option.id
+					})
+					.run();
+			}
+			continue;
+		}
 
 		for (const choice of replyChoicesFor(question, result === 'right')) {
 			api.db
@@ -733,6 +776,417 @@ describe('admin Quiz detail learner roster', () => {
 	});
 });
 
+async function readLearnerDetail(
+	api: TestApi,
+	cookie: string,
+	telegramId: number | string,
+	code = QUIZ_CODE
+): Promise<Response> {
+	return api.app.request(`/api/admin/quizzes/${code}/learners/${telegramId}`, {
+		headers: { cookie }
+	});
+}
+
+async function learnerDetail(
+	api: TestApi,
+	cookie: string,
+	telegramId: number,
+	code = QUIZ_CODE
+): Promise<AdminQuizLearnerDetail> {
+	const response = await readLearnerDetail(api, cookie, telegramId, code);
+	expect(response.status).toBe(200);
+	return (await response.json()) as AdminQuizLearnerDetail;
+}
+
+describe("one learner's Quiz stats detail over HTTP", () => {
+	it('returns the three blocks with per-Slot marks, timestamps and chosen and correct Option texts', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+
+		const q2 = storedQuestion(api, 2);
+		const q2WrongSlot1 = chooseOption(q2.slots[0].options, false).text;
+		const q2WrongText = chooseOption(q2.slots[1].options, false).text;
+		const q3 = storedQuestion(api, 3);
+		const q3CorrectText = chooseOption(q3.wholeOptions, true).text;
+		const q3WrongText = chooseOption(q3.wholeOptions, false).text;
+		const q4 = storedQuestion(api, 4);
+		const q4CorrectText = chooseOption(q4.wholeOptions, true).text;
+
+		const completedRun = addBlindRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			status: 'completed',
+			startedAt: 10
+		});
+		recordBlindReplies(api, completedRun, { 1: 'right', 3: 'wrong', 4: 'dontKnow' });
+		recordBlindSlotChoices(api, completedRun, 2, { 1: true, 2: false });
+
+		seedOpenBlindRun(api, LEARNER_TELEGRAM_ID, { 1: 'right', 2: 'dontKnow' }, 100);
+		seedFeedbackRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			results: { 2: { 1: false, 2: true }, 3: 'right', 4: 'unanswered' },
+			status: 'completed',
+			startedAt: 200,
+			completedAt: 210
+		});
+
+		const detail = await learnerDetail(api, cookie, LEARNER_TELEGRAM_ID);
+
+		expect(detail.quiz).toEqual({
+			code: QUIZ_CODE,
+			name: 'Sample General History',
+			adminTouched: false
+		});
+		expect(detail.learner).toEqual({
+			telegramId: LEARNER_TELEGRAM_ID,
+			displayName: 'Mei',
+			group: 'A'
+		});
+		expect(Object.keys(detail).sort()).toEqual([
+			'blindResult',
+			'feedbackRun',
+			'learner',
+			'openBlindRun',
+			'quiz'
+		]);
+
+		expect(detail.blindResult).toEqual({
+			right: 1,
+			failed: 3,
+			total: 4,
+			rating: 25,
+			startedAt: 10,
+			completedAt: 20,
+			questions: [
+				{
+					number: 1,
+					text: 'In what year was the invented Treaty of Sample Bay signed?',
+					status: 'right',
+					startedAt: 10,
+					completedAt: 20,
+					slots: [
+						{
+							slot: 1,
+							chosenOption: '1888',
+							correctAnswer: '1888',
+							mark: 'right'
+						}
+					]
+				},
+				{
+					number: 2,
+					text: q2.text,
+					status: 'wrong',
+					startedAt: 10,
+					completedAt: 20,
+					slots: [
+						{
+							slot: 1,
+							chosenOption: 'the south',
+							correctAnswer: 'the south',
+							mark: 'right'
+						},
+						{
+							slot: 2,
+							chosenOption: q2WrongText,
+							correctAnswer: '1,104',
+							mark: 'wrong'
+						}
+					]
+				},
+				{
+					number: 3,
+					text: q3.text,
+					status: 'wrong',
+					startedAt: 10,
+					completedAt: 20,
+					slots: [
+						{
+							slot: null,
+							chosenOption: q3WrongText,
+							correctAnswer: q3CorrectText,
+							mark: 'wrong'
+						}
+					]
+				},
+				{
+					number: 4,
+					text: q4.text,
+					status: 'dont-know',
+					startedAt: 10,
+					completedAt: 20,
+					slots: [
+						{
+							slot: null,
+							chosenOption: null,
+							correctAnswer: q4CorrectText,
+							mark: 'wrong'
+						}
+					]
+				}
+			]
+		});
+
+		expect(detail.openBlindRun).toEqual({
+			answered: 2,
+			total: 4,
+			startedAt: 100,
+			questions: [
+				{
+					number: 1,
+					text: 'In what year was the invented Treaty of Sample Bay signed?',
+					status: 'answered',
+					dontKnow: false,
+					choices: [{ slot: 1, text: '1888' }]
+				},
+				{
+					number: 2,
+					text: q2.text,
+					status: 'answered',
+					dontKnow: true,
+					choices: []
+				},
+				{
+					number: 3,
+					text: q3.text,
+					status: 'unanswered',
+					dontKnow: false,
+					choices: []
+				},
+				{
+					number: 4,
+					text: q4.text,
+					status: 'unanswered',
+					dontKnow: false,
+					choices: []
+				}
+			]
+		});
+
+		const openJson = JSON.stringify(detail.openBlindRun);
+		expect(Object.keys(detail.openBlindRun!.questions[0]).sort()).toEqual([
+			'choices',
+			'dontKnow',
+			'number',
+			'status',
+			'text'
+		]);
+		expect(Object.keys(detail.openBlindRun!.questions[0].choices[0]).sort()).toEqual([
+			'slot',
+			'text'
+		]);
+		expect(openJson).not.toContain(q3CorrectText);
+		expect(openJson).not.toContain('1,104');
+		expect(openJson).not.toContain('"correct');
+		expect(openJson).not.toContain('"mark"');
+
+		expect(detail.feedbackRun).toEqual({
+			right: 1,
+			wrong: 1,
+			total: 3,
+			startedAt: 200,
+			completedAt: 210,
+			questions: [
+				{
+					number: 2,
+					text: q2.text,
+					status: 'wrong',
+					slots: [
+						{
+							slot: 1,
+							chosenOption: q2WrongSlot1,
+							correctAnswer: 'the south',
+							mark: 'wrong'
+						},
+						{
+							slot: 2,
+							chosenOption: '1,104',
+							correctAnswer: '1,104',
+							mark: 'right'
+						}
+					]
+				},
+				{
+					number: 3,
+					text: q3.text,
+					status: 'right',
+					slots: [
+						{
+							slot: null,
+							chosenOption: q3CorrectText,
+							correctAnswer: q3CorrectText,
+							mark: 'right'
+						}
+					]
+				},
+				{
+					number: 4,
+					text: q4.text,
+					status: 'unanswered',
+					slots: [
+						{
+							slot: null,
+							chosenOption: null,
+							correctAnswer: q4CorrectText,
+							mark: 'unanswered'
+						}
+					]
+				}
+			]
+		});
+
+		expect(detail.blindResult?.rating).toBe(25);
+		api.close();
+	});
+
+	it('shows reset and added Questions as unanswered after content changes', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'wrong'
+		});
+
+		const changed = fixtureWithTrailColourQuestion();
+		const q2 = changed.questions.find((question) => question.number === 2);
+		if (!q2 || q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const detail = await learnerDetail(api, cookie, LEARNER_TELEGRAM_ID);
+		const result = detail.blindResult;
+		expect(result).toMatchObject({
+			right: 2,
+			failed: 1,
+			total: 5,
+			rating: 40,
+			startedAt: 10,
+			completedAt: 20
+		});
+		expect(result?.questions.map((question) => question.number)).toEqual([1, 2, 3, 4, 5]);
+		expect(result?.questions.find((question) => question.number === 2)).toEqual({
+			number: 2,
+			text: 'The invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres.',
+			status: 'unanswered',
+			startedAt: 10,
+			completedAt: 20,
+			slots: [
+				{
+					slot: 1,
+					chosenOption: null,
+					correctAnswer: 'the south',
+					mark: 'unanswered'
+				},
+				{
+					slot: 2,
+					chosenOption: null,
+					correctAnswer: '1,105',
+					mark: 'unanswered'
+				}
+			]
+		});
+		expect(result?.questions.find((question) => question.number === 5)).toEqual({
+			number: 5,
+			text: 'What is the invented Sample Trail colour?',
+			status: 'unanswered',
+			startedAt: 10,
+			completedAt: 20,
+			slots: [
+				{
+					slot: null,
+					chosenOption: null,
+					correctAnswer: 'teal',
+					mark: 'unanswered'
+				}
+			]
+		});
+		expect(detail.openBlindRun?.answered).toBe(3);
+		expect(detail.openBlindRun?.total).toBe(5);
+		const q2Open = detail.openBlindRun?.questions.find((question) => question.number === 2);
+		expect(q2Open).toMatchObject({ status: 'unanswered', choices: [] });
+		const q5Open = detail.openBlindRun?.questions.find((question) => question.number === 5);
+		expect(q5Open).toMatchObject({ status: 'unanswered', choices: [] });
+		api.close();
+	});
+
+	it('keeps Rating derived from the latest completed Blind Result when Feedback changes', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const learnerCookie = await cookieForLearner(
+			api,
+			LEARNER_TELEGRAM_ID,
+			'A',
+			'Mei'
+		);
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'wrong'
+		});
+
+		const before = await learnerDetail(api, cookie, LEARNER_TELEGRAM_ID);
+		expect(before.blindResult?.rating).toBe(75);
+		expect(before.feedbackRun).toBeNull();
+
+		const feedbackStarted = await api.app.request(`/api/quizzes/${QUIZ_CODE}/feedback-run`, {
+			method: 'POST',
+			headers: { cookie: learnerCookie }
+		});
+		expect(feedbackStarted.status).toBe(200);
+		const feedback = (await feedbackStarted.json()) as QuizFeedbackRunView;
+		expect(feedback.questions.map((question) => question.number)).toEqual([4]);
+
+		const question4 = storedQuestion(api, 4);
+		const replied = await api.app.request(
+			`/api/quizzes/${QUIZ_CODE}/feedback-run/questions/4`,
+			{
+				method: 'PUT',
+				headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+				body: JSON.stringify(httpReplyBody(question4, true))
+			}
+		);
+		expect(replied.status).toBe(200);
+
+		const after = await learnerDetail(api, cookie, LEARNER_TELEGRAM_ID);
+		expect(after.blindResult).toEqual(before.blindResult);
+		expect(after.blindResult?.rating).toBe(75);
+		expect(after.feedbackRun).toMatchObject({
+			right: 1,
+			wrong: 0,
+			total: 1
+		});
+		expect(after.feedbackRun?.questions[0]).toMatchObject({
+			number: 4,
+			status: 'right'
+		});
+		api.close();
+	});
+
+	it('returns 404 for a missing Quiz, missing learner or ungrouped account', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Una', group: 'A' });
+		api.db
+			.update(accounts)
+			.set({ groupName: null })
+			.where(eq(accounts.telegramId, 8603))
+			.run();
+
+		expect((await readLearnerDetail(api, cookie, LEARNER_TELEGRAM_ID, 'no-such-quiz')).status).toBe(
+			404
+		);
+		expect((await readLearnerDetail(api, cookie, 999999)).status).toBe(404);
+		expect((await readLearnerDetail(api, cookie, 8603)).status).toBe(404);
+		expect((await readLearnerDetail(api, cookie, 'not-a-number')).status).toBe(404);
+		api.close();
+	});
+});
+
 describe('admin Quiz routes require an admin', () => {
 	it('returns 401 without a session and 403 for a non-admin', async () => {
 		const api = createAdminApi();
@@ -740,6 +1194,10 @@ describe('admin Quiz routes require an admin', () => {
 		const routes = [
 			{ method: 'GET', path: '/api/admin/quizzes' },
 			{ method: 'GET', path: `/api/admin/quizzes/${QUIZ_CODE}` },
+			{
+				method: 'GET',
+				path: `/api/admin/quizzes/${QUIZ_CODE}/learners/${LEARNER_TELEGRAM_ID}`
+			},
 			{ method: 'PUT', path: `/api/admin/quizzes/${QUIZ_CODE}`, body: { name: 'Hijacked' } }
 		];
 

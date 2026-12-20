@@ -243,7 +243,17 @@
 				<tbody>
 					{#each view.roster as learner (learner.telegramId)}
 						<tr>
-							<td class="name">{learner.displayName}</td>
+							<td class="name">
+								<a
+									class="name-link"
+									href={resolve('/quizzes/[code]/learners/[telegramId]', {
+										code: view.quiz.code,
+										telegramId: String(learner.telegramId)
+									})}
+								>
+									{learner.displayName}
+								</a>
+							</td>
 							<td>{learner.group}</td>
 							<td>
 								{#if learner.blindResult}

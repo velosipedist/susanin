@@ -525,3 +525,98 @@ th.count {
 	color: #8a5a13;
 	text-decoration: line-through;
 }
+
+.stats-block {
+	overflow: hidden;
+	margin-top: 1.25rem;
+	border: 1px solid #dfe6da;
+	border-radius: 18px;
+	background: #fff;
+	box-shadow: 0 10px 26px rgba(20, 34, 26, 0.05);
+}
+
+.stats-meta {
+	color: #5c6b60;
+	font-size: 0.8rem;
+}
+
+.stats-questions {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.stats-question {
+	display: grid;
+	gap: 0.45rem;
+	padding: 0.9rem 1.4rem;
+}
+
+.stats-question + .stats-question {
+	border-top: 1px solid #eef2eb;
+}
+
+.stats-question-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.55rem;
+}
+
+.stats-question-number {
+	color: #5c6b60;
+	font-size: 0.8rem;
+	font-weight: 700;
+}
+
+.stats-question-text {
+	flex: 1 1 16rem;
+	line-height: 1.45;
+	font-weight: 600;
+}
+
+.stats-slots {
+	display: grid;
+	gap: 0.3rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 0.85rem;
+}
+
+.stats-slot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.5rem;
+	line-height: 1.45;
+}
+
+.stats-mark {
+	display: inline-block;
+	padding: 0.05rem 0.4rem;
+	border-radius: 999px;
+	font-size: 0.7rem;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+.stats-mark-right {
+	background: #e7f3ea;
+	color: #1f5f3c;
+}
+
+.stats-mark-wrong {
+	background: #fbe9e5;
+	color: #8f2f1e;
+}
+
+.stats-mark-unanswered {
+	background: #f1f3f0;
+	color: #5c6b60;
+}
+
+.stats-mark-answered {
+	background: #e7eef9;
+	color: #24466f;
+}
