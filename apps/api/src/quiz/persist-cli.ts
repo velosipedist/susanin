@@ -88,24 +88,20 @@ async function main(argv: string[]): Promise<void> {
 		plan: options.instance === 'prod' ? quizPersistPlan(db, loaded.quiz) : undefined
 	}));
 
+	let confirmed = true;
 	if (adminTouched) {
-		const confirmed = await confirmAdminTouchedQuiz({
+		confirmed = await confirmAdminTouchedQuiz({
 			name: loaded.quiz.name,
 			code: loaded.quiz.code,
 			prodSummary: plan ? formatQuizPersistSummary(loaded.quiz, plan) : undefined
 		});
-		if (!confirmed) {
-			console.error('Aborted: nothing was changed.');
-			process.exitCode = 1;
-			return;
-		}
 	} else if (plan) {
-		const confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
-		if (!confirmed) {
-			console.error('Aborted: nothing was changed.');
-			process.exitCode = 1;
-			return;
-		}
+		confirmed = await confirmTypedProd(formatQuizPersistSummary(loaded.quiz, plan));
+	}
+	if (!confirmed) {
+		console.error('Aborted: nothing was changed.');
+		process.exitCode = 1;
+		return;
 	}
 
 	const { db, close } = openDatabase(file);

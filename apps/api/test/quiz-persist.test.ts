@@ -1807,15 +1807,17 @@ describe('quiz:persist Admin-touched guard', () => {
 		expect(nonTty.stderr).toMatch(/Aborted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 
-		for (const [stdin, name] of [
-			[`prod\n${QUIZ_CODE}\n`, 'Prod Guard Replacement'],
-			[`${QUIZ_CODE}\nprod\n`, 'Prod Guard Replacement Again']
-		] as const) {
+		for (const [index, [stdin, name]] of (
+			[
+				[`prod\n${QUIZ_CODE}\n`, 'Prod Guard Replacement'],
+				[`${QUIZ_CODE}\nprod\n`, 'Prod Guard Replacement Again']
+			] as const
+		).entries()) {
 			markAdminTouched(prodFile(cwd), QUIZ_CODE);
 			const confirmationFile = writeQuiz(
 				cwd,
 				{ ...readFixture(), name },
-				`confirmed-prod-${name.length}.yaml`
+				`confirmed-prod-${index}.yaml`
 			);
 			const confirmed = await runPersistTty(
 				cwd,

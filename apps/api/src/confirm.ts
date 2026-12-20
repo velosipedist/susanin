@@ -1,5 +1,7 @@
 import { createInterface, type Interface } from 'node:readline';
 
+const PROD_PROMPT = 'Type "prod" to proceed: ';
+
 /**
  * Prints a destruction summary and requires the operator to type `prod`.
  * Any other answer, or EOF on stdin, returns false: the caller must leave the
@@ -9,7 +11,7 @@ import { createInterface, type Interface } from 'node:readline';
 export async function confirmTypedProd(summary: string): Promise<boolean> {
 	const input = createLineConfirmation();
 	try {
-		const answer = await input.ask(`${summary}\nType "prod" to proceed: `);
+		const answer = await input.ask(`${summary}\n${PROD_PROMPT}`);
 		return matchesTyped(answer, 'prod');
 	} finally {
 		input.close();
@@ -27,8 +29,9 @@ export async function confirmAdminTouchedQuiz(input: {
 	code: string;
 	prodSummary?: string;
 }): Promise<boolean> {
-	if (input.prodSummary) {
-		process.stdout.write(`${input.prodSummary}\n`);
+	const prodSummary = input.prodSummary;
+	if (prodSummary !== undefined) {
+		process.stdout.write(`${prodSummary}\n`);
 	}
 	process.stdout.write(
 		`WARNING: "${input.name}" (${input.code}) is an Admin-touched Quiz.\n` +
@@ -40,25 +43,19 @@ export async function confirmAdminTouchedQuiz(input: {
 		return false;
 	}
 
+	const codePrompt = `Type the exact Quiz Code "${input.code}" to overwrite this Admin-touched Quiz: `;
 	const lines = createLineConfirmation();
 	try {
-		if (!input.prodSummary) {
-			const answer = await lines.ask(
-				`Type the exact Quiz Code "${input.code}" to overwrite this Admin-touched Quiz: `
-			);
-			return matchesTypedExactly(answer, input.code);
+		if (prodSummary === undefined) {
+			return matchesTypedExactly(await lines.ask(codePrompt), input.code);
 		}
 
-		const first = await lines.ask('Type "prod" to proceed: ');
+		const first = await lines.ask(PROD_PROMPT);
 		if (matchesTyped(first, 'prod')) {
-			const code = await lines.ask(
-				`Type the exact Quiz Code "${input.code}" to overwrite this Admin-touched Quiz: `
-			);
-			return matchesTypedExactly(code, input.code);
+			return matchesTypedExactly(await lines.ask(codePrompt), input.code);
 		}
 		if (matchesTypedExactly(first, input.code)) {
-			const prod = await lines.ask('Type "prod" to proceed: ');
-			return matchesTyped(prod, 'prod');
+			return matchesTyped(await lines.ask(PROD_PROMPT), 'prod');
 		}
 		return false;
 	} finally {
@@ -93,17 +90,17 @@ function createLineConfirmation(): LineConfirmation {
 	function start(): void {
 		if (reader || ended) return;
 		reader = createInterface({ input: process.stdin, terminal: false });
+		// A line clears `waiting` before any following 'close' fires, so a real
+		// answer is never mistaken for EOF when stdin ends right after it.
 		reader.on('line', (line) => {
-			if (waiting) {
-				const resolve = waiting;
-				waiting = null;
-				resolve(line);
-			} else {
+			if (!waiting) {
 				buffered.push(line);
+				return;
 			}
+			const resolve = waiting;
+			waiting = null;
+			resolve(line);
 		});
-		// Resolve before closing: closing emits 'close' synchronously, which
-		// would otherwise win the race and turn a real answer into an abort.
 		reader.on('close', () => {
 			ended = true;
 			reader = null;
@@ -118,7 +115,8 @@ function createLineConfirmation(): LineConfirmation {
 	return {
 		ask(prompt) {
 			process.stdout.write(prompt);
-			if (buffered.length > 0) return Promise.resolve(buffered.shift()!);
+			const bufferedLine = buffered.shift();
+			if (bufferedLine !== undefined) return Promise.resolve(bufferedLine);
 			if (ended) return Promise.resolve(null);
 			return new Promise((resolve) => {
 				waiting = resolve;
