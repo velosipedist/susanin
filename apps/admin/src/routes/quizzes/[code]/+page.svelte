@@ -3,6 +3,7 @@
 	import type { PageProps } from './$types';
 	import type {
 		AdminQuizDetail,
+		AdminQuizLearnerRow,
 		AdminQuizNameSaveResponse,
 		AdminQuizQuestionSummary,
 		AdminQuizSummary
@@ -19,6 +20,7 @@
 				status: 'ready';
 				quiz: AdminQuizSummary;
 				questions: AdminQuizQuestionSummary[];
+				roster: AdminQuizLearnerRow[];
 				nameDraft: string;
 				busy: boolean;
 		  };
@@ -65,6 +67,7 @@
 			status: 'ready',
 			quiz: detail.quiz,
 			questions: detail.questions,
+			roster: detail.roster,
 			nameDraft: detail.quiz.name,
 			busy: false
 		};
@@ -208,6 +211,68 @@
 									{question.slots.length}
 									Slot{question.slots.length === 1 ? '' : 's'}
 									<span class="muted">({question.slots.join(', ')})</span>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
+	<section class="topics-panel" aria-labelledby="roster-heading">
+		<div class="table-heading">
+			<h2 id="roster-heading">Learners</h2>
+			<p>Every learner with a Group, including those who have not started.</p>
+		</div>
+
+		{#if view.roster.length === 0}
+			<p class="topic-empty">No learners have chosen a Group yet.</p>
+		{:else}
+			<table>
+				<thead>
+					<tr>
+						<th scope="col">Learner</th>
+						<th scope="col">Group</th>
+						<th scope="col">Blind Result</th>
+						<th class="count" scope="col">Rating</th>
+						<th scope="col">Open Blind Run</th>
+						<th scope="col">Feedback Run</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each view.roster as learner (learner.telegramId)}
+						<tr>
+							<td class="name">{learner.displayName}</td>
+							<td>{learner.group}</td>
+							<td>
+								{#if learner.blindResult}
+									{learner.blindResult.right} right / {learner.blindResult.failed} failed /
+									{learner.blindResult.total} total
+								{:else}
+									<span class="muted">None</span>
+								{/if}
+							</td>
+							<td class="count">
+								{#if learner.rating !== null}
+									{learner.rating}%
+								{:else}
+									<span class="muted">—</span>
+								{/if}
+							</td>
+							<td>
+								{#if learner.openBlindRun}
+									{learner.openBlindRun.answered}/{learner.openBlindRun.total}
+								{:else}
+									<span class="muted">None</span>
+								{/if}
+							</td>
+							<td>
+								{#if learner.feedbackRun}
+									{learner.feedbackRun.right} right / {learner.feedbackRun.wrong} wrong /
+									{learner.feedbackRun.total} total
+								{:else}
+									<span class="muted">None</span>
 								{/if}
 							</td>
 						</tr>

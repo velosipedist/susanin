@@ -1,23 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type {
 	AdminQuizDetail,
+	AdminQuizLearnerRow,
 	AdminQuizListResponse,
 	AdminQuizNameSaveResponse,
 	QuizBlindRunView,
 	QuizFeedbackRunView
 } from '@susanin/shared';
 import {
+	accounts,
 	blindDontKnows,
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
 	feedbackRuns,
-	feedbackRunQuestions
+	feedbackRunQuestions,
+	quizzes
 } from '../src/db/schema';
 import { parseQuiz } from '../src/quiz/format';
 import { persistQuiz } from '../src/quiz/persist';
+import { loadStoredQuestions } from '../src/quiz-runs';
 import { cookieForLearner, createTestApi, onboardLearner, signIn, type TestApi } from './helpers';
 
 const ADMIN_TELEGRAM_ID = 8601;
@@ -49,6 +54,21 @@ function seedSecondQuiz(api: TestApi): void {
 			]
 		}
 	});
+}
+
+function fixtureWithTrailColourQuestion() {
+	const quiz = parseQuiz(readFileSync(FIXTURE, 'utf8'));
+	quiz.questions.push({
+		kind: 'choice',
+		number: 5,
+		text: 'What is the invented Sample Trail colour?',
+		choice: {
+			answer: 'teal',
+			distractors: ['amber', 'violet', 'scarlet'],
+			multiItem: false
+		}
+	});
+	return quiz;
 }
 
 function createAdminApi(): TestApi {
@@ -107,6 +127,179 @@ function replySnapshot(api: TestApi) {
 		feedbackQuestions: api.db.select().from(feedbackRunQuestions).all(),
 		feedbackReplies: api.db.select().from(feedbackReplyChoices).all()
 	};
+}
+
+type StoredQuestion = ReturnType<typeof loadStoredQuestions>[number];
+type BlindOutcome = 'right' | 'wrong' | 'dontKnow';
+type FeedbackOutcome = 'right' | 'wrong' | 'unanswered';
+
+function quizId(api: TestApi, code = QUIZ_CODE): number {
+	const row = api.db.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, code)).get();
+	if (!row) throw new Error(`Missing Quiz ${code}`);
+	return row.id;
+}
+
+function accountIdFor(api: TestApi, telegramId: number): number {
+	const row = api.db
+		.select({ id: accounts.id })
+		.from(accounts)
+		.where(eq(accounts.telegramId, telegramId))
+		.get();
+	if (!row) throw new Error(`Missing Account ${telegramId}`);
+	return row.id;
+}
+
+function storedQuestion(api: TestApi, number: number): StoredQuestion {
+	const question = loadStoredQuestions(api.db, quizId(api)).find(
+		(candidate) => candidate.number === number
+	);
+	if (!question) throw new Error(`Missing Question ${number}`);
+	return question;
+}
+
+function replyChoicesFor(
+	question: StoredQuestion,
+	correct: boolean
+): Array<{ slotId: number | null; optionId: number }> {
+	if (question.slots.length === 0) {
+		const option = question.wholeOptions.find((candidate) => candidate.isCorrect === correct);
+		if (!option) throw new Error('Missing whole-answer Option');
+		return [{ slotId: null, optionId: option.id }];
+	}
+
+	return question.slots.map((slot) => {
+		const option = slot.options.find((candidate) => candidate.isCorrect === correct);
+		if (!option) throw new Error('Missing Slot Option');
+		return { slotId: slot.id, optionId: option.id };
+	});
+}
+
+function httpReplyBody(
+	question: StoredQuestion,
+	correct: boolean
+): { choices: Array<{ slot: number | null; optionId: number }> } {
+	if (question.slots.length === 0) {
+		const option = question.wholeOptions.find((candidate) => candidate.isCorrect === correct);
+		if (!option) throw new Error('Missing whole-answer Option');
+		return { choices: [{ slot: null, optionId: option.id }] };
+	}
+
+	return {
+		choices: question.slots.map((slot) => {
+			const option = slot.options.find((candidate) => candidate.isCorrect === correct);
+			if (!option) throw new Error('Missing Slot Option');
+			return { slot: slot.position, optionId: option.id };
+		})
+	};
+}
+
+function addBlindRun(
+	api: TestApi,
+	input: { telegramId: number; status: 'incomplete' | 'completed'; startedAt?: number }
+): number {
+	const startedAt = input.startedAt ?? 10;
+	const run = api.db
+		.insert(blindRuns)
+		.values({
+			quizId: quizId(api),
+			accountId: accountIdFor(api, input.telegramId),
+			status: input.status,
+			startedAt,
+			completedAt: input.status === 'completed' ? startedAt + 10 : null
+		})
+		.returning({ id: blindRuns.id })
+		.get();
+	if (!run) throw new Error('Could not insert Blind Run');
+	return run.id;
+}
+
+function recordBlindReplies(
+	api: TestApi,
+	runId: number,
+	results: Record<number, BlindOutcome>
+): void {
+	for (const [number, result] of Object.entries(results)) {
+		const question = storedQuestion(api, Number(number));
+		if (result === 'dontKnow') {
+			api.db.insert(blindDontKnows).values({ runId, questionId: question.id }).run();
+			continue;
+		}
+
+		for (const choice of replyChoicesFor(question, result === 'right')) {
+			api.db
+				.insert(blindReplyChoices)
+				.values({ runId, questionId: question.id, ...choice })
+				.run();
+		}
+	}
+}
+
+function seedCompletedBlindRun(
+	api: TestApi,
+	telegramId: number,
+	results: Record<number, BlindOutcome>
+): number {
+	const runId = addBlindRun(api, { telegramId, status: 'completed' });
+	recordBlindReplies(api, runId, results);
+	return runId;
+}
+
+function seedOpenBlindRun(
+	api: TestApi,
+	telegramId: number,
+	results: Record<number, BlindOutcome>
+): number {
+	const runId = addBlindRun(api, { telegramId, status: 'incomplete' });
+	recordBlindReplies(api, runId, results);
+	return runId;
+}
+
+function seedFeedbackRun(
+	api: TestApi,
+	input: {
+		telegramId: number;
+		results: Record<number, FeedbackOutcome>;
+		status?: 'incomplete' | 'completed';
+	}
+): number {
+	const status = input.status ?? 'incomplete';
+	const run = api.db
+		.insert(feedbackRuns)
+		.values({
+			quizId: quizId(api),
+			accountId: accountIdFor(api, input.telegramId),
+			blindRunId: null,
+			status,
+			startedAt: 30,
+			completedAt: status === 'completed' ? 40 : null
+		})
+		.returning({ id: feedbackRuns.id })
+		.get();
+	if (!run) throw new Error('Could not insert Feedback Run');
+
+	for (const [number, result] of Object.entries(input.results)) {
+		const question = storedQuestion(api, Number(number));
+		api.db
+			.insert(feedbackRunQuestions)
+			.values({ runId: run.id, questionId: question.id })
+			.run();
+		if (result === 'unanswered') continue;
+
+		for (const choice of replyChoicesFor(question, result === 'right')) {
+			api.db
+				.insert(feedbackReplyChoices)
+				.values({ runId: run.id, questionId: question.id, ...choice })
+				.run();
+		}
+	}
+
+	return run.id;
+}
+
+function rosterRow(detail: AdminQuizDetail, telegramId: number): AdminQuizLearnerRow {
+	const row = detail.roster.find((learner) => learner.telegramId === telegramId);
+	expect(row, `roster row for ${telegramId}`).toBeDefined();
+	return row!;
 }
 
 /**
@@ -315,6 +508,213 @@ describe('saving a Quiz display name', () => {
 
 		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(false);
 		expect((await readList(api, cookie)).quizzes[0].adminTouched).toBe(false);
+		api.close();
+	});
+});
+
+describe('admin Quiz detail learner roster', () => {
+	it('lists every grouped learner, including not-started learners, and excludes ungrouped accounts', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'B' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'C' });
+		await onboardLearner(api, { telegramId: 8604, firstName: 'Una', group: 'A' });
+		api.db
+			.update(accounts)
+			.set({ groupName: null })
+			.where(eq(accounts.telegramId, 8604))
+			.run();
+
+		const detail = await readDetail(api, cookie);
+
+		expect(detail.roster).toEqual([
+			{
+				telegramId: 8603,
+				displayName: 'Arjun',
+				group: 'C',
+				rating: null,
+				blindResult: null,
+				openBlindRun: null,
+				feedbackRun: null
+			},
+			{
+				telegramId: LEARNER_TELEGRAM_ID,
+				displayName: 'Mei',
+				group: 'B',
+				rating: null,
+				blindResult: null,
+				openBlindRun: null,
+				feedbackRun: null
+			},
+			{
+				telegramId: ADMIN_TELEGRAM_ID,
+				displayName: 'Niko',
+				group: 'A',
+				rating: null,
+				blindResult: null,
+				openBlindRun: null,
+				feedbackRun: null
+			}
+		]);
+		api.close();
+	});
+
+	it("counts the latest completed Blind Result right, wrong and Don't know, with Don't know failed in the Rating", async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'wrong',
+			4: 'dontKnow'
+		});
+
+		const detail = await readDetail(api, cookie);
+		const mei = rosterRow(detail, LEARNER_TELEGRAM_ID);
+
+		expect(mei).toMatchObject({
+			rating: 50,
+			blindResult: { right: 2, failed: 2, total: 4 },
+			openBlindRun: null,
+			feedbackRun: null
+		});
+		api.close();
+	});
+
+	it('reports the current open Blind Run progress and counts Don\'t know as answered', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedOpenBlindRun(api, LEARNER_TELEGRAM_ID, { 1: 'right', 2: 'dontKnow' });
+
+		const detail = await readDetail(api, cookie);
+		const mei = rosterRow(detail, LEARNER_TELEGRAM_ID);
+
+		expect(mei).toMatchObject({
+			rating: null,
+			blindResult: null,
+			openBlindRun: { answered: 2, total: 4 },
+			feedbackRun: null
+		});
+		api.close();
+	});
+
+	it('reports Feedback Run right, wrong and total counters without changing Rating', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'B' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'wrong'
+		});
+		seedCompletedBlindRun(api, 8603, { 1: 'right', 2: 'right', 3: 'right', 4: 'wrong' });
+		seedFeedbackRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			results: { 4: 'right' },
+			status: 'completed'
+		});
+		seedFeedbackRun(api, { telegramId: 8603, results: { 4: 'wrong' } });
+
+		const detail = await readDetail(api, cookie);
+
+		expect(rosterRow(detail, LEARNER_TELEGRAM_ID)).toMatchObject({
+			rating: 75,
+			blindResult: { right: 3, failed: 1, total: 4 },
+			feedbackRun: { right: 1, wrong: 0, total: 1 }
+		});
+		expect(rosterRow(detail, 8603)).toMatchObject({
+			rating: 75,
+			blindResult: { right: 3, failed: 1, total: 4 },
+			feedbackRun: { right: 0, wrong: 1, total: 1 }
+		});
+		api.close();
+	});
+
+	it('counts reset and newly added Questions as unanswered in the Blind Result and Rating', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'wrong'
+		});
+
+		const changed = fixtureWithTrailColourQuestion();
+		const q2 = changed.questions.find((question) => question.number === 2);
+		if (!q2 || q2.kind !== 'slots') throw new Error('Expected slotted Question 2');
+		q2.slots[1].answer = '1,105';
+		persistQuiz({ db: api.db, quiz: changed });
+
+		const detail = await readDetail(api, cookie);
+		const mei = rosterRow(detail, LEARNER_TELEGRAM_ID);
+
+		expect(mei).toMatchObject({
+			rating: 40,
+			blindResult: { right: 2, failed: 1, total: 5 },
+			openBlindRun: { answered: 3, total: 5 },
+			feedbackRun: null
+		});
+		api.close();
+	});
+
+	it('returns only the latest runs and no attempt history', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const learnerCookie = await cookieForLearner(
+			api,
+			LEARNER_TELEGRAM_ID,
+			'A',
+			'Mei'
+		);
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		expect(rosterRow(await readDetail(api, cookie), LEARNER_TELEGRAM_ID).rating).toBe(100);
+
+		const started = await api.app.request(`/api/quizzes/${QUIZ_CODE}/blind-run`, {
+			method: 'POST',
+			headers: { cookie: learnerCookie }
+		});
+		expect(started.status).toBe(200);
+
+		const question = storedQuestion(api, 1);
+		const replied = await api.app.request(
+			`/api/quizzes/${QUIZ_CODE}/blind-run/questions/1`,
+			{
+				method: 'PUT',
+				headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+				body: JSON.stringify(httpReplyBody(question, false))
+			}
+		);
+		expect(replied.status).toBe(200);
+
+		const detail = await readDetail(api, cookie);
+		const mei = rosterRow(detail, LEARNER_TELEGRAM_ID);
+		expect(mei).toMatchObject({
+			rating: null,
+			blindResult: null,
+			openBlindRun: { answered: 1, total: 4 },
+			feedbackRun: null
+		});
+		expect(Object.keys(detail).sort()).toEqual(['questions', 'quiz', 'roster']);
+		expect(Object.keys(mei).sort()).toEqual([
+			'blindResult',
+			'displayName',
+			'feedbackRun',
+			'group',
+			'openBlindRun',
+			'rating',
+			'telegramId'
+		]);
 		api.close();
 	});
 });

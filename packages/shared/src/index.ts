@@ -710,10 +710,42 @@ export type AdminQuizQuestionSummary = {
 	slots: number[];
 };
 
-/** The Quiz overview with its read-only Question list. */
+/** The latest completed Blind Result counters over the currently installed Questions. */
+export type AdminQuizBlindResult = {
+	right: number;
+	failed: number;
+	total: number;
+};
+
+/** Progress on the current open Blind Run; absent when none is open. */
+export type AdminQuizOpenBlindRun = {
+	answered: number;
+	total: number;
+};
+
+/** The latest Feedback Run counters over its snapshot Questions; absent when none exists. */
+export type AdminQuizFeedbackRun = {
+	right: number;
+	wrong: number;
+	total: number;
+};
+
+/** One learner row in the Quiz detail roster; stats are always derived on read. */
+export type AdminQuizLearnerRow = {
+	telegramId: number;
+	displayName: string;
+	group: Group;
+	rating: number | null;
+	blindResult: AdminQuizBlindResult | null;
+	openBlindRun: AdminQuizOpenBlindRun | null;
+	feedbackRun: AdminQuizFeedbackRun | null;
+};
+
+/** The Quiz overview with its read-only Question list and learner roster. */
 export type AdminQuizDetail = {
 	quiz: AdminQuizSummary;
 	questions: AdminQuizQuestionSummary[];
+	roster: AdminQuizLearnerRow[];
 };
 
 /** The body that saves a Quiz display name; the Quiz Code lives in the URL. */
