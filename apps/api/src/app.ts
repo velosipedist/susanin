@@ -15,6 +15,7 @@ import {
 import {
 	draftMatchesStoredTopics,
 	loadSectionDraft,
+	loadTopicSectionDraft,
 	reorderSectionTopics,
 	reviewSectionDraft,
 	saveSectionDraft,
@@ -509,6 +510,23 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		const draft = loadSectionDraft(db, sectionNumber);
 		if (!draft) {
 			return c.json({ error: 'section-not-found' }, 404);
+		}
+
+		return c.json(draft);
+	});
+
+	app.get('/api/admin/topics/:topicId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const topicId = routeId(c.req.param('topicId'));
+		if (topicId === undefined) {
+			return c.json({ error: 'topic-not-found' }, 404);
+		}
+
+		const draft = loadTopicSectionDraft(db, topicId);
+		if (!draft) {
+			return c.json({ error: 'topic-not-found' }, 404);
 		}
 
 		return c.json(draft);

@@ -146,6 +146,24 @@ export function loadSectionDraft(
 }
 
 /**
+ * Reads the section draft that owns one topic. The topic detail route knows
+ * only the topic id, so this resolves its section before returning the draft.
+ */
+export function loadTopicSectionDraft(
+	db: SusaninDatabase,
+	topicId: number
+): AdminSectionDraft | null {
+	const topic = db
+		.select({ sectionNumber: topics.sectionNumber })
+		.from(topics)
+		.where(eq(topics.id, topicId))
+		.get();
+	if (!topic) return null;
+
+	return loadSectionDraft(db, topic.sectionNumber);
+}
+
+/**
  * A save carries the section's full topic list, so the draft must name exactly
  * the stored topics. Installation owns Topic lifecycle, so an admin save must
  * never add or delete a topic.

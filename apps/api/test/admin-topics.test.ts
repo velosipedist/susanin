@@ -150,6 +150,39 @@ describe('removed topic create and delete routes', () => {
 	});
 });
 
+describe('loading a topic for its detail route', () => {
+	it('returns the section draft that owns the topic', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie, 2);
+		const topic = draft.topics[0];
+
+		const response = await api.app.request(`/api/admin/topics/${topic.id}`, {
+			headers: { cookie }
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(draft);
+		api.close();
+	});
+
+	it('returns 404 for a missing or malformed topic id', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+
+		const missing = await api.app.request('/api/admin/topics/9999', {
+			headers: { cookie }
+		});
+		const malformed = await api.app.request('/api/admin/topics/not-a-number', {
+			headers: { cookie }
+		});
+
+		expect(missing.status).toBe(404);
+		expect(malformed.status).toBe(404);
+		api.close();
+	});
+});
+
 describe('reordering topics', () => {
 	it('persists the dragged order and cards follow it immediately', async () => {
 		const api = createAdminApi();
@@ -243,6 +276,7 @@ describe('admin routes still require admin', () => {
 	const routes: ApiRoute[] = [
 		{ method: 'GET', path: '/api/admin/dashboard' },
 		{ method: 'GET', path: '/api/admin/sections/1' },
+		{ method: 'GET', path: '/api/admin/topics/1' },
 		{
 			method: 'POST',
 			path: '/api/admin/sections/1/review',
