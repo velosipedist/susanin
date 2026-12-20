@@ -263,6 +263,41 @@ th.count {
 	line-height: 1.45;
 }
 
+.question-readonly {
+	max-width: none;
+}
+
+.question-readonly textarea {
+	resize: vertical;
+	background: #f2f4f1;
+	color: #5c6b60;
+	line-height: 1.45;
+}
+
+.answer-set {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	gap: 0.9rem;
+	align-items: end;
+	margin-bottom: 1.2rem;
+	padding-bottom: 1.2rem;
+	border-bottom: 1px solid #eef2eb;
+}
+
+.answer-set:last-of-type {
+	border-bottom: 0;
+}
+
+.answer-set h3 {
+	grid-column: 1 / -1;
+	margin: 0;
+	font-size: 0.95rem;
+}
+
+.answer-set .section-name {
+	margin-bottom: 0;
+}
+
 .button-small {
 	padding: 0.35rem 0.6rem;
 	font-size: 0.78rem;
@@ -315,6 +350,7 @@ th.count {
 }
 
 .section-name input,
+.section-name textarea,
 .topic-heading input,
 .topic-heading select,
 .field-editor textarea {

@@ -759,6 +759,38 @@ export type AdminQuizNameSaveResponse = {
 	quiz: AdminQuizSummary;
 };
 
+/** One editable answer set: a Slot, or the whole answer of a Slot-less Question. */
+export type AdminQuizQuestionAnswer = {
+	/** Slot position, or null for a Slot-less Question's whole answer. */
+	slot: number | null;
+	answer: string;
+	distractors: string[];
+};
+
+/** Read-only Question identity and shape plus its editable answers and Distractors. */
+export type AdminQuizQuestionEditor = {
+	quizCode: string;
+	number: number;
+	text: string;
+	markers: number[];
+	shape: 'slotted' | 'slot-less';
+	slotCount: number;
+	slots: number[];
+	answers: AdminQuizQuestionAnswer[];
+};
+
+/** The body that saves one Question's answers and Distractors; no read-only field is accepted. */
+export type AdminQuizQuestionSaveBody = {
+	answers: AdminQuizQuestionAnswer[];
+};
+
+/** A saved Question editor view and how many replies the save reset. */
+export type AdminQuizQuestionSaveResponse = {
+	ok: true;
+	question: AdminQuizQuestionEditor;
+	repliesReset: number;
+};
+
 /** Right/wrong state of one Slot (or the single whole answer) in a completed result. */
 export type AdminQuizAnswerMark = 'right' | 'wrong' | 'unanswered';
 

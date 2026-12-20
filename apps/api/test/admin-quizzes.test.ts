@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type {
 	AdminQuizDetail,
@@ -8,6 +8,9 @@ import type {
 	AdminQuizLearnerRow,
 	AdminQuizListResponse,
 	AdminQuizNameSaveResponse,
+	AdminQuizQuestionAnswer,
+	AdminQuizQuestionEditor,
+	AdminQuizQuestionSaveResponse,
 	QuizBlindRunView,
 	QuizFeedbackRunView
 } from '@susanin/shared';
@@ -19,6 +22,7 @@ import {
 	feedbackReplyChoices,
 	feedbackRuns,
 	feedbackRunQuestions,
+	quizOptions,
 	quizzes
 } from '../src/db/schema';
 import { parseQuiz } from '../src/quiz/format';
@@ -1159,6 +1163,758 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 	});
 });
 
+async function readQuestionEditorResponse(
+	api: TestApi,
+	cookie: string,
+	number: number | string,
+	code = QUIZ_CODE
+): Promise<Response> {
+	return api.app.request(`/api/admin/quizzes/${code}/questions/${number}`, {
+		headers: { cookie }
+	});
+}
+
+async function questionEditor(
+	api: TestApi,
+	cookie: string,
+	number: number,
+	code = QUIZ_CODE
+): Promise<AdminQuizQuestionEditor> {
+	const response = await readQuestionEditorResponse(api, cookie, number, code);
+	expect(response.status).toBe(200);
+	return (await response.json()) as AdminQuizQuestionEditor;
+}
+
+async function saveQuestion(
+	api: TestApi,
+	cookie: string,
+	number: number | string,
+	body: unknown,
+	code = QUIZ_CODE
+): Promise<Response> {
+	return api.app.request(`/api/admin/quizzes/${code}/questions/${number}`, {
+		method: 'PUT',
+		headers: { cookie, 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+}
+
+function questionAnswers(api: TestApi, number: number): AdminQuizQuestionAnswer[] {
+	const question = storedQuestion(api, number);
+	if (question.slots.length === 0) {
+		const correct = chooseOption(question.wholeOptions, true);
+		return [
+			{
+				slot: null,
+				answer: correct.text,
+				distractors: question.wholeOptions
+					.filter((option) => !option.isCorrect)
+					.map((option) => option.text)
+			}
+		];
+	}
+	return question.slots.map((slot) => ({
+		slot: slot.position,
+		answer: slot.answer,
+		distractors: slot.options
+			.filter((option) => !option.isCorrect)
+			.map((option) => option.text)
+	}));
+}
+
+function questionOptionIds(
+	api: TestApi,
+	number: number
+): { slotIds: number[]; optionIds: number[] } {
+	const question = storedQuestion(api, number);
+	return {
+		slotIds: question.slots.map((slot) => slot.id),
+		optionIds: [
+			...question.wholeOptions.map((option) => option.id),
+			...question.slots.flatMap((slot) => slot.options.map((option) => option.id))
+		]
+	};
+}
+
+function replyChoiceKey(row: {
+	questionId: number;
+	slotId: number | null;
+	optionId: number;
+}): string {
+	return `${row.questionId}:${row.slotId ?? 'whole'}:${row.optionId}`;
+}
+
+function replyChoiceKeys(
+	rows: readonly { questionId: number; slotId: number | null; optionId: number }[]
+): string[] {
+	return rows.map(replyChoiceKey).sort();
+}
+
+describe('Question editor read over HTTP', () => {
+	it('returns read-only Question identity, markers and shape with editable answers and Distractors', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+
+		const q1 = await questionEditor(api, cookie, 1);
+		expect(q1).toEqual({
+			quizCode: QUIZ_CODE,
+			number: 1,
+			text: 'In what year was the invented Treaty of Sample Bay signed?',
+			markers: [],
+			shape: 'slotted',
+			slotCount: 1,
+			slots: [1],
+			answers: questionAnswers(api, 1)
+		});
+		expect(q1.answers[0]?.answer).toBe('1888');
+		expect(q1.answers[0]?.distractors).toHaveLength(3);
+
+		const q2 = await questionEditor(api, cookie, 2);
+		expect(q2).toMatchObject({
+			quizCode: QUIZ_CODE,
+			number: 2,
+			text: 'The invented Sample Harbour lies at {1} of Example Island and covers {2} square kilometres.',
+			markers: [1, 2],
+			shape: 'slotted',
+			slotCount: 2,
+			slots: [1, 2],
+			answers: questionAnswers(api, 2)
+		});
+		expect(q2.answers.map((answer) => answer.slot)).toEqual([1, 2]);
+		expect(q2.answers.map((answer) => answer.answer)).toEqual(['the south', '1,104']);
+		expect(q2.answers.every((answer) => answer.distractors.length === 3)).toBe(true);
+
+		const q3 = await questionEditor(api, cookie, 3);
+		expect(q3).toMatchObject({
+			quizCode: QUIZ_CODE,
+			number: 3,
+			markers: [],
+			shape: 'slot-less',
+			slotCount: 0,
+			slots: [],
+			answers: questionAnswers(api, 3)
+		});
+		expect(q3.answers).toHaveLength(1);
+		expect(q3.answers[0]?.slot).toBeNull();
+		expect(q3.answers[0]?.answer).toContain('Count the bags');
+		expect(q3.answers[0]?.distractors).toHaveLength(3);
+
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(false);
+		api.close();
+	});
+
+	it('returns 404 for a missing Quiz or Question', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+
+		expect((await readQuestionEditorResponse(api, cookie, 1, 'no-such-quiz')).status).toBe(404);
+		expect((await readQuestionEditorResponse(api, cookie, 999)).status).toBe(404);
+		expect((await readQuestionEditorResponse(api, cookie, 'not-a-number')).status).toBe(404);
+		api.close();
+	});
+});
+
+describe('saving Question answers and Distractors', () => {
+	it('sets admin_touched on a no-op save, reports zero reset replies and changes nothing', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		const beforeEditor = await questionEditor(api, cookie, 2);
+		const beforeReplies = replySnapshot(api);
+		const beforeIds = questionOptionIds(api, 2);
+
+		const response = await saveQuestion(api, cookie, 2, { answers: beforeEditor.answers });
+
+		expect(response.status).toBe(200);
+		expect((await response.json()) as AdminQuizQuestionSaveResponse).toEqual({
+			ok: true,
+			question: beforeEditor,
+			repliesReset: 0
+		});
+		expect(await questionEditor(api, cookie, 2)).toEqual(beforeEditor);
+		expect(questionOptionIds(api, 2)).toEqual(beforeIds);
+		expect(replySnapshot(api)).toEqual(beforeReplies);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(true);
+		expect((await readList(api, cookie)).quizzes[0]?.adminTouched).toBe(true);
+		api.close();
+	});
+
+	it('updates a Distractor Option row in place and keeps Option ids and every reply', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		seedFeedbackRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			results: { 2: 'right', 4: 'right' },
+			status: 'completed'
+		});
+
+		const before = await questionEditor(api, cookie, 2);
+		const beforeIds = questionOptionIds(api, 2);
+		const beforeReplies = replySnapshot(api);
+		const slotOneBefore = storedQuestion(api, 2).slots[0]!;
+		const slotOneOptionIdsBefore = slotOneBefore.options.map((option) => option.id);
+		const slotOneTextsBefore = slotOneBefore.options.map((option) => option.text);
+
+		const answers = structuredClone(before.answers);
+		const set = answers[1]!;
+		const originalDistractors = set.distractors;
+		const editedDistractors = [
+			originalDistractors[0]!,
+			originalDistractors[2]!,
+			'1,105'
+		];
+		const replacedOption = storedQuestion(api, 2).slots[1]!.options
+			.filter((option) => !option.isCorrect)
+			.find((option) => option.text === originalDistractors[1])!;
+		set.distractors = editedDistractors;
+
+		const response = await saveQuestion(api, cookie, 2, { answers });
+
+		expect(response.status).toBe(200);
+		const saved = (await response.json()) as AdminQuizQuestionSaveResponse;
+		expect(saved.ok).toBe(true);
+		expect(saved.repliesReset).toBe(0);
+		expect(await questionEditor(api, cookie, 2)).toEqual(saved.question);
+		expect(saved.question.answers[1]?.answer).toBe('1,104');
+		expect(saved.question.answers[1]?.distractors.slice().sort()).toEqual(
+			[originalDistractors[0]!, originalDistractors[2]!, '1,105'].sort()
+		);
+
+		expect(questionOptionIds(api, 2)).toEqual(beforeIds);
+		const after = storedQuestion(api, 2);
+		expect(after.slots[0]!.options.map((option) => option.id)).toEqual(slotOneOptionIdsBefore);
+		expect(after.slots[0]!.options.map((option) => option.text)).toEqual(slotOneTextsBefore);
+		expect(after.slots[1]!.options.map((option) => option.id)).toEqual(
+			beforeIds.optionIds.slice(4)
+		);
+		expect(
+			api.db.select().from(quizOptions).where(eq(quizOptions.id, replacedOption.id)).get()
+				?.text
+		).toBe('1,105');
+		expect(replySnapshot(api)).toEqual(beforeReplies);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(true);
+		api.close();
+	});
+
+	it('rejects empty, duplicate or conflicting answers and Distractors and writes nothing', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+
+		const q1 = await questionEditor(api, cookie, 1);
+		const q2 = await questionEditor(api, cookie, 2);
+		const q3 = await questionEditor(api, cookie, 3);
+		const beforeReplies = replySnapshot(api);
+		const q1Invalid = (mutate: (answer: AdminQuizQuestionAnswer) => void) => {
+			const answers = structuredClone(q1.answers);
+			mutate(answers[0]!);
+			return { answers };
+		};
+		const q2Answers = structuredClone(q2.answers);
+		const q3Answer = structuredClone(q3.answers[0]!);
+
+		const cases: Array<{ number: number; body: unknown }> = [
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.answer = '';
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.answer = '   ';
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors[0] = '';
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors[0] = '   ';
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors[1] = answer.distractors[0]!;
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors[0] = answer.answer;
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors.pop();
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					answer.distractors.push('extra');
+				})
+			},
+			{
+				number: 1,
+				body: q1Invalid((answer) => {
+					(answer as unknown as { answer: unknown }).answer = 42;
+				})
+			},
+			{ number: 2, body: { answers: [q2Answers[0]!] } },
+			{
+				number: 2,
+				body: {
+					answers: [
+						q2Answers[0]!,
+						{ slot: 3, answer: 'three', distractors: ['one', 'two', 'four'] }
+					]
+				}
+			},
+			{
+				number: 2,
+				body: { answers: [{ ...q2Answers[0]!, slot: 3 }, q2Answers[1]!] }
+			},
+			{ number: 2, body: { answers: [q2Answers[1]!, q2Answers[0]!] } },
+			{
+				number: 2,
+				body: { answers: [q2Answers[0]!, { ...q2Answers[1]!, slot: null }] }
+			},
+			{ number: 3, body: { answers: [{ ...q3Answer, slot: 1 }] } }
+		];
+
+		for (const { number, body } of cases) {
+			const response = await saveQuestion(api, cookie, number, body);
+			expect(response.status, JSON.stringify(body)).toBe(400);
+			expect(await response.json()).toEqual({ error: 'invalid-question' });
+		}
+
+		expect(await questionEditor(api, cookie, 1)).toEqual(q1);
+		expect(await questionEditor(api, cookie, 2)).toEqual(q2);
+		expect(await questionEditor(api, cookie, 3)).toEqual(q3);
+		expect(replySnapshot(api)).toEqual(beforeReplies);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(false);
+		api.close();
+	});
+
+	it('refuses payloads that try to edit read-only Question fields', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+
+		const before = await questionEditor(api, cookie, 2);
+		const beforeReplies = replySnapshot(api);
+		const editedAnswers = structuredClone(before.answers);
+		editedAnswers[0]!.distractors[0] = 'Changed Distractor';
+		const editedFirst = editedAnswers[0]!;
+
+		const bodies: unknown[] = [
+			{ answers: editedAnswers, text: 'Changed Question text' },
+			{ answers: editedAnswers, markers: [1, 2, 3] },
+			{ answers: editedAnswers, number: 99 },
+			{ answers: editedAnswers, shape: 'slot-less' },
+			{ answers: editedAnswers, slots: [1] },
+			{ answers: editedAnswers, slotCount: 1 },
+			{ answers: editedAnswers, quizCode: 'another-quiz' },
+			{
+				answers: [
+					{ ...editedFirst, text: 'Changed Question text' },
+					editedAnswers[1]!
+				]
+			},
+			{ answers: [{ ...editedFirst, marker: 1 }, editedAnswers[1]!] },
+			{ question: before }
+		];
+
+		for (const body of bodies) {
+			const response = await saveQuestion(api, cookie, 2, body);
+			expect(response.status, JSON.stringify(body)).toBe(400);
+			expect(await response.json()).toEqual({ error: 'invalid-question' });
+		}
+
+		expect(await questionEditor(api, cookie, 2)).toEqual(before);
+		expect(replySnapshot(api)).toEqual(beforeReplies);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(false);
+		api.close();
+	});
+
+	it('returns 404 when the Quiz or Question does not exist', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const body = { answers: questionAnswers(api, 1) };
+
+		expect((await saveQuestion(api, cookie, 1, body, 'no-such-quiz')).status).toBe(404);
+		expect((await saveQuestion(api, cookie, 999, body)).status).toBe(404);
+		expect((await saveQuestion(api, cookie, 'not-a-number', body)).status).toBe(404);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(false);
+		api.close();
+	});
+});
+
+describe('resetting replies on a changed correct answer', () => {
+	it('resets only the changed Question, prunes Feedback snapshots and seeds continuations', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'B' });
+
+		const q2Before = storedQuestion(api, 2);
+		const q1IdsBefore = questionOptionIds(api, 1);
+		const q3IdsBefore = questionOptionIds(api, 3);
+		const q4IdsBefore = questionOptionIds(api, 4);
+		const meiCompletedId = seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		const meiFeedbackId = seedFeedbackRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			results: { 2: 'right', 4: 'right' },
+			status: 'completed'
+		});
+		const arjunCompletedId = seedCompletedBlindRun(api, 8603, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		const arjunOpenId = seedOpenBlindRun(api, 8603, {
+			1: 'right',
+			2: 'dontKnow'
+		});
+
+		const meiCompletedBefore = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, meiCompletedId))
+			.all();
+		const meiSurvivingBefore = meiCompletedBefore.filter(
+			(reply) => reply.questionId !== q2Before.id
+		);
+		const meiFeedbackQ4Before = api.db
+			.select()
+			.from(feedbackReplyChoices)
+			.where(eq(feedbackReplyChoices.runId, meiFeedbackId))
+			.all()
+			.filter((reply) => reply.questionId !== q2Before.id);
+		const arjunCompletedBefore = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, arjunCompletedId))
+			.all();
+		const arjunCompletedSurviving = arjunCompletedBefore.filter(
+			(reply) => reply.questionId !== q2Before.id
+		);
+		const arjunOpenBefore = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, arjunOpenId))
+			.all();
+		const arjunOpenSurviving = arjunOpenBefore.filter(
+			(reply) => reply.questionId !== q2Before.id
+		);
+
+		const editor = await questionEditor(api, cookie, 2);
+		const answers = structuredClone(editor.answers);
+		answers[1]!.answer = '1,105';
+		const response = await saveQuestion(api, cookie, 2, { answers });
+
+		expect(response.status).toBe(200);
+		const saved = (await response.json()) as AdminQuizQuestionSaveResponse;
+		expect(saved.repliesReset).toBe(7);
+		expect(saved.question.answers.map((answer) => answer.answer)).toEqual([
+			'the south',
+			'1,105'
+		]);
+		expect(await questionEditor(api, cookie, 2)).toEqual(saved.question);
+
+		const q2After = storedQuestion(api, 2);
+		const q2IdsAfter = questionOptionIds(api, 2);
+		expect(q2IdsAfter.slotIds).not.toEqual(q2Before.slots.map((slot) => slot.id));
+		expect(q2IdsAfter.optionIds).not.toEqual([
+			...q2Before.wholeOptions.map((option) => option.id),
+			...q2Before.slots.flatMap((slot) => slot.options.map((option) => option.id))
+		]);
+		expect(q2After.slots.map((slot) => slot.answer)).toEqual(['the south', '1,105']);
+		expect(questionOptionIds(api, 1)).toEqual(q1IdsBefore);
+		expect(questionOptionIds(api, 3)).toEqual(q3IdsBefore);
+		expect(questionOptionIds(api, 4)).toEqual(q4IdsBefore);
+		expect((await readDetail(api, cookie)).quiz.adminTouched).toBe(true);
+
+		const quizIdValue = quizId(api);
+		const meiRuns = api.db
+			.select()
+			.from(blindRuns)
+			.where(
+				and(
+					eq(blindRuns.quizId, quizIdValue),
+					eq(blindRuns.accountId, accountIdFor(api, LEARNER_TELEGRAM_ID))
+				)
+			)
+			.all();
+		expect(meiRuns).toHaveLength(2);
+		expect(meiRuns.find((run) => run.status === 'completed')).toMatchObject({
+			id: meiCompletedId,
+			status: 'completed',
+			completedAt: 20
+		});
+		const meiContinuation = meiRuns.find((run) => run.status === 'incomplete')!;
+		expect(meiContinuation.completedAt).toBeNull();
+		expect(meiContinuation.startedAt).toBeGreaterThan(0);
+		const meiCompletedAfter = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, meiCompletedId))
+			.all();
+		expect(replyChoiceKeys(meiCompletedAfter)).toEqual(replyChoiceKeys(meiSurvivingBefore));
+		const meiContinuationReplies = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, meiContinuation.id))
+			.all();
+		expect(replyChoiceKeys(meiContinuationReplies)).toEqual(
+			replyChoiceKeys(meiSurvivingBefore)
+		);
+		expect(meiContinuationReplies.some((reply) => reply.questionId === q2Before.id)).toBe(
+			false
+		);
+
+		const meiFeedbackSnapshot = api.db
+			.select()
+			.from(feedbackRunQuestions)
+			.where(eq(feedbackRunQuestions.runId, meiFeedbackId))
+			.all();
+		expect(meiFeedbackSnapshot.map((row) => row.questionId)).toEqual([
+			storedQuestion(api, 4).id
+		]);
+		const meiFeedbackReplies = api.db
+			.select()
+			.from(feedbackReplyChoices)
+			.where(eq(feedbackReplyChoices.runId, meiFeedbackId))
+			.all();
+		expect(replyChoiceKeys(meiFeedbackReplies)).toEqual(
+			replyChoiceKeys(meiFeedbackQ4Before)
+		);
+		expect(
+			api.db.select().from(feedbackRuns).where(eq(feedbackRuns.id, meiFeedbackId)).get()
+		).toBeDefined();
+
+		const arjunRuns = api.db
+			.select()
+			.from(blindRuns)
+			.where(
+				and(
+					eq(blindRuns.quizId, quizIdValue),
+					eq(blindRuns.accountId, accountIdFor(api, 8603))
+				)
+			)
+			.all();
+		expect(arjunRuns.map((run) => run.id).sort((left, right) => left - right)).toEqual(
+			[arjunCompletedId, arjunOpenId].sort((left, right) => left - right)
+		);
+		const arjunCompletedAfter = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, arjunCompletedId))
+			.all();
+		expect(replyChoiceKeys(arjunCompletedAfter)).toEqual(
+			replyChoiceKeys(arjunCompletedSurviving)
+		);
+		const arjunOpenAfter = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, arjunOpenId))
+			.all();
+		expect(replyChoiceKeys(arjunOpenAfter)).toEqual(replyChoiceKeys(arjunOpenSurviving));
+		expect(
+			api.db.select().from(blindDontKnows).where(eq(blindDontKnows.runId, arjunOpenId)).all()
+		).toEqual([]);
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(eq(blindReplyChoices.questionId, q2Before.id))
+				.all()
+		).toEqual([]);
+		expect(
+			api.db
+				.select()
+				.from(blindDontKnows)
+				.where(eq(blindDontKnows.questionId, q2Before.id))
+				.all()
+		).toEqual([]);
+		api.close();
+	});
+
+	it('removes a Feedback Run whose snapshot becomes empty on reset', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		const feedbackId = seedFeedbackRun(api, {
+			telegramId: LEARNER_TELEGRAM_ID,
+			results: { 2: 'right' },
+			status: 'completed'
+		});
+
+		const editor = await questionEditor(api, cookie, 2);
+		const answers = structuredClone(editor.answers);
+		answers[1]!.answer = '1,105';
+		const response = await saveQuestion(api, cookie, 2, { answers });
+
+		expect(response.status).toBe(200);
+		expect(((await response.json()) as AdminQuizQuestionSaveResponse).repliesReset).toBe(4);
+		expect(
+			api.db.select().from(feedbackRuns).where(eq(feedbackRuns.id, feedbackId)).get()
+		).toBeUndefined();
+		expect(
+			api.db
+				.select()
+				.from(feedbackRunQuestions)
+				.where(eq(feedbackRunQuestions.runId, feedbackId))
+				.all()
+		).toEqual([]);
+		expect(
+			api.db
+				.select()
+				.from(feedbackReplyChoices)
+				.where(eq(feedbackReplyChoices.runId, feedbackId))
+				.all()
+		).toEqual([]);
+		const completedRun = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountIdFor(api, LEARNER_TELEGRAM_ID)))
+			.all()
+			.find((run) => run.status === 'completed')!;
+		expect(completedRun).toBeDefined();
+		const continuation = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountIdFor(api, LEARNER_TELEGRAM_ID)))
+			.all()
+			.find((run) => run.status === 'incomplete')!;
+		expect(continuation).toBeDefined();
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(eq(blindReplyChoices.runId, continuation.id))
+				.all().length
+		).toBe(3);
+		api.close();
+	});
+
+	it('resets a Slot-less Question whole-answer Options with fresh ids and counts its replies', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		const q4Before = storedQuestion(api, 4);
+		const q4OptionIdsBefore = q4Before.wholeOptions.map((option) => option.id);
+		const q1IdsBefore = questionOptionIds(api, 1);
+		const completedId = seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
+			1: 'right',
+			2: 'right',
+			3: 'right',
+			4: 'right'
+		});
+		const survivingBefore = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, completedId))
+			.all()
+			.filter((reply) => reply.questionId !== q4Before.id);
+		const oldDistractors = q4Before.wholeOptions
+			.filter((option) => !option.isCorrect)
+			.map((option) => option.text)
+			.sort();
+
+		const editor = await questionEditor(api, cookie, 4);
+		const answers = structuredClone(editor.answers);
+		answers[0]!.answer = '25';
+		const response = await saveQuestion(api, cookie, 4, { answers });
+
+		expect(response.status).toBe(200);
+		const saved = (await response.json()) as AdminQuizQuestionSaveResponse;
+		expect(saved.repliesReset).toBe(1);
+		expect(saved.question.answers[0]?.answer).toBe('25');
+		expect(saved.question.shape).toBe('slot-less');
+
+		const q4After = storedQuestion(api, 4);
+		expect(q4After.slots).toEqual([]);
+		expect(q4After.wholeOptions).toHaveLength(4);
+		expect(q4After.wholeOptions.map((option) => option.id)).not.toEqual(q4OptionIdsBefore);
+		expect(chooseOption(q4After.wholeOptions, true).text).toBe('25');
+		expect(
+			q4After.wholeOptions
+				.filter((option) => !option.isCorrect)
+				.map((option) => option.text)
+				.sort()
+		).toEqual(oldDistractors);
+		expect(questionOptionIds(api, 1)).toEqual(q1IdsBefore);
+		expect(
+			api.db
+				.select()
+				.from(blindReplyChoices)
+				.where(eq(blindReplyChoices.questionId, q4Before.id))
+				.all()
+		).toEqual([]);
+
+		const continuation = api.db
+			.select()
+			.from(blindRuns)
+			.where(eq(blindRuns.accountId, accountIdFor(api, LEARNER_TELEGRAM_ID)))
+			.all()
+			.find((run) => run.status === 'incomplete')!;
+		expect(continuation).toBeDefined();
+		const seeded = api.db
+			.select()
+			.from(blindReplyChoices)
+			.where(eq(blindReplyChoices.runId, continuation.id))
+			.all();
+		expect(replyChoiceKeys(seeded)).toEqual(replyChoiceKeys(survivingBefore));
+		api.close();
+	});
+});
+
 describe('admin Quiz routes require an admin', () => {
 	it('returns 401 without a session and 403 for a non-admin', async () => {
 		const api = createAdminApi();
@@ -1170,7 +1926,16 @@ describe('admin Quiz routes require an admin', () => {
 				method: 'GET',
 				path: `/api/admin/quizzes/${QUIZ_CODE}/learners/${LEARNER_TELEGRAM_ID}`
 			},
-			{ method: 'PUT', path: `/api/admin/quizzes/${QUIZ_CODE}`, body: { name: 'Hijacked' } }
+			{
+				method: 'GET',
+				path: `/api/admin/quizzes/${QUIZ_CODE}/questions/1`
+			},
+			{ method: 'PUT', path: `/api/admin/quizzes/${QUIZ_CODE}`, body: { name: 'Hijacked' } },
+			{
+				method: 'PUT',
+				path: `/api/admin/quizzes/${QUIZ_CODE}/questions/1`,
+				body: { answers: [] }
+			}
 		];
 
 		for (const route of routes) {

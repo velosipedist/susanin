@@ -31,6 +31,11 @@ import {
 	loadAdminQuizList,
 	saveAdminQuizName
 } from './admin-quizzes';
+import {
+	loadAdminQuizQuestion,
+	questionSaveBodySchema,
+	saveAdminQuizQuestion
+} from './admin-questions';
 import { InitDataError, validateInitData, type TelegramInitUser } from './auth/init-data';
 import {
 	createOidcState,
@@ -758,6 +763,64 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json(detail);
+	});
+
+	app.get('/api/admin/quizzes/:code/questions/:number', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const result = loadAdminQuizQuestion(db, {
+			code: c.req.param('code'),
+			number: questionNumber
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'question-not-found':
+				return c.json({ error: 'question-not-found' }, 404);
+			case 'ok':
+				return c.json(result.question);
+		}
+	});
+
+	app.put('/api/admin/quizzes/:code/questions/:number', async (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const questionNumber = routeId(c.req.param('number'));
+		if (questionNumber === undefined) {
+			return c.json({ error: 'question-not-found' }, 404);
+		}
+
+		const parsed = questionSaveBodySchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-question' }, 400);
+		}
+
+		const result = saveAdminQuizQuestion(db, {
+			code: c.req.param('code'),
+			number: questionNumber,
+			answers: parsed.data.answers
+		});
+		switch (result.status) {
+			case 'quiz-not-found':
+				return c.json({ error: 'quiz-not-found' }, 404);
+			case 'question-not-found':
+				return c.json({ error: 'question-not-found' }, 404);
+			case 'invalid':
+				return c.json({ error: 'invalid-question' }, 400);
+			case 'ok':
+				return c.json({
+					ok: true,
+					question: result.question,
+					repliesReset: result.repliesReset
+				});
+		}
 	});
 
 	app.get('/api/admin/quizzes/:code/learners/:telegramId', (c) => {

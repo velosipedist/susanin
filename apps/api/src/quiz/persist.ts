@@ -33,7 +33,7 @@ import {
 } from '../quiz-runs';
 
 /** Any write surface shared by a database and its transaction. */
-type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
+export type QuizWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'select' | 'update'>;
 
 /** The content and learner-progress impact of one persist. */
 export type QuizPersistCounts = {
@@ -57,7 +57,7 @@ export type QuizPersistReport = QuizPersistCounts & {
 	questions: number;
 };
 
-type OptionTextUpdate = { optionId: number; text: string };
+export type OptionTextUpdate = { optionId: number; text: string };
 
 type AddedQuestionChange = { action: 'added'; question: QuizQuestion };
 
@@ -253,7 +253,7 @@ function buildKeptChange(
  * Matches the stored Distractors to the new texts where possible and rewrites
  * only the unmatched rows, so every retained Option keeps its id and position.
  */
-function distractorTextUpdates(
+export function distractorTextUpdates(
 	storedOptions: readonly StoredOption[],
 	newTexts: readonly string[]
 ): OptionTextUpdate[] {
@@ -616,7 +616,7 @@ export function persistQuiz(input: {
  * so the old completed result stays until the learner confirms the continuation's
  * first reply.
  */
-function seedContinuations(
+export function seedContinuations(
 	tx: QuizWriter,
 	quizId: number,
 	seeds: readonly ContinuationSeed[],

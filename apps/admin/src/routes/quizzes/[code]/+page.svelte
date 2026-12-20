@@ -116,6 +116,13 @@
 		current.nameDraft = saved.quiz.name;
 		notice = { tone: 'ok', text: 'Quiz display name saved.' };
 	}
+
+	function questionHref(code: string, number: number): string {
+		return resolve('/quizzes/[code]/questions/[number]', {
+			code,
+			number: String(number)
+		});
+	}
 </script>
 
 {#if view.status === 'loading'}
@@ -202,8 +209,22 @@
 				<tbody>
 					{#each view.questions as question (question.number)}
 						<tr>
-							<td class="number">{question.number}</td>
-							<td class="question-text">{question.text}</td>
+							<td class="number">
+								<a
+									class="name-link"
+									href={questionHref(view.quiz.code, question.number)}
+								>
+									{question.number}
+								</a>
+							</td>
+							<td class="question-text">
+								<a
+									class="name-link"
+									href={questionHref(view.quiz.code, question.number)}
+								>
+									{question.text}
+								</a>
+							</td>
 							<td>
 								{#if question.slots.length === 0}
 									Slot-less
