@@ -64,6 +64,10 @@ _Avoid_: test, exam, deck
 A stable, URL-safe alias unique across the instance, used as the Quiz's identity at import, in API paths and in learner routes. The display name may change without changing identity.
 _Avoid_: id, slug, key
 
+**Admin-touched Quiz**:
+A Quiz whose display name, answer or Distractor content has been changed through the admin app after installation. The database is authoritative for it, and re-importing its YAML requires confirmation.
+_Avoid_: edited quiz, dirty quiz, locked quiz, overridden quiz
+
 **Question**:
 One item of a Quiz: a text with zero or more Slots to fill. A Question with Slots carries a correct answer and three Distractors per Slot; a Slot-less Question carries four whole-answer Options instead. Its number is its identity across persists: text and Distractor edits keep its replies, while a changed correct answer or Slot shape resets them.
 _Avoid_: item, card, field

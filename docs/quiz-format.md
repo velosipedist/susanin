@@ -29,40 +29,7 @@ and ignores Groups: Quizzes are global, not scoped by Group.
 
 ## The YAML shape
 
-```yaml
-quiz_code: hk-general-history  # stable, URL-safe identity for import/API/routes
-name: Hong Kong General History # display name
-questions:
-  - number: 1                 # integer, unique within the Quiz
-    text: In what year was the Convention of Peking signed?
-    answer: "1898"            # single-slot shorthand; no marker in the text
-    distractors:              # written by quiz:parse:distractors
-      - "1842"
-      - "1860"
-      - "1901"
-  - number: 2
-    text: "Hong Kong lies at {1} of China, with an area of {2} km²."
-    slots:                    # one entry per marker, in marker order
-      - answer: "the south"
-        distractors:
-          - "the north"
-          - "the east"
-          - "the west"
-      - answer: "1,104"
-        distractors:
-          - "764"
-          - "981"
-          - "1,421"
-  - number: 3
-    text: Which of the following lists exactly the ways a guide should help prevent property loss?
-    choice:                   # no Slots: four whole-answer Options
-      multi_item: true        # generation hint: answers and distractors are lists
-      answer: "Keep the group together, warn about pickpockets, count bags at every stop, and remind guests to use hotel safes."
-      distractors:
-        - "Keep the group together, warn about pickpockets, and count bags at every stop."
-        - "Keep the group together, warn about pickpockets, count bags at every stop, and collect every passport at the start."
-        - "Keep the group together, warn about pickpockets, count bags at every stop, and leave bags on the bus."
-```
+See [spec file](./import-shape-quiz.yaml).
 
 ### Quizzes
 

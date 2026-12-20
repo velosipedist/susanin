@@ -2,7 +2,8 @@
 .DS_Store
 
 # Source documents — HKTB copyrighted, not for redistribution
-*.pdf
+/*.pdf
+/*.docx
 # Committed test fixtures only: forged PDFs (and cleared samples) for the suite.
 !apps/api/test/fixtures/**/*.pdf
 
@@ -32,3 +33,4 @@ pnpm-debug.log*
 !.env.example
 
 /prototype
+.playwright-mcp

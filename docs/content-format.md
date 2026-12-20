@@ -61,34 +61,7 @@ only fill Sections with no group key. Neither parse command opens the database.
 
 ## The YAML shape
 
-```yaml
-sections:
-  - number: 1                 # integer 1–999, unique within the file
-    name: Example Waterfront  # non-empty, at most 200 characters
-    group: A                  # A–E assigns, null clears, omitted preserves
-    topics:                   # array order is the route order
-      - name: Sample Ferry Pier
-        side: left            # left | supplementary | right; null/omitted when
-                              # the Syllabus does not name the Topic
-        fields:
-          what:
-            text: A fictional pier where the example ferry docks.
-          when:
-            text: Built in the invented year 1901.
-          where: {}           # unwritten: still waiting to be authored
-          why:
-            notApplicable: true   # Marked not applicable: permanently unaskable
-          who:
-            notApplicable: true
-          how:
-            text: Walk the example promenade to the pier gate.
-      - name: Unnamed Statue  # no side: the Syllabus is silent
-        fields:
-          what:
-            text: A statue of an invented person.
-          who:
-            text: Depicts the fictional explorer Example Explorer.
-```
+See [the spec file](./import-shape-tour.yaml).
 
 ### Sections
 
