@@ -32,7 +32,9 @@
 		void load(code, number);
 	});
 
-	function cloneAnswers(answers: AdminQuizQuestionAnswer[]): AdminQuizQuestionAnswer[] {
+	function cloneAnswers(
+		answers: readonly AdminQuizQuestionAnswer[]
+	): AdminQuizQuestionAnswer[] {
 		return answers.map((answer) => ({
 			slot: answer.slot,
 			answer: answer.answer,

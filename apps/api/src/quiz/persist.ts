@@ -190,7 +190,7 @@ function slotSets(question: QuizShorthandQuestion | QuizSlotsQuestion): QuizSlot
 }
 
 /** The single correct Option of a well-formed four-Option set, or null. */
-function correctOption(options: readonly StoredOption[]): StoredOption | null {
+export function correctOption(options: readonly StoredOption[]): StoredOption | null {
 	if (options.length !== OPTIONS_PER_SET) return null;
 	const correct = options.filter((option) => option.isCorrect);
 	return correct.length === 1 ? correct[0] : null;
@@ -585,20 +585,7 @@ export function persistQuiz(input: {
 			}
 		}
 
-		if (plan.resetQuestionIds.length > 0) {
-			tx.delete(blindDontKnows)
-				.where(inArray(blindDontKnows.questionId, plan.resetQuestionIds))
-				.run();
-			tx.delete(feedbackRunQuestions)
-				.where(inArray(feedbackRunQuestions.questionId, plan.resetQuestionIds))
-				.run();
-		}
-		if (plan.feedbackRunIdsToRemove.length > 0) {
-			tx.delete(feedbackRuns)
-				.where(inArray(feedbackRuns.id, plan.feedbackRunIdsToRemove))
-				.run();
-		}
-
+		deleteResetQuestionProgress(tx, plan.resetQuestionIds, plan.feedbackRunIdsToRemove);
 		seedContinuations(tx, quizId, plan.continuationSeeds, startedAt);
 	});
 
@@ -608,6 +595,31 @@ export function persistQuiz(input: {
 		name: input.quiz.name,
 		questions: input.quiz.questions.length
 	};
+}
+
+/**
+ * Clears Don't know markers and Feedback snapshot rows for Questions that
+ * reset, and deletes Feedback Runs whose snapshot becomes empty. Reply choices
+ * cascade from the Option rows the reset replaces.
+ */
+export function deleteResetQuestionProgress(
+	tx: QuizWriter,
+	questionIds: readonly number[],
+	feedbackRunIdsToRemove: readonly number[]
+): void {
+	if (questionIds.length > 0) {
+		tx.delete(blindDontKnows)
+			.where(inArray(blindDontKnows.questionId, [...questionIds]))
+			.run();
+		tx.delete(feedbackRunQuestions)
+			.where(inArray(feedbackRunQuestions.questionId, [...questionIds]))
+			.run();
+	}
+	if (feedbackRunIdsToRemove.length > 0) {
+		tx.delete(feedbackRuns)
+			.where(inArray(feedbackRuns.id, [...feedbackRunIdsToRemove]))
+			.run();
+	}
 }
 
 /**
@@ -702,10 +714,15 @@ function updateKeptQuestion(tx: QuizWriter, change: KeptQuestionChange): void {
 	}
 }
 
+/** Deletes one Question's Slots and Options, cascading its replies. */
+export function deleteQuestionSets(tx: QuizWriter, questionId: number): void {
+	tx.delete(quizOptions).where(eq(quizOptions.questionId, questionId)).run();
+	tx.delete(quizSlots).where(eq(quizSlots.questionId, questionId)).run();
+}
+
 /** Replaces a reset Question's Slots and Options, cascading its replies. */
 function resetQuestion(tx: QuizWriter, quizCode: string, change: ResetQuestionChange): void {
-	tx.delete(quizOptions).where(eq(quizOptions.questionId, change.questionId)).run();
-	tx.delete(quizSlots).where(eq(quizSlots.questionId, change.questionId)).run();
+	deleteQuestionSets(tx, change.questionId);
 	tx.update(quizQuestions)
 		.set({ text: change.question.text })
 		.where(eq(quizQuestions.id, change.questionId))
@@ -768,7 +785,8 @@ function insertQuestionSets(
 	}
 }
 
-function insertOptions(
+/** Writes one Slot's or whole-answer Option set with deterministic positions. */
+export function insertOptions(
 	tx: QuizWriter,
 	input: {
 		quizCode: string;

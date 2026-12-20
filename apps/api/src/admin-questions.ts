@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AdminQuizQuestionAnswer, AdminQuizQuestionEditor } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
@@ -7,7 +7,6 @@ import {
 	blindReplyChoices,
 	blindRuns,
 	feedbackReplyChoices,
-	feedbackRuns,
 	feedbackRunQuestions,
 	quizOptions,
 	quizSlots,
@@ -15,18 +14,18 @@ import {
 } from './db/schema';
 import { DISTRACTORS_PER_SET, markersIn } from './quiz/format';
 import {
+	correctOption,
+	deleteQuestionSets,
+	deleteResetQuestionProgress,
 	distractorTextUpdates,
-	orderedOptions,
+	insertOptions,
 	seedContinuations,
 	type ContinuationSeed,
 	type OptionTextUpdate,
 	type QuizWriter
 } from './quiz/persist';
-import {
-	loadStoredQuestions,
-	type StoredOption,
-	type StoredQuestion
-} from './quiz-runs';
+import { loadStoredQuestions, type StoredQuestion } from './quiz-runs';
+import { loadFeedbackSnapshots } from './quiz-stats';
 
 const trimmedNonEmpty = z.string().trim().min(1);
 
@@ -82,19 +81,10 @@ export function loadAdminQuizQuestion(
 	db: SusaninDatabase,
 	input: { code: string; number: number }
 ): LoadAdminQuizQuestionResult {
-	const quiz = db
-		.select({ id: quizzes.id, code: quizzes.code })
-		.from(quizzes)
-		.where(eq(quizzes.code, input.code))
-		.get();
-	if (!quiz) return { status: 'quiz-not-found' };
+	const target = findQuestionTarget(db, input);
+	if (target.status !== 'ok') return target;
 
-	const question = loadStoredQuestions(db, quiz.id).find(
-		(candidate) => candidate.number === input.number
-	);
-	if (!question) return { status: 'question-not-found' };
-
-	return { status: 'ok', question: toQuestionEditor(quiz.code, question) };
+	return { status: 'ok', question: toQuestionEditor(target.quiz.code, target.question) };
 }
 
 /**
@@ -106,17 +96,9 @@ export function saveAdminQuizQuestion(
 	db: SusaninDatabase,
 	input: { code: string; number: number; answers: AdminQuizQuestionAnswer[] }
 ): SaveAdminQuizQuestionResult {
-	const quiz = db
-		.select({ id: quizzes.id, code: quizzes.code })
-		.from(quizzes)
-		.where(eq(quizzes.code, input.code))
-		.get();
-	if (!quiz) return { status: 'quiz-not-found' };
-
-	const question = loadStoredQuestions(db, quiz.id).find(
-		(candidate) => candidate.number === input.number
-	);
-	if (!question) return { status: 'question-not-found' };
+	const target = findQuestionTarget(db, input);
+	if (target.status !== 'ok') return target;
+	const { quiz, question } = target;
 	if (!answersMatchStructure(question, input.answers)) return { status: 'invalid' };
 
 	const answerChanged = answerStructureChanged(question, input.answers);
@@ -137,17 +119,7 @@ export function saveAdminQuizQuestion(
 			.run();
 
 		if (answerChanged) {
-			tx.delete(blindDontKnows)
-				.where(eq(blindDontKnows.questionId, question.id))
-				.run();
-			tx.delete(feedbackRunQuestions)
-				.where(eq(feedbackRunQuestions.questionId, question.id))
-				.run();
-			if (feedbackRunIdsToRemove.length > 0) {
-				tx.delete(feedbackRuns)
-					.where(inArray(feedbackRuns.id, feedbackRunIdsToRemove))
-					.run();
-			}
+			deleteResetQuestionProgress(tx, [question.id], feedbackRunIdsToRemove);
 			rebuildQuestionSets(tx, quiz.code, question, input.answers);
 			seedContinuations(tx, quiz.id, continuationSeeds, startedAt);
 			return;
@@ -161,9 +133,7 @@ export function saveAdminQuizQuestion(
 		}
 	});
 
-	const saved = loadStoredQuestions(db, quiz.id).find(
-		(candidate) => candidate.number === input.number
-	);
+	const saved = findStoredQuestion(db, quiz.id, input.number);
 	if (!saved) return { status: 'question-not-found' };
 
 	return {
@@ -171,6 +141,36 @@ export function saveAdminQuizQuestion(
 		question: toQuestionEditor(quiz.code, saved),
 		repliesReset
 	};
+}
+
+type QuestionTargetResult =
+	| { status: 'ok'; quiz: { id: number; code: string }; question: StoredQuestion }
+	| { status: 'quiz-not-found' }
+	| { status: 'question-not-found' };
+
+function findStoredQuestion(
+	db: SusaninDatabase,
+	quizId: number,
+	number: number
+): StoredQuestion | undefined {
+	return loadStoredQuestions(db, quizId).find((candidate) => candidate.number === number);
+}
+
+function findQuestionTarget(
+	db: SusaninDatabase,
+	input: { code: string; number: number }
+): QuestionTargetResult {
+	const quiz = db
+		.select({ id: quizzes.id, code: quizzes.code })
+		.from(quizzes)
+		.where(eq(quizzes.code, input.code))
+		.get();
+	if (!quiz) return { status: 'quiz-not-found' };
+
+	const question = findStoredQuestion(db, quiz.id, input.number);
+	if (!question) return { status: 'question-not-found' };
+
+	return { status: 'ok', quiz, question };
 }
 
 function toQuestionEditor(quizCode: string, question: StoredQuestion): AdminQuizQuestionEditor {
@@ -220,27 +220,28 @@ function answersMatchStructure(
 	return expected.every((slot, index) => answers[index]?.slot === slot);
 }
 
-function correctOptionOf(options: readonly StoredOption[]): StoredOption | null {
-	if (options.length !== 4) return null;
-	const correct = options.filter((option) => option.isCorrect);
-	return correct.length === 1 ? correct[0] : null;
-}
-
 /** True when the correct answer structure changes or stored Options are malformed. */
 function answerStructureChanged(
 	question: StoredQuestion,
 	answers: readonly AdminQuizQuestionAnswer[]
 ): boolean {
 	if (question.slots.length === 0) {
-		const correct = correctOptionOf(question.wholeOptions);
-		return !correct || correct.text !== answers[0]!.answer;
+		const correct = correctOption(question.wholeOptions);
+		const submitted = answers.find((answer) => answer.slot === null);
+		return !correct || !submitted || correct.text !== submitted.answer;
 	}
 
 	for (const slot of question.slots) {
-		const correct = correctOptionOf(slot.options);
+		const correct = correctOption(slot.options);
 		const submitted = answers.find((answer) => answer.slot === slot.position);
-		if (!submitted || !correct || correct.text !== slot.answer) return true;
-		if (slot.answer !== submitted.answer) return true;
+		if (
+			!submitted ||
+			!correct ||
+			correct.text !== slot.answer ||
+			slot.answer !== submitted.answer
+		) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -277,15 +278,9 @@ function feedbackRunIdsBecomingEmpty(db: SusaninDatabase, questionId: number): n
 		.where(eq(feedbackRunQuestions.questionId, questionId))
 		.all();
 	const affectedRunIds = [...new Set(affectedRows.map((row) => row.runId))];
+	const snapshots = loadFeedbackSnapshots(db, affectedRunIds);
 
-	return affectedRunIds.filter((runId) => {
-		const rows = db
-			.select({ questionId: feedbackRunQuestions.questionId })
-			.from(feedbackRunQuestions)
-			.where(eq(feedbackRunQuestions.runId, runId))
-			.all();
-		return rows.length === 1;
-	});
+	return affectedRunIds.filter((runId) => snapshots.get(runId)?.length === 1);
 }
 
 /**
@@ -313,17 +308,33 @@ function continuationSeedsForReset(db: SusaninDatabase, quizId: number): Continu
 	return completed.filter((seed) => !accountsWithOpenRun.has(seed.accountId));
 }
 
+function submittedAnswer(
+	answers: readonly AdminQuizQuestionAnswer[],
+	slot: number | null
+): AdminQuizQuestionAnswer {
+	const answer = answers.find((candidate) => candidate.slot === slot);
+	if (!answer) {
+		throw new Error(
+			`Missing submitted answer for ${slot === null ? 'the Slot-less Question' : `Slot ${slot}`}.`
+		);
+	}
+	return answer;
+}
+
 function collectDistractorUpdates(
 	question: StoredQuestion,
 	answers: readonly AdminQuizQuestionAnswer[]
 ): OptionTextUpdate[] {
 	if (question.slots.length === 0) {
-		return distractorTextUpdates(question.wholeOptions, answers[0]!.distractors);
+		return distractorTextUpdates(
+			question.wholeOptions,
+			submittedAnswer(answers, null).distractors
+		);
 	}
 
 	const updates: OptionTextUpdate[] = [];
 	for (const slot of question.slots) {
-		const submitted = answers.find((answer) => answer.slot === slot.position)!;
+		const submitted = submittedAnswer(answers, slot.position);
 		updates.push(...distractorTextUpdates(slot.options, submitted.distractors));
 	}
 	return updates;
@@ -336,25 +347,23 @@ function rebuildQuestionSets(
 	question: StoredQuestion,
 	answers: readonly AdminQuizQuestionAnswer[]
 ): void {
-	tx.delete(quizOptions).where(eq(quizOptions.questionId, question.id)).run();
-	tx.delete(quizSlots).where(eq(quizSlots.questionId, question.id)).run();
+	deleteQuestionSets(tx, question.id);
 
 	if (question.slots.length === 0) {
-		const answer = answers[0]!;
+		const answer = submittedAnswer(answers, null);
 		insertOptions(tx, {
 			quizCode,
 			questionNumber: question.number,
 			questionId: question.id,
 			slotId: null,
 			setKey: 'choice',
-			answer: answer.answer,
-			distractors: answer.distractors
+			optionSet: { answer: answer.answer, distractors: answer.distractors }
 		});
 		return;
 	}
 
 	for (const slot of question.slots) {
-		const answer = answers.find((candidate) => candidate.slot === slot.position)!;
+		const answer = submittedAnswer(answers, slot.position);
 		const inserted = tx
 			.insert(quizSlots)
 			.values({
@@ -374,39 +383,7 @@ function rebuildQuestionSets(
 			questionId: question.id,
 			slotId: inserted.id,
 			setKey: `slot-${slot.position}`,
-			answer: answer.answer,
-			distractors: answer.distractors
+			optionSet: { answer: answer.answer, distractors: answer.distractors }
 		});
-	}
-}
-
-function insertOptions(
-	tx: QuizWriter,
-	input: {
-		quizCode: string;
-		questionNumber: number;
-		questionId: number;
-		slotId: number | null;
-		setKey: string;
-		answer: string;
-		distractors: string[];
-	}
-): void {
-	const ordered = orderedOptions({
-		quizCode: input.quizCode,
-		questionNumber: input.questionNumber,
-		setKey: input.setKey,
-		optionSet: { answer: input.answer, distractors: input.distractors }
-	});
-	for (const [index, option] of ordered.entries()) {
-		tx.insert(quizOptions)
-			.values({
-				questionId: input.questionId,
-				slotId: input.slotId,
-				position: index + 1,
-				text: option.text,
-				isCorrect: option.correct
-			})
-			.run();
 	}
 }

@@ -269,8 +269,6 @@ th.count {
 
 .question-readonly textarea {
 	resize: vertical;
-	background: #f2f4f1;
-	color: #5c6b60;
 	line-height: 1.45;
 }
 
@@ -363,7 +361,8 @@ th.count {
 	font: inherit;
 }
 
-.section-name input[readonly] {
+.section-name input[readonly],
+.section-name textarea[readonly] {
 	background: #f2f4f1;
 	color: #5c6b60;
 }
