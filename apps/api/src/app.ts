@@ -21,6 +21,7 @@ import {
 	saveSectionDraft,
 	sectionDraftBodySchema
 } from './admin-content';
+import { loadAdminQuizDetail, loadAdminQuizList, saveAdminQuizName } from './admin-quizzes';
 import { InitDataError, validateInitData, type TelegramInitUser } from './auth/init-data';
 import {
 	createOidcState,
@@ -117,6 +118,7 @@ const sectionOrderSchema = z.object({
 const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
 const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
+const quizNameSchema = z.object({ name: z.string().trim().min(1).max(200) });
 
 type RunFailure = BlindRunFailure | FeedbackRunFailure;
 type RunOutcome = BlindRunOutcome | FeedbackRunOutcome;
@@ -704,6 +706,45 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json(loadPeople(db, config));
+	});
+
+	app.get('/api/admin/quizzes', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		return c.json(loadAdminQuizList(db));
+	});
+
+	app.get('/api/admin/quizzes/:code', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const detail = loadAdminQuizDetail(db, c.req.param('code'));
+		if (!detail) {
+			return c.json({ error: 'quiz-not-found' }, 404);
+		}
+
+		return c.json(detail);
+	});
+
+	app.put('/api/admin/quizzes/:code', async (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const parsed = quizNameSchema.safeParse(await readJson(c.req.raw));
+		if (!parsed.success) {
+			return c.json({ error: 'invalid-name' }, 400);
+		}
+
+		const result = saveAdminQuizName(db, {
+			code: c.req.param('code'),
+			name: parsed.data.name
+		});
+		if (result.status === 'not-found') {
+			return c.json({ error: 'quiz-not-found' }, 404);
+		}
+
+		return c.json({ ok: true, quiz: result.quiz });
 	});
 
 	app.use('/api/bot/*', async (c, next) => {

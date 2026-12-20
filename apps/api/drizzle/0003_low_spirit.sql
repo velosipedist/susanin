@@ -1,0 +1,1 @@
+ALTER TABLE `quizzes` ADD `admin_touched` integer DEFAULT false NOT NULL;

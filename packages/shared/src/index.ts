@@ -691,3 +691,38 @@ export type AdminSectionOrderResponse = {
 	ok: true;
 	draft: AdminSectionDraft;
 };
+
+/** One Quiz row in the admin home directory. */
+export type AdminQuizSummary = {
+	code: string;
+	name: string;
+	adminTouched: boolean;
+};
+
+export type AdminQuizListResponse = {
+	quizzes: AdminQuizSummary[];
+};
+
+/** Read-only Question row in Quiz detail: Slot positions in order; empty means Slot-less. */
+export type AdminQuizQuestionSummary = {
+	number: number;
+	text: string;
+	slots: number[];
+};
+
+/** The Quiz overview with its read-only Question list. */
+export type AdminQuizDetail = {
+	quiz: AdminQuizSummary;
+	questions: AdminQuizQuestionSummary[];
+};
+
+/** The body that saves a Quiz display name; the Quiz Code lives in the URL. */
+export type AdminQuizNameBody = {
+	name: string;
+};
+
+/** A saved Quiz display name; every save marks the Quiz admin-touched. */
+export type AdminQuizNameSaveResponse = {
+	ok: true;
+	quiz: AdminQuizSummary;
+};

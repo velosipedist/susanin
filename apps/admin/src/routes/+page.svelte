@@ -1,14 +1,23 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { GROUPS, isGroup, type AdminCohortResponse } from '@susanin/shared';
+	import {
+		GROUPS,
+		isGroup,
+		type AdminCohortResponse,
+		type AdminQuizListResponse
+	} from '@susanin/shared';
 	import { putApi, request } from '../lib/api';
 	import { sectionGroup } from '../lib/cohort';
 
 	type State =
 		| { status: 'loading' }
 		| { status: 'error'; message: string }
-		| { status: 'ready'; cohort: AdminCohortResponse };
+		| {
+				status: 'ready';
+				cohort: AdminCohortResponse;
+				quizList: AdminQuizListResponse;
+		  };
 
 	let view = $state<State>({ status: 'loading' });
 	let actionMessage = $state('');
@@ -19,13 +28,18 @@
 
 	async function load(): Promise<void> {
 		view = { status: 'loading' };
-		const response = await request('/api/admin/cohort');
-		if (!response || !response.ok) {
-			view = { status: 'error', message: 'Could not load sections. Try again.' };
+		const [cohortResponse, quizzesResponse] = await Promise.all([
+			request('/api/admin/cohort'),
+			request('/api/admin/quizzes')
+		]);
+		if (!cohortResponse || !quizzesResponse || !cohortResponse.ok || !quizzesResponse.ok) {
+			view = { status: 'error', message: 'Could not load the admin directory. Try again.' };
 			return;
 		}
 
-		view = { status: 'ready', cohort: (await response.json()) as AdminCohortResponse };
+		const cohort = (await cohortResponse.json()) as AdminCohortResponse;
+		const quizList = (await quizzesResponse.json()) as AdminQuizListResponse;
+		view = { status: 'ready', cohort, quizList };
 	}
 
 	async function assignSectionGroup(sectionNumber: number, value: string): Promise<void> {
@@ -51,10 +65,10 @@
 {/if}
 
 {#if view.status === 'loading'}
-	<p class="muted">Loading sections…</p>
+	<p class="muted">Loading sections and quizzes…</p>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
-		<h2>Sections unavailable</h2>
+		<h2>Admin directory unavailable</h2>
 		<p>{view.message}</p>
 		<button class="button button-quiet" type="button" onclick={() => void load()}>
 			Retry
@@ -100,6 +114,40 @@
 									<option value={group}>{group}</option>
 								{/each}
 							</select>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</section>
+
+	<section class="table-panel home-table" aria-labelledby="quizzes-heading">
+		<div class="table-heading">
+			<h2 id="quizzes-heading">Quizzes</h2>
+		</div>
+		<table>
+			<thead>
+				<tr>
+					<th scope="col">Quiz</th>
+					<th scope="col">Quiz Code</th>
+					<th scope="col">Admin-touched</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.quizList.quizzes as quiz (quiz.code)}
+					<tr>
+						<td class="name">
+							<a class="name-link" href={resolve('/quizzes/[code]', { code: quiz.code })}>
+								{quiz.name}
+							</a>
+						</td>
+						<td><code>{quiz.code}</code></td>
+						<td>
+							{#if quiz.adminTouched}
+								<span class="admin-touched">Admin-touched</span>
+							{:else}
+								<span class="muted">—</span>
+							{/if}
 						</td>
 					</tr>
 				{/each}
