@@ -521,8 +521,8 @@
 				</label>
 
 				<p class="muted editor-hint">
-					Drag a topic's handle to reorder it; the new order saves immediately. Topic
-					create and delete belong to installation.
+					Drag a topic's handle to reorder it; the new order saves immediately. Topics
+					arrive with Tour installation and cannot be added or deleted here.
 				</p>
 
 				{#each editor.draft.topics as topic, topicIndex (topic.id)}

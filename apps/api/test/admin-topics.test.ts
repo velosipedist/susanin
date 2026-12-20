@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
 	AdminSectionDraft,
-	Group,
+	AdminSectionOrderResponse,
 	Run,
 	SectionRun
 } from '@susanin/shared';
@@ -49,6 +49,24 @@ async function reorder(
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({ topicIds })
+	});
+}
+
+type ApiRoute = {
+	method: string;
+	path: string;
+	body?: unknown;
+};
+
+async function callRoute(api: TestApi, route: ApiRoute, cookie?: string): Promise<Response> {
+	const headers: Record<string, string> = {};
+	if (cookie !== undefined) headers.cookie = cookie;
+	if (route.body !== undefined) headers['content-type'] = 'application/json';
+
+	return api.app.request(route.path, {
+		method: route.method,
+		headers,
+		...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
 	});
 }
 
@@ -141,7 +159,7 @@ describe('reordering topics', () => {
 
 		const response = await reorder(api, cookie, [third.id, first.id, second.id]);
 		expect(response.status).toBe(200);
-		const saved = (await response.json()) as { ok: true; draft: AdminSectionDraft };
+		const saved = (await response.json()) as AdminSectionOrderResponse;
 		expect(saved.draft.topics.map((topic) => topic.id)).toEqual([
 			third.id,
 			first.id,
@@ -222,7 +240,7 @@ describe('reordering topics', () => {
 });
 
 describe('admin routes still require admin', () => {
-	const routes: Array<{ method: string; path: string; body?: unknown }> = [
+	const routes: ApiRoute[] = [
 		{ method: 'GET', path: '/api/admin/dashboard' },
 		{ method: 'GET', path: '/api/admin/sections/1' },
 		{
@@ -238,7 +256,7 @@ describe('admin routes still require admin', () => {
 		{
 			method: 'PUT',
 			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/group`,
-			body: { group: 'B' satisfies Group }
+			body: { group: 'B' }
 		},
 		{
 			method: 'PUT',
@@ -252,25 +270,10 @@ describe('admin routes still require admin', () => {
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
 
 		for (const route of routes) {
-			const response = await api.app.request(route.path, {
-				method: route.method,
-				headers: {
-					cookie: learner,
-					...(route.body === undefined ? {} : { 'content-type': 'application/json' })
-				},
-				...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
-			});
+			const response = await callRoute(api, route, learner);
 			expect(response.status, `${route.method} ${route.path} as learner`).toBe(403);
 
-			const unauthenticated = await api.app.request(route.path, {
-				method: route.method,
-				...(route.body === undefined
-					? {}
-					: {
-							headers: { 'content-type': 'application/json' },
-							body: JSON.stringify(route.body)
-						})
-			});
+			const unauthenticated = await callRoute(api, route);
 			expect(unauthenticated.status, `${route.method} ${route.path} unauthenticated`).toBe(
 				401
 			);
