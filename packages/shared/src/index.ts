@@ -717,13 +717,13 @@ export type AdminQuizBlindResult = {
 	total: number;
 };
 
-/** Progress on the current open Blind Run; absent when none is open. */
+/** Progress on the current open Blind Run; null when none is open. */
 export type AdminQuizOpenBlindRun = {
 	answered: number;
 	total: number;
 };
 
-/** The latest Feedback Run counters over its snapshot Questions; absent when none exists. */
+/** The latest Feedback Run counters over its snapshot Questions; null when none exists. */
 export type AdminQuizFeedbackRun = {
 	right: number;
 	wrong: number;

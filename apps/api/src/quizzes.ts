@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
 	blindRunSummaryStatus,
 	feedbackAvailable,
@@ -11,35 +11,20 @@ import {
 	type QuizSummary
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import {
-	blindReplyChoices,
-	blindRuns,
-	feedbackReplyChoices,
-	feedbackRuns,
-	feedbackRunQuestions,
-	quizOptions,
-	quizQuestions,
-	quizSlots,
-	quizzes
-} from './db/schema';
+import { blindRuns, feedbackRuns, quizQuestions, quizSlots, quizzes } from './db/schema';
 import { loadDontKnowsByRun, type DontKnowsByRun } from './quiz-runs';
+import {
+	loadBlindReplyGroups,
+	loadFeedbackReplyGroups,
+	loadFeedbackSnapshots,
+	runStats,
+	type RepliesByQuestion,
+	type RepliesByRun
+} from './quiz-stats';
 
 type QuizRow = { id: number; code: string; name: string };
 type QuestionRow = { id: number; quizId: number; slotCount: number };
 type RunRow = { id: number; quizId: number; status: QuizRunStatus };
-type ReplyRow = { runId: number; questionId: number; correct: boolean };
-type ReplyGroup = { count: number; allCorrect: boolean };
-type RepliesByQuestion = Map<number, ReplyGroup>;
-type RepliesByRun = Map<number, RepliesByQuestion>;
-
-type RunStats = {
-	/** Questions resolved by a complete reply or a Don't know marker. */
-	answered: number;
-	/** Answered Questions whose every reply was right; a marker is never right. */
-	correct: number;
-	/** Answered Questions with a wrong reply or a Don't know marker. */
-	failed: number;
-};
 
 /**
  * The Quiz list for one learner. Quizzes are global: the learner's Group never
@@ -61,7 +46,7 @@ export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListRe
 
 	const blindRunsByQuiz = loadBlindRuns(db, accountId);
 	const blindRunIds = [...blindRunsByQuiz.values()].flatMap(runIdsOf);
-	const blindReplies = loadBlindReplies(db, blindRunIds);
+	const blindReplies = loadBlindReplyGroups(db, blindRunIds);
 	const blindMarkers = loadDontKnowsByRun(db, blindRunIds);
 	const feedback = loadFeedbackRuns(db, accountId);
 
@@ -134,23 +119,6 @@ function runIdsOf(runs: RunRow[]): number[] {
 	return runs.map((run) => run.id);
 }
 
-function loadBlindReplies(db: SusaninDatabase, runIds: number[]): RepliesByRun {
-	if (runIds.length === 0) return new Map();
-
-	const rows = db
-		.select({
-			runId: blindReplyChoices.runId,
-			questionId: blindReplyChoices.questionId,
-			correct: quizOptions.isCorrect
-		})
-		.from(blindReplyChoices)
-		.innerJoin(quizOptions, eq(quizOptions.id, blindReplyChoices.optionId))
-		.where(inArray(blindReplyChoices.runId, runIds))
-		.all();
-
-	return groupReplies(rows);
-}
-
 type FeedbackLookup = {
 	runs: Map<number, RunRow>;
 	questions: Map<number, number[]>;
@@ -173,85 +141,11 @@ function loadFeedbackRuns(db: SusaninDatabase, accountId: number): FeedbackLooku
 	}
 
 	const runIds = runIdsOf([...runs.values()]);
-	if (runIds.length === 0) {
-		return { runs, questions: new Map(), replies: new Map() };
-	}
-
-	const questionRows = db
-		.select({ runId: feedbackRunQuestions.runId, questionId: feedbackRunQuestions.questionId })
-		.from(feedbackRunQuestions)
-		.where(inArray(feedbackRunQuestions.runId, runIds))
-		.all();
-
-	const questions = new Map<number, number[]>();
-	for (const row of questionRows) {
-		const list = questions.get(row.runId);
-		if (list) list.push(row.questionId);
-		else questions.set(row.runId, [row.questionId]);
-	}
-
-	const replyRows = db
-		.select({
-			runId: feedbackReplyChoices.runId,
-			questionId: feedbackReplyChoices.questionId,
-			correct: quizOptions.isCorrect
-		})
-		.from(feedbackReplyChoices)
-		.innerJoin(quizOptions, eq(quizOptions.id, feedbackReplyChoices.optionId))
-		.where(inArray(feedbackReplyChoices.runId, runIds))
-		.all();
-
-	return { runs, questions, replies: groupReplies(replyRows) };
-}
-
-function groupReplies(rows: ReplyRow[]): RepliesByRun {
-	const byRun: RepliesByRun = new Map();
-
-	for (const row of rows) {
-		let byQuestion = byRun.get(row.runId);
-		if (!byQuestion) {
-			byQuestion = new Map();
-			byRun.set(row.runId, byQuestion);
-		}
-
-		const group = byQuestion.get(row.questionId);
-		if (group) {
-			group.count += 1;
-			group.allCorrect = group.allCorrect && row.correct;
-		} else {
-			byQuestion.set(row.questionId, { count: 1, allCorrect: row.correct });
-		}
-	}
-
-	return byRun;
-}
-
-/**
- * Counts fully replied Questions and Don't know markers as answered. A partial
- * Slot reply is not answered yet; a marker is always failed.
- */
-function runStats(
-	replies: RepliesByQuestion | undefined,
-	questionIds: readonly number[],
-	expectedReplies: Map<number, number>,
-	marked?: ReadonlySet<number>
-): RunStats {
-	let answered = 0;
-	let correct = 0;
-	let failed = 0;
-
-	for (const questionId of questionIds) {
-		const group = replies?.get(questionId);
-		const expected = expectedReplies.get(questionId) ?? 1;
-		const isMarked = marked?.has(questionId) ?? false;
-		if (!isMarked && (!group || group.count < expected)) continue;
-
-		answered += 1;
-		if (!isMarked && group?.allCorrect) correct += 1;
-		else failed += 1;
-	}
-
-	return { answered, correct, failed };
+	return {
+		runs,
+		questions: loadFeedbackSnapshots(db, runIds),
+		replies: loadFeedbackReplyGroups(db, runIds)
+	};
 }
 
 function summariseQuiz(

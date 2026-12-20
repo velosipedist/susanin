@@ -130,8 +130,15 @@ function replySnapshot(api: TestApi) {
 }
 
 type StoredQuestion = ReturnType<typeof loadStoredQuestions>[number];
+type StoredOption = StoredQuestion['wholeOptions'][number];
 type BlindOutcome = 'right' | 'wrong' | 'dontKnow';
 type FeedbackOutcome = 'right' | 'wrong' | 'unanswered';
+
+type ChosenOption = {
+	slotId: number | null;
+	slotPosition: number | null;
+	optionId: number;
+};
 
 function quizId(api: TestApi, code = QUIZ_CODE): number {
 	const row = api.db.select({ id: quizzes.id }).from(quizzes).where(eq(quizzes.code, code)).get();
@@ -157,39 +164,46 @@ function storedQuestion(api: TestApi, number: number): StoredQuestion {
 	return question;
 }
 
+function chooseOption(options: readonly StoredOption[], correct: boolean): StoredOption {
+	const option = options.find((candidate) => candidate.isCorrect === correct);
+	if (!option) throw new Error(`Missing ${correct ? 'correct' : 'wrong'} Option`);
+	return option;
+}
+
+function chosenOptions(question: StoredQuestion, correct: boolean): ChosenOption[] {
+	if (question.slots.length === 0) {
+		return [
+			{
+				slotId: null,
+				slotPosition: null,
+				optionId: chooseOption(question.wholeOptions, correct).id
+			}
+		];
+	}
+
+	return question.slots.map((slot) => ({
+		slotId: slot.id,
+		slotPosition: slot.position,
+		optionId: chooseOption(slot.options, correct).id
+	}));
+}
+
 function replyChoicesFor(
 	question: StoredQuestion,
 	correct: boolean
 ): Array<{ slotId: number | null; optionId: number }> {
-	if (question.slots.length === 0) {
-		const option = question.wholeOptions.find((candidate) => candidate.isCorrect === correct);
-		if (!option) throw new Error('Missing whole-answer Option');
-		return [{ slotId: null, optionId: option.id }];
-	}
-
-	return question.slots.map((slot) => {
-		const option = slot.options.find((candidate) => candidate.isCorrect === correct);
-		if (!option) throw new Error('Missing Slot Option');
-		return { slotId: slot.id, optionId: option.id };
-	});
+	return chosenOptions(question, correct).map(({ slotId, optionId }) => ({ slotId, optionId }));
 }
 
 function httpReplyBody(
 	question: StoredQuestion,
 	correct: boolean
 ): { choices: Array<{ slot: number | null; optionId: number }> } {
-	if (question.slots.length === 0) {
-		const option = question.wholeOptions.find((candidate) => candidate.isCorrect === correct);
-		if (!option) throw new Error('Missing whole-answer Option');
-		return { choices: [{ slot: null, optionId: option.id }] };
-	}
-
 	return {
-		choices: question.slots.map((slot) => {
-			const option = slot.options.find((candidate) => candidate.isCorrect === correct);
-			if (!option) throw new Error('Missing Slot Option');
-			return { slot: slot.position, optionId: option.id };
-		})
+		choices: chosenOptions(question, correct).map(({ slotPosition, optionId }) => ({
+			slot: slotPosition,
+			optionId
+		}))
 	};
 }
 
