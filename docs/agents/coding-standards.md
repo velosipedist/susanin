@@ -18,3 +18,9 @@ Never leave code unverified upon implementation.
 Create a client for DeepSeek API.
 
 Verify it calls actual API with at least minimal success rate: no 400 errors, credentials mistakes.
+
+# Version control
+
+## Commits
+
+Don't include files changed summary into a commit message. It is always accessible from git itself and could diverge with actual commit on later amendments.
