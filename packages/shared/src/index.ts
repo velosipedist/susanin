@@ -845,3 +845,40 @@ export type AdminQuizLearnerDetail = {
 	openBlindRun: AdminQuizOpenBlindRunBlock | null;
 	feedbackRun: AdminQuizFeedbackRunBlock | null;
 };
+
+/** One row of the admin home Learners table: display name and Group only. */
+export type AdminLearnerListRow = {
+	telegramId: number;
+	displayName: string;
+	group: Group;
+};
+
+/** Every account with a Group, for the admin home directory. */
+export type AdminLearnerListResponse = {
+	learners: AdminLearnerListRow[];
+};
+
+/** A learner's Blind Run state for one Quiz in the learner summary. */
+export type AdminLearnerQuizStatus = 'not-started' | 'open' | 'completed';
+
+/** A learner's Feedback Run state for one Quiz in the learner summary. */
+export type AdminLearnerFeedbackStatus = 'none' | 'open' | 'completed';
+
+/** One Quiz row in the learner summary: status, Rating and Feedback status only. */
+export type AdminLearnerQuizSummary = {
+	code: string;
+	name: string;
+	status: AdminLearnerQuizStatus;
+	rating: number | null;
+	feedbackStatus: AdminLearnerFeedbackStatus;
+};
+
+/** One learner's cross-Quiz summary for the modal route; no per-Question breakdown. */
+export type AdminLearnerSummary = {
+	learner: {
+		telegramId: number;
+		displayName: string;
+		group: Group;
+	};
+	quizzes: AdminLearnerQuizSummary[];
+};

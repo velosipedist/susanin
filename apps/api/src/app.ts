@@ -22,6 +22,10 @@ import {
 	sectionDraftBodySchema
 } from './admin-content';
 import {
+	loadAdminLearnerList,
+	loadAdminLearnerSummary
+} from './admin-learners';
+import {
 	loadAdminQuizDetail,
 	loadAdminQuizLearnerDetail,
 	loadAdminQuizList,
@@ -711,6 +715,30 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		return c.json(loadPeople(db, config));
+	});
+
+	app.get('/api/admin/learners', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		return c.json(loadAdminLearnerList(db));
+	});
+
+	app.get('/api/admin/learners/:telegramId', (c) => {
+		const denied = requireAdmin(c, db, config);
+		if (denied) return denied;
+
+		const telegramId = routeId(c.req.param('telegramId'));
+		if (telegramId === undefined) {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		const result = loadAdminLearnerSummary(db, telegramId);
+		if (result.status === 'not-found') {
+			return c.json({ error: 'learner-not-found' }, 404);
+		}
+
+		return c.json(result.summary);
 	});
 
 	app.get('/api/admin/quizzes', (c) => {

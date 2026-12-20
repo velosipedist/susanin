@@ -612,3 +612,49 @@ th.count {
 	background: #e7eef9;
 	color: #24466f;
 }
+
+.modal-dialog {
+	width: min(54rem, calc(100vw - 2rem));
+	max-height: calc(100dvh - 3rem);
+	padding: 0;
+	border: 1px solid #cfdccc;
+	border-radius: 18px;
+	background: #fff;
+	color: #17211a;
+	box-shadow: 0 24px 60px rgba(20, 34, 26, 0.28);
+}
+
+.modal-dialog::backdrop {
+	background: rgba(23, 33, 26, 0.45);
+}
+
+.modal-content {
+	max-height: calc(100dvh - 3rem);
+	overflow: auto;
+	padding: 1.4rem;
+}
+
+.modal-heading {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 1rem;
+}
+
+.modal-heading h2 {
+	margin: 0;
+}
+
+.modal-meta {
+	margin-bottom: 1rem;
+}
+
+.modal-table {
+	box-shadow: none;
+}
+
+.quiz-code {
+	margin-top: 0.15rem;
+	font-size: 0.78rem;
+}
