@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { GROUPS, isGroup, type AdminCohortResponse } from '@susanin/shared';
 	import { putApi, request } from '../lib/api';
+	import { sectionGroup } from '../lib/cohort';
 
 	type State =
 		| { status: 'loading' }
@@ -42,10 +43,6 @@
 		const cohort = (await response.json()) as AdminCohortResponse;
 		if (view !== current) return;
 		current.cohort = cohort;
-	}
-
-	function sectionGroup(cohort: AdminCohortResponse, sectionNumber: number): string {
-		return cohort.sections.find((section) => section.number === sectionNumber)?.group ?? '';
 	}
 </script>
 
@@ -94,7 +91,7 @@
 							<select
 								class="group-select"
 								aria-label={`Group for section ${section.number}`}
-								value={sectionGroup(view.cohort, section.number)}
+								value={sectionGroup(view.cohort, section.number) ?? ''}
 								onchange={(event) =>
 									void assignSectionGroup(section.number, event.currentTarget.value)}
 							>

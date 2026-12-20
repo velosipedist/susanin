@@ -297,11 +297,6 @@ th.count {
 	margin-bottom: 0;
 }
 
-.editor-hint {
-	margin: -0.7rem 0 1.2rem;
-	font-size: 0.85rem;
-}
-
 .section-name input,
 .topic-heading input,
 .topic-heading select,

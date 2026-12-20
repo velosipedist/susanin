@@ -32,32 +32,30 @@
 	}
 
 	async function movePerson(person: AdminPerson, value: string): Promise<void> {
-		const current = view;
-		if (current.status !== 'ready' || !isGroup(value)) return;
-
-		const response = await putApi(`/api/admin/accounts/${person.telegramId}/group`, {
-			group: value
-		});
-		if (!response || !response.ok) {
-			actionMessage = `Could not move ${person.displayName}. Try again.`;
-			return;
-		}
-
-		actionMessage = '';
-		const people = (await response.json()) as AdminPeopleResponse;
-		if (view !== current) return;
-		current.people = people;
+		if (!isGroup(value)) return;
+		await updatePeople(
+			`/api/admin/accounts/${person.telegramId}/group`,
+			{ group: value },
+			`Could not move ${person.displayName}. Try again.`
+		);
 	}
 
 	async function toggleAdmin(person: AdminPerson): Promise<void> {
+		await updatePeople(
+			`/api/admin/accounts/${person.telegramId}/admin`,
+			{ isAdmin: !person.isAdmin },
+			`Could not change admin rights for ${person.displayName}. Try again.`
+		);
+	}
+
+	/** Sends one account change and replaces the list with the server's response. */
+	async function updatePeople(path: string, body: unknown, failureMessage: string): Promise<void> {
 		const current = view;
 		if (current.status !== 'ready') return;
 
-		const response = await putApi(`/api/admin/accounts/${person.telegramId}/admin`, {
-			isAdmin: !person.isAdmin
-		});
+		const response = await putApi(path, body);
 		if (!response || !response.ok) {
-			actionMessage = `Could not change admin rights for ${person.displayName}. Try again.`;
+			actionMessage = failureMessage;
 			return;
 		}
 

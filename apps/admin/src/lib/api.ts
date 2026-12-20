@@ -1,4 +1,4 @@
-/** GETs an API path; null means the request could not be made at all. */
+/** Fetches an API path over the session cookie; null means the request could not be made at all. */
 export async function request(path: string, init: RequestInit = {}): Promise<Response | null> {
 	try {
 		return await fetch(path, { credentials: 'same-origin', ...init });

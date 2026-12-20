@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
 	import {
+		SIDES,
 		isSide,
 		type AdminDraftTopic,
 		type AdminProgressConflict,
@@ -12,6 +13,7 @@
 		type AdminSectionSaveResponse
 	} from '@susanin/shared';
 	import { parseRouteId, postApi, putApi, request } from '../../../lib/api';
+	import { sideLabel } from '../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -28,6 +30,8 @@
 				error: string;
 				busy: boolean;
 		  };
+
+	type ReadyState = Extract<State, { status: 'ready' }>;
 
 	let view = $state<State>({ status: 'loading' });
 	let notice = $state('');
@@ -71,6 +75,7 @@
 		}
 
 		const draft = (await response.json()) as AdminSectionDraft;
+		if (id !== loadId) return;
 		const topic = draft.topics.find((candidate) => candidate.id === topicId);
 		if (!topic) {
 			view = { status: 'not-found' };
@@ -88,7 +93,7 @@
 		};
 	}
 
-	function draftBody(current: Extract<State, { status: 'ready' }>): AdminSectionDraftBody {
+	function draftBody(current: ReadyState): AdminSectionDraftBody {
 		return {
 			name: current.draft.section.name,
 			topics: current.draft.topics.map((topic) =>
@@ -112,13 +117,9 @@
 		view.error = '';
 	}
 
-	function setSide(topic: AdminDraftTopic, value: string): void {
-		topic.side = isSide(value) ? value : null;
-	}
-
 	function changeSide(value: string): void {
 		if (view.status !== 'ready') return;
-		setSide(view.topic, value);
+		view.topic.side = isSide(value) ? value : null;
 		invalidateReview();
 	}
 
@@ -222,8 +223,8 @@
 			.map((topic) => topic.previousName);
 	}
 
-	function sectionHref(draft: AdminSectionDraft): string {
-		return resolve('/sections/[number]', { number: String(draft.section.number) });
+	function sectionHref(sectionNumber: number): string {
+		return resolve('/sections/[number]', { number: String(sectionNumber) });
 	}
 </script>
 
@@ -245,7 +246,7 @@
 	</section>
 {:else}
 	<p class="crumbs">
-		<a href={sectionHref(view.draft)}>
+		<a href={sectionHref(view.draft.section.number)}>
 			← Section {view.draft.section.number}: {view.draft.section.name}
 		</a>
 	</p>
@@ -283,9 +284,9 @@
 					onchange={(event) => changeSide(event.currentTarget.value)}
 				>
 					<option value="">Not set</option>
-					<option value="left">Passengers' left</option>
-					<option value="supplementary">Supplementary</option>
-					<option value="right">Passengers' right</option>
+					{#each SIDES as side (side)}
+						<option value={side}>{sideLabel(side)}</option>
+					{/each}
 				</select>
 			</label>
 		</div>
@@ -321,7 +322,9 @@
 			>
 				{view.busy ? 'Working…' : 'Review save…'}
 			</button>
-			<a class="button button-quiet" href={sectionHref(view.draft)}>Back to section</a>
+			<a class="button button-quiet" href={sectionHref(view.draft.section.number)}>
+				Back to section
+			</a>
 		</div>
 
 		{#if view.review}

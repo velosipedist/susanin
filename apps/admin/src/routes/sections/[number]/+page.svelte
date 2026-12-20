@@ -8,10 +8,11 @@
 		type AdminSectionDraft,
 		type AdminSectionOrderResponse,
 		type AdminSectionSaveResponse,
-		type Group,
-		type Side
+		type Group
 	} from '@susanin/shared';
 	import { parseRouteId, putApi, request } from '../../../lib/api';
+	import { sectionGroup } from '../../../lib/cohort';
+	import { sideLabel } from '../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -73,7 +74,7 @@
 		view = {
 			status: 'ready',
 			draft,
-			group: cohort.sections.find((section) => section.number === sectionNumber)?.group ?? null,
+			group: sectionGroup(cohort, sectionNumber),
 			busy: false
 		};
 	}
@@ -102,13 +103,11 @@
 		}
 
 		if (!response.ok) {
-			notice = {
-				tone: 'error',
-				text:
-					response.status === 400
-						? 'This section draft is invalid. Nothing has been written.'
-						: 'The section could not be saved. Try again.'
-			};
+			const text =
+				response.status === 400
+					? 'This section draft is invalid. Nothing has been written.'
+					: 'The section could not be saved. Try again.';
+			notice = { tone: 'error', text };
 			return;
 		}
 
@@ -136,9 +135,7 @@
 
 		const cohort = (await response.json()) as AdminCohortResponse;
 		if (view !== current) return;
-		current.group =
-			cohort.sections.find((section) => section.number === current.draft.section.number)
-				?.group ?? null;
+		current.group = sectionGroup(cohort, current.draft.section.number);
 		notice = { tone: 'ok', text: 'Section group saved.' };
 	}
 
@@ -162,7 +159,12 @@
 		draggedTopicId = null;
 
 		const current = view;
-		if (draggedId === null || draggedId === targetId || current.status !== 'ready' || current.busy) {
+		if (
+			draggedId === null ||
+			draggedId === targetId ||
+			current.status !== 'ready' ||
+			current.busy
+		) {
 			return;
 		}
 
@@ -196,17 +198,6 @@
 		if (view !== current) return;
 		current.draft = saved.draft;
 		notice = { tone: 'ok', text: 'Topic order saved.' };
-	}
-
-	function sideLabel(side: Side): string {
-		switch (side) {
-			case 'left':
-				return "Passengers' left";
-			case 'supplementary':
-				return 'Supplementary';
-			case 'right':
-				return "Passengers' right";
-		}
 	}
 </script>
 
