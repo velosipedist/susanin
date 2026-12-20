@@ -1,19 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import {
-	FIELD_KEYS,
-	type AdminDashboardResponse,
-	type AdminSectionDraft,
-	type AdminTopicCreateResponse,
-	type AdminTopicDeleteConflict,
-	type HomeResponse,
-	type Run,
-	type SectionRun
+import type {
+	AdminSectionDraft,
+	Group,
+	Run,
+	SectionRun
 } from '@susanin/shared';
-import { fieldStates } from '../src/db/schema';
+import { fieldStates, topics } from '../src/db/schema';
 import {
 	cookieForLearner,
 	createTestApi,
-	getHome,
 	onboardLearner,
 	signIn,
 	type TestApi
@@ -44,13 +39,6 @@ async function draftFor(api: TestApi, cookie: string, section = 1): Promise<Admi
 	return (await response.json()) as AdminSectionDraft;
 }
 
-async function addTopic(api: TestApi, cookie: string, section = 1): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}/topics`, {
-		method: 'POST',
-		headers: { cookie }
-	});
-}
-
 async function reorder(
 	api: TestApi,
 	cookie: string,
@@ -61,22 +49,6 @@ async function reorder(
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({ topicIds })
-	});
-}
-
-async function deleteTopic(
-	api: TestApi,
-	cookie: string,
-	topicId: number,
-	resetProgress?: boolean
-): Promise<Response> {
-	return api.app.request(`/api/admin/topics/${topicId}`, {
-		method: 'DELETE',
-		headers: {
-			cookie,
-			...(resetProgress === undefined ? {} : { 'content-type': 'application/json' })
-		},
-		...(resetProgress === undefined ? {} : { body: JSON.stringify({ resetProgress }) })
 	});
 }
 
@@ -103,78 +75,59 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 	expect(response.status).toBe(200);
 }
 
-describe('adding a topic', () => {
-	it('appends a topic with six empty fields and no side', async () => {
+describe('removed topic create and delete routes', () => {
+	it('does not create a topic through POST /api/admin/sections/:number/topics', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
+		const before = await draftFor(api, cookie);
+		const topicCount = api.db.select().from(topics).all().length;
 
-		const response = await addTopic(api, cookie);
-		expect(response.status).toBe(200);
-		const created = (await response.json()) as AdminTopicCreateResponse;
-
-		expect(created.topic.side).toBeNull();
-		expect(created.topic.name.length).toBeGreaterThan(0);
-		expect(created.topic.fields.map((field) => field.key)).toEqual([...FIELD_KEYS]);
-		expect(
-			created.topic.fields.every((field) => field.text === '' && !field.notApplicable)
-		).toBe(true);
-
-		const draft = await draftFor(api, cookie);
-		expect(draft.topics).toHaveLength(4);
-		expect(draft.topics[3]).toEqual(created.topic);
-
-		api.close();
-	});
-
-	it('produces no gradeable card and cannot be graded until fields are authored', async () => {
-		const api = createAdminApi();
-		const cookie = await adminCookie(api);
-		const created = (await (await addTopic(api, cookie)).json()) as AdminTopicCreateResponse;
-
-		const run = await sectionCards(api, cookie);
-		expect(run.cards).toHaveLength(3);
-		expect(run.cards.some((card) => card.id === created.topic.id)).toBe(false);
-
-		const home = await getHome(api, cookie);
-		const homeBody = (await home.json()) as HomeResponse;
-		expect(homeBody.sections.find((section) => section.number === 1)?.untouched).toBe(9);
-
-		const verdicts = Object.fromEntries(FIELD_KEYS.map((key) => [key, 'learned']));
-		const grade = await api.app.request(`/api/topics/${created.topic.id}/progress`, {
+		const adminResponse = await api.app.request('/api/admin/sections/1/topics', {
 			method: 'POST',
-			headers: { cookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ verdicts })
+			headers: { cookie }
 		});
-		expect(grade.status).toBe(400);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(0);
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learnerResponse = await api.app.request('/api/admin/sections/1/topics', {
+			method: 'POST',
+			headers: { cookie: learner }
+		});
 
+		expect(adminResponse.status).toBe(404);
+		expect(learnerResponse.status).toBe(404);
+		expect(await draftFor(api, cookie)).toEqual(before);
+		expect(api.db.select().from(topics).all()).toHaveLength(topicCount);
 		api.close();
 	});
 
-	it('never prompts about progress, even when neighbours have been graded', async () => {
+	it('does not delete a topic through DELETE /api/admin/topics/:topicId', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
 		const draft = await draftFor(api, cookie);
-		await gradeAll(api, learner, draft.topics[0].id);
+		const victim = draft.topics[0];
+		await gradeAll(api, learner, victim.id);
 
-		const response = await addTopic(api, cookie);
+		const adminResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
+			method: 'DELETE',
+			headers: { cookie }
+		});
+		const resetResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
+			method: 'DELETE',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ resetProgress: true })
+		});
+		const learnerResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
+			method: 'DELETE',
+			headers: { cookie: learner }
+		});
 
-		expect(response.status).toBe(200);
+		expect(adminResponse.status).toBe(404);
+		expect(resetResponse.status).toBe(404);
+		expect(learnerResponse.status).toBe(404);
+		expect((await draftFor(api, cookie)).topics.map((topic) => topic.id)).toEqual(
+			draft.topics.map((topic) => topic.id)
+		);
 		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
-		api.close();
-	});
-
-	it('refuses an unknown section and a non-admin caller', async () => {
-		const api = createAdminApi();
-		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
-
-		const missing = await addTopic(api, cookie, 99);
-		const forbidden = await addTopic(api, learner);
-
-		expect(missing.status).toBe(404);
-		expect(forbidden.status).toBe(403);
 		api.close();
 	});
 });
@@ -248,98 +201,81 @@ describe('reordering topics', () => {
 		]);
 		api.close();
 	});
+
+	it('refuses a non-admin caller', async () => {
+		const api = createAdminApi();
+		const admin = await adminCookie(api);
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const before = await draftFor(api, admin);
+		const response = await reorder(
+			api,
+			learner,
+			[...before.topics].reverse().map((topic) => topic.id)
+		);
+
+		expect(response.status).toBe(403);
+		expect((await draftFor(api, admin)).topics.map((topic) => topic.id)).toEqual(
+			before.topics.map((topic) => topic.id)
+		);
+		api.close();
+	});
 });
 
-describe('deleting a topic', () => {
-	it('removes a topic without field states after confirmation', async () => {
+describe('admin routes still require admin', () => {
+	const routes: Array<{ method: string; path: string; body?: unknown }> = [
+		{ method: 'GET', path: '/api/admin/dashboard' },
+		{ method: 'GET', path: '/api/admin/sections/1' },
+		{
+			method: 'POST',
+			path: '/api/admin/sections/1/review',
+			body: { name: 'x', topics: [] }
+		},
+		{ method: 'PUT', path: '/api/admin/sections/1', body: { name: 'x', topics: [] } },
+		{ method: 'PUT', path: '/api/admin/sections/1/order', body: { topicIds: [] } },
+		{ method: 'GET', path: '/api/admin/cohort' },
+		{ method: 'PUT', path: '/api/admin/sections/1/group', body: { group: null } },
+		{ method: 'GET', path: '/api/admin/people' },
+		{
+			method: 'PUT',
+			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/group`,
+			body: { group: 'B' satisfies Group }
+		},
+		{
+			method: 'PUT',
+			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/admin`,
+			body: { isAdmin: true }
+		}
+	];
+
+	it('returns 401 without a session and 403 for a non-admin on every remaining admin route', async () => {
 		const api = createAdminApi();
-		const cookie = await adminCookie(api);
-		const draft = await draftFor(api, cookie);
-		const victim = draft.topics[1];
-
-		const response = await deleteTopic(api, cookie, victim.id);
-		expect(response.status).toBe(200);
-
-		const stored = await draftFor(api, cookie);
-		expect(stored.topics.map((topic) => topic.id)).toEqual([
-			draft.topics[0].id,
-			draft.topics[2].id
-		]);
-
-		const run = await sectionCards(api, cookie);
-		expect(run.cards.some((card) => card.id === victim.id)).toBe(false);
-
-		const dashboard = await api.app.request('/api/admin/dashboard', { headers: { cookie } });
-		const body = (await dashboard.json()) as AdminDashboardResponse;
-		expect(body.sections.find((section) => section.number === 1)?.topicCount).toBe(2);
-		api.close();
-	});
-
-	it('refuses a graded topic until Keep or Reset arrives', async () => {
-		const api = createAdminApi();
-		const cookie = await adminCookie(api);
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
-		const draft = await draftFor(api, cookie);
-		const victim = draft.topics[0];
-		await gradeAll(api, learner, victim.id);
 
-		const refused = await deleteTopic(api, cookie, victim.id);
-		expect(refused.status).toBe(409);
-		const conflict = (await refused.json()) as AdminTopicDeleteConflict;
-		expect(conflict.error).toBe('progress-affected');
-		expect(conflict.affectedTopicIds).toEqual([victim.id]);
-		expect(conflict.affectedLearners).toBe(1);
-		expect(conflict.topicName).toBe(victim.name);
+		for (const route of routes) {
+			const response = await api.app.request(route.path, {
+				method: route.method,
+				headers: {
+					cookie: learner,
+					...(route.body === undefined ? {} : { 'content-type': 'application/json' })
+				},
+				...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
+			});
+			expect(response.status, `${route.method} ${route.path} as learner`).toBe(403);
 
-		expect((await draftFor(api, cookie)).topics).toHaveLength(3);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
+			const unauthenticated = await api.app.request(route.path, {
+				method: route.method,
+				...(route.body === undefined
+					? {}
+					: {
+							headers: { 'content-type': 'application/json' },
+							body: JSON.stringify(route.body)
+						})
+			});
+			expect(unauthenticated.status, `${route.method} ${route.path} unauthenticated`).toBe(
+				401
+			);
+		}
 
-		const kept = await deleteTopic(api, cookie, victim.id, false);
-		expect(kept.status).toBe(200);
-		expect((await draftFor(api, cookie)).topics.some((topic) => topic.id === victim.id)).toBe(
-			false
-		);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(0);
-		api.close();
-	});
-
-	it('removes the topic and its states on Reset too', async () => {
-		const api = createAdminApi();
-		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
-		const draft = await draftFor(api, cookie);
-		const victim = draft.topics[0];
-		await gradeAll(api, learner, victim.id);
-
-		const response = await deleteTopic(api, cookie, victim.id, true);
-
-		expect(response.status).toBe(200);
-		expect((await draftFor(api, cookie)).topics.some((topic) => topic.id === victim.id)).toBe(
-			false
-		);
-		expect(api.db.select().from(fieldStates).all()).toHaveLength(0);
-		api.close();
-	});
-
-	it('rejects an invalid choice, an unknown topic and a non-admin caller', async () => {
-		const api = createAdminApi();
-		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
-		const draft = await draftFor(api, cookie);
-		const victim = draft.topics[0];
-
-		const invalid = await api.app.request(`/api/admin/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ resetProgress: 'yes' })
-		});
-		const missing = await deleteTopic(api, cookie, 999_999);
-		const forbidden = await deleteTopic(api, learner, victim.id);
-
-		expect(invalid.status).toBe(400);
-		expect(missing.status).toBe(404);
-		expect(forbidden.status).toBe(403);
-		expect((await draftFor(api, cookie)).topics).toHaveLength(3);
 		api.close();
 	});
 });
