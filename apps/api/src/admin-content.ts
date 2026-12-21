@@ -67,15 +67,16 @@ export const sectionDraftBodySchema = z
 		}
 	});
 
-/** Reads one section with its ordered topics and their six fields. */
+/** Reads one Tour's section with its ordered topics and their six fields. */
 export function loadSectionDraft(
 	db: SusaninDatabase,
+	tourId: number,
 	sectionNumber: number
 ): AdminSectionDraft | null {
 	const section = db
 		.select({ number: sections.number, name: sections.name })
 		.from(sections)
-		.where(eq(sections.number, sectionNumber))
+		.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 		.get();
 	if (!section) return null;
 
@@ -87,7 +88,7 @@ export function loadSectionDraft(
 			side: topics.side
 		})
 		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
+		.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
 		.orderBy(topics.position)
 		.all();
 
@@ -146,21 +147,23 @@ export function loadSectionDraft(
 }
 
 /**
- * Reads the section draft that owns one topic. The topic detail route knows
- * only the topic id, so this resolves its section before returning the draft.
+ * Reads the section draft of one Tour that owns one topic. The topic detail
+ * route knows only the Tour alias and topic id, so this resolves its section
+ * before returning the draft.
  */
 export function loadTopicSectionDraft(
 	db: SusaninDatabase,
+	tourId: number,
 	topicId: number
 ): AdminSectionDraft | null {
 	const topic = db
 		.select({ sectionNumber: topics.sectionNumber })
 		.from(topics)
-		.where(eq(topics.id, topicId))
+		.where(and(eq(topics.tourId, tourId), eq(topics.id, topicId)))
 		.get();
 	if (!topic) return null;
 
-	return loadSectionDraft(db, topic.sectionNumber);
+	return loadSectionDraft(db, tourId, topic.sectionNumber);
 }
 
 /**
@@ -320,10 +323,11 @@ export type SaveSectionResult =
  */
 export function saveSectionDraft(
 	db: SusaninDatabase,
+	tourId: number,
 	sectionNumber: number,
 	draft: AdminSectionSaveBody
 ): SaveSectionResult {
-	const stored = loadSectionDraft(db, sectionNumber);
+	const stored = loadSectionDraft(db, tourId, sectionNumber);
 	if (!stored) return { status: 'not-found' };
 	if (!draftMatchesStoredTopics(stored, draft)) return { status: 'invalid-topics' };
 
@@ -333,8 +337,8 @@ export function saveSectionDraft(
 	}
 
 	const resetTopicIds = draft.resetProgress === true ? review.affectedTopicIds : [];
-	writeSectionDraft(db, sectionNumber, draft, resetTopicIds);
-	const saved = loadSectionDraft(db, sectionNumber);
+	writeSectionDraft(db, tourId, sectionNumber, draft, resetTopicIds);
+	const saved = loadSectionDraft(db, tourId, sectionNumber);
 	if (!saved) return { status: 'not-found' };
 
 	return { status: 'ok', draft: saved };
@@ -348,6 +352,7 @@ export function saveSectionDraft(
  */
 export function writeSectionDraft(
 	db: SusaninDatabase,
+	tourId: number,
 	sectionNumber: number,
 	draft: AdminSectionDraftBody,
 	resetTopicIds: readonly number[] = []
@@ -361,20 +366,32 @@ export function writeSectionDraft(
 
 		tx.update(sections)
 			.set({ name: draft.name })
-			.where(eq(sections.number, sectionNumber))
+			.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 			.run();
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
 				.set({ position: -(index + 1) })
-				.where(and(eq(topics.id, topic.id), eq(topics.sectionNumber, sectionNumber)))
+				.where(
+					and(
+						eq(topics.tourId, tourId),
+						eq(topics.id, topic.id),
+						eq(topics.sectionNumber, sectionNumber)
+					)
+				)
 				.run();
 		}
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
 				.set({ position: index + 1, name: topic.name, side: topic.side })
-				.where(and(eq(topics.id, topic.id), eq(topics.sectionNumber, sectionNumber)))
+				.where(
+					and(
+						eq(topics.tourId, tourId),
+						eq(topics.id, topic.id),
+						eq(topics.sectionNumber, sectionNumber)
+					)
+				)
 				.run();
 
 			for (const field of topic.fields) {
@@ -399,10 +416,11 @@ export type ReorderTopicsResult =
  */
 export function reorderSectionTopics(
 	db: SusaninDatabase,
+	tourId: number,
 	sectionNumber: number,
 	topicIds: readonly number[]
 ): ReorderTopicsResult {
-	const stored = loadSectionDraft(db, sectionNumber);
+	const stored = loadSectionDraft(db, tourId, sectionNumber);
 	if (!stored) return { status: 'not-found' };
 
 	const storedIds = new Set(stored.topics.map((topic) => topic.id));
@@ -418,11 +436,11 @@ export function reorderSectionTopics(
 	const byId = new Map(stored.topics.map((topic) => [topic.id, topic]));
 	const ordered = topicIds.map((id) => byId.get(id) as AdminDraftTopic);
 
-	writeSectionDraft(db, sectionNumber, {
+	writeSectionDraft(db, tourId, sectionNumber, {
 		name: stored.section.name,
 		topics: ordered
 	});
 
-	const draft = loadSectionDraft(db, sectionNumber);
+	const draft = loadSectionDraft(db, tourId, sectionNumber);
 	return draft ? { status: 'ok', draft } : { status: 'not-found' };
 }

@@ -100,32 +100,33 @@ start with [Installing the Tour](#installing-the-tour) and the
 - Every `/api/admin/*` data route checks `ADMIN_IDS` (or the stored admin flag)
   on the request itself, so a signed-in non-admin gets 403 even on a direct call.
 - The home screen at `/admin/` is an entity-first directory of three minimal
-  tables with no counts or edit forms: **Sections** (number, name, group
-  select), **Quizzes** (display name, Quiz Code, Admin-touched indicator), and
-  **Learners** (display name and Group). Every screen or modal transition is its
-  own URL, so browser Back, refresh and deep links work; the concrete screens,
-  API, stats and validation rules are in [docs/admin-ui.md](docs/admin-ui.md)
-  and [ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md).
-- Selecting a Section opens `/admin/sections/[number]`: its number is read-only,
-  its name and group save from their own controls without a progress prompt, and
-  its Topics are listed in route order. Dragging a Topic's handle writes the new
-  order immediately, so cards and runs follow at once, and never asks about
-  progress. Selecting a Topic opens `/admin/topics/[id]`: its name, Side, six
-  Field texts and Marked not applicable states are editable. **Review save**
-  shows the changed content and writes only when confirmed. The API diffs the
-  full draft; Topic names, Field texts and not-applicable flags are content
-  changes, while reorder, side changes and a Section rename are not. A content
-  change to a Topic that any account has graded is refused with 409 carrying the
-  affected Topic ids and learner count, and nothing is written; the editor then
-  names those Topics and asks **Keep progress** or **Reset progress**. Keep
-  writes the change and leaves every verdict, while Reset writes it and returns
-  every field of the affected Topics to Untouched for every account. A save with
-  no graded field never asks.
+  tables with no counts or edit forms: **Tours** (display name and Tour Alias,
+  including hidden Tours), **Quizzes** (display name, Quiz Code, Admin-touched
+  indicator), and **Learners** (display name). Every screen or modal transition
+  is its own URL, so browser Back, refresh and deep links work; the concrete
+  screens, API, stats and validation rules are in
+  [docs/admin-ui.md](docs/admin-ui.md).
+- Selecting a Tour opens `/admin/tours/[alias]` with its Sections. Selecting a
+  Section opens `/admin/tours/[alias]/sections/[number]`: its number is
+  read-only, its name saves without a progress prompt, and its Topics are listed
+  in route order. Dragging a Topic's handle writes the new order immediately, so
+  cards and runs follow at once, and never asks about progress. Selecting a Topic
+  opens `/admin/tours/[alias]/topics/[id]`: its name, Side, six Field texts and
+  Marked not applicable states are editable. **Review save** shows the changed
+  content and writes only when confirmed. The API diffs the full draft; Topic
+  names, Field texts and not-applicable flags are content changes, while
+  reorder, side changes and a Section rename are not. A content change to a
+  Topic that any account has graded is refused with 409 carrying the affected
+  Topic ids and learner count, and nothing is written; the editor then names
+  those Topics and asks **Keep progress** or **Reset progress**. Keep writes the
+  change and leaves every verdict, while Reset writes it and returns every field
+  of the affected Topics to Untouched for every account. A save with no graded
+  field never asks.
 - Tour content lifecycle belongs to installation: there is no Add Topic or
   Delete Topic control or API endpoint, there are always exactly six Fields per
-  Topic, and there is no Tour entity or screen — the Sections table is the Tour.
+  Topic, and there is no Tour create, rename, alias-edit or delete UI or API.
 - Selecting a Quiz opens `/admin/quizzes/[code]` for display-name editing, the
-  read-only Question list, and derived stats for every learner with a Group
+  read-only Question list, and derived stats for every learner
   (latest completed Blind Result, Rating, open Blind Run progress, latest
   Feedback Run). Each Question opens
   `/admin/quizzes/[code]/questions/[number]`, where only correct answers and
@@ -147,10 +148,9 @@ start with [Installing the Tour](#installing-the-tour) and the
   `/admin/learners/[telegramId]`, listing every Quiz's status, Rating and
   Feedback status with links to that learner's Quiz stats detail.
 - The people list at `/admin/people` shows every account's Telegram id, display
-  name, group and the number of sections touched (at least one field state in
-  that section). An admin moves a learner between groups without touching
-  progress, and grants or revokes admin rights in-app; `ADMIN_IDS` still grants
-  admin.
+  name and the number of sections touched (at least one field state in that
+  section). An admin grants or revokes admin rights in-app; `ADMIN_IDS` still
+  grants admin.
 
 ## Architecture
 

@@ -27,9 +27,10 @@ prototype is deferred to a separate session.
 
 | Route | Screen |
 | --- | --- |
-| `/admin/` | Home directory: Sections, Quizzes, Learners |
-| `/admin/sections/[number]` | Section detail and its Topics |
-| `/admin/topics/[id]` | Topic detail |
+| `/admin/` | Home directory: Tours, Quizzes, Learners |
+| `/admin/tours/[alias]` | Tour detail and its Sections |
+| `/admin/tours/[alias]/sections/[number]` | Section detail and its Topics |
+| `/admin/tours/[alias]/topics/[id]` | Topic detail |
 | `/admin/quizzes/[code]` | Quiz overview, Questions, learner stats rows |
 | `/admin/quizzes/[code]/questions/[number]` | Question answer and Distractors editor |
 | `/admin/quizzes/[code]/learners/[telegramId]` | One learner's Quiz stats detail |
@@ -40,30 +41,35 @@ prototype is deferred to a separate session.
 
 ### Tour
 
-There is no Tour entity, no `tours` table, and no Tour screen. The Tour is the
-set of installed Sections shown on the home screen. ADR 0009 stays.
+Every installed Tour has a display name and a stable, case-sensitive Tour Alias.
+Installation owns Tour lifecycle, so the admin app has no Tour create, rename,
+alias-edit or delete UI or API. Admins see and edit every Tour, including hidden
+Tours that learners cannot open yet.
 
 ### Home tables
 
-- **Sections**: number, name, group select. The group select is the group
-  assignment operation and saves immediately. It never prompts about progress.
-  Select the name to open Section detail.
+- **Tours**: display name and Tour Alias. Every installed Tour is listed,
+  including hidden Tours. Select the name to open Tour detail.
 - **Quizzes**: display name, Quiz Code, and an Admin-touched indicator when
   the Quiz was edited in the admin app. Select the name to open Quiz detail.
-- **Learners**: display name and Group only. Every account with a Group is
-  listed. Select a learner to open the learner summary modal route.
+- **Learners**: display name only. Every account is listed. Select a learner to
+  open the learner summary modal route.
 
 No topic counts, field counts, status badges, completion counts, or ratings
 appear on the home tables. They belong on detail screens.
 
+### Tour detail
+
+`/admin/tours/[alias]` shows the Tour's name and alias and lists its Sections in
+number order. Selecting a Section opens Section detail under the same Tour.
+
 ### Section detail
 
-- Main fields: Section number read-only, name editable, group select.
+- Main fields: Section number read-only, name editable.
 - Section rename saves without a progress prompt (ADR 0003).
-- Group assignment saves immediately and never prompts.
 - Topics are listed in route order. Drag reorder saves the new order
-  immediately through `PUT /api/admin/sections/:number/order`.
-- Selecting a Topic opens Topic detail.
+  immediately through `PUT /api/admin/tours/:alias/sections/:number/order`.
+- Selecting a Topic opens Topic detail under the same Tour.
 - There is no Add Topic control and no Delete Topic control.
 
 ### Topic detail
@@ -81,8 +87,8 @@ appear on the home tables. They belong on detail screens.
 
 The admin app removes:
 
-- `POST /api/admin/sections/:number/topics`
-- `DELETE /api/admin/topics/:topicId`
+- `POST /api/admin/tours/:alias/sections/:number/topics`
+- `DELETE /api/admin/tours/:alias/topics/:topicId`
 - the `appendTopic` and `deleteTopic` service functions and their conflict UI
 
 Topics arrive with Tour installation and are not created or deleted in the
@@ -90,9 +96,9 @@ admin app.
 
 ### People
 
-The existing People screen and its API endpoints stay unchanged: Telegram id,
-display name, group move, sections touched, and admin grant/revoke. ADR 0006
-stays. Moving a learner changes scope only; progress is untouched.
+The existing People screen and its API endpoints stay unchanged except for the
+removal of Group concepts: Telegram id, display name, sections touched, and
+admin grant/revoke. Every account is listed.
 
 ## Quiz editing
 
@@ -168,10 +174,10 @@ is stored. Only the latest relevant runs are visible.
 
 ### Quiz detail learner rows
 
-Quiz detail lists every learner: every account with a Group, including those
-who have not started. Each row shows:
+Quiz detail lists every learner: every account, including those who have not
+started. Each row shows:
 
-- learner display name and Group;
+- learner display name;
 - latest completed Blind Result: right, failed, total, and Rating;
 - current open Blind Run: answered and total, or none;
 - latest Feedback Run: right, wrong, total, or none.
@@ -212,10 +218,23 @@ stats detail. The summary shows no per-Question breakdown.
 
 ## Admin API surface
 
-Existing section, cohort, People, and account admin endpoints stay except the
-removed Topic create/delete routes. New admin routes need the usual
-`requireAdmin` gate:
+Every route needs the usual `requireAdmin` gate. Tour-scoped content routes
+resolve the exact, case-sensitive Tour Alias and return 404 for unknown aliases;
+hidden Tours are editable like any other. There are no Tour create, update or
+delete routes, and the old unkeyed `/api/admin/dashboard`, `/api/admin/sections/*`
+and `/api/admin/topics/*` routes are retired.
 
+- `GET /api/admin/tours` for every installed Tour, including hidden Tours, with
+  display name and Tour Alias.
+- `GET /api/admin/tours/:alias` for one Tour's name, alias and Section
+  summaries.
+- `GET /api/admin/tours/:alias/sections/:number` and
+  `GET /api/admin/tours/:alias/topics/:topicId` for the Section and Topic
+  editors.
+- `POST /api/admin/tours/:alias/sections/:number/review`,
+  `PUT /api/admin/tours/:alias/sections/:number`, and
+  `PUT /api/admin/tours/:alias/sections/:number/order` for review, save with
+  Keep/Reset, and immediate reorder.
 - `GET /api/admin/quizzes` and `GET /api/admin/quizzes/:code` for the Quiz list,
   Quiz overview, Question list, and learner stats rows.
 - `GET /api/admin/quizzes/:code/questions/:number` for the Question editor.
@@ -225,6 +244,8 @@ removed Topic create/delete routes. New admin routes need the usual
   stats detail.
 - `GET /api/admin/learners` and `GET /api/admin/learners/:telegramId` for the
   home Learners table and learner summary modal.
+- `GET /api/admin/people` and `PUT /api/admin/accounts/:telegramId/admin` for
+  People and admin grants.
 
 ## Data model changes
 

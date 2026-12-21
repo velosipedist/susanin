@@ -549,7 +549,18 @@ export type AdminSectionSummary = {
 	status: AdminSectionStatus;
 };
 
-export type AdminDashboardResponse = {
+export type AdminTourSummary = {
+	alias: string;
+	name: string;
+};
+
+export type AdminTourListResponse = {
+	tours: AdminTourSummary[];
+};
+
+/** One Tour's admin detail: its identity and installed Section summaries. */
+export type AdminTourDetailResponse = {
+	tour: AdminTourSummary;
 	sections: AdminSectionSummary[];
 	totalSections: number;
 };

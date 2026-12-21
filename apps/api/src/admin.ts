@@ -1,12 +1,17 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type {
-	AdminDashboardResponse,
 	AdminPeopleResponse,
-	AdminSectionStatus
+	AdminSectionStatus,
+	AdminTourDetailResponse,
+	AdminTourListResponse,
+	AdminTourSummary
 } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import type { SusaninDatabase } from './db';
-import { accounts, fieldStates, sections, topicFields, topics } from './db/schema';
+import { accounts, fieldStates, sections, topicFields, topics, tours } from './db/schema';
+
+/** A stored Tour with its internal id, resolved by its case-sensitive alias. */
+export type StoredTour = AdminTourSummary & { id: number };
 
 /**
  * Admin rights are granted by `ADMIN_IDS` or by the stored in-app flag. Both
@@ -19,7 +24,35 @@ export function isAdminAccount(
 	return account.isAdmin || config.adminIds.includes(account.telegramId);
 }
 
-export function loadDashboard(db: SusaninDatabase): AdminDashboardResponse {
+/** Finds one Tour by its exact, case-sensitive alias. */
+export function findTourByAlias(db: SusaninDatabase, alias: string): StoredTour | undefined {
+	return db
+		.select({ id: tours.id, alias: tours.alias, name: tours.name })
+		.from(tours)
+		.where(eq(tours.alias, alias))
+		.get();
+}
+
+/** Every installed Tour, including hidden ones, ordered by display name with alias tiebreak. */
+export function loadTourList(db: SusaninDatabase): AdminTourListResponse {
+	const rows = db.select({ alias: tours.alias, name: tours.name }).from(tours).all();
+	rows.sort((left, right) => {
+		const leftName = left.name.toLowerCase();
+		const rightName = right.name.toLowerCase();
+		if (leftName < rightName) return -1;
+		if (leftName > rightName) return 1;
+		if (left.alias < right.alias) return -1;
+		if (left.alias > right.alias) return 1;
+		return 0;
+	});
+	return { tours: rows };
+}
+
+/** One Tour's Section summaries with field counts and status. */
+export function loadTourDetail(
+	db: SusaninDatabase,
+	tour: StoredTour
+): AdminTourDetailResponse {
 	const rows = db
 		.select({
 			number: sections.number,
@@ -30,15 +63,20 @@ export function loadDashboard(db: SusaninDatabase): AdminDashboardResponse {
 			emptyFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 0 and ${topicFields.text} = '' then 1 else 0 end), 0)`
 		})
 		.from(sections)
-		.leftJoin(topics, eq(topics.sectionNumber, sections.number))
+		.leftJoin(
+			topics,
+			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+		)
 		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
-		.groupBy(sections.number, sections.name)
+		.where(eq(sections.tourId, tour.id))
+		.groupBy(sections.tourId, sections.number, sections.name)
 		.orderBy(sections.number)
 		.all();
 
 	const summaries = rows.map((row) => ({ ...row, status: sectionStatus(row) }));
 
 	return {
+		tour: { alias: tour.alias, name: tour.name },
 		sections: summaries,
 		totalSections: summaries.length
 	};
@@ -63,7 +101,7 @@ export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleR
 			telegramId: accounts.telegramId,
 			displayName: accounts.displayName,
 			isAdmin: accounts.isAdmin,
-			touchedSections: sql<number>`count(distinct ${topics.sectionNumber})`
+			touchedSections: sql<number>`count(distinct ${topics.tourId} || ':' || ${topics.sectionNumber})`
 		})
 		.from(accounts)
 		.leftJoin(fieldStates, eq(fieldStates.accountId, accounts.id))

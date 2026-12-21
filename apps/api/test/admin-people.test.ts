@@ -111,8 +111,8 @@ describe('admin people list over HTTP', () => {
 
 		const responses = await Promise.all([
 			api.app.request('/api/admin/cohort', { headers: { cookie } }),
-			put(api, cookie, '/api/admin/sections/1/group', { group: 'C' }),
-			put(api, cookie, '/api/admin/sections/1/group', { group: null }),
+			put(api, cookie, '/api/admin/tours/HARTCO-2026/sections/1/group', { group: 'C' }),
+			put(api, cookie, '/api/admin/tours/HARTCO-2026/sections/1/group', { group: null }),
 			put(api, cookie, '/api/admin/accounts/9005/group', { group: 'D' })
 		]);
 

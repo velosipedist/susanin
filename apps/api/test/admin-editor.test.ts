@@ -36,7 +36,7 @@ async function adminCookie(api: TestApi): Promise<string> {
 }
 
 async function draftFor(api: TestApi, cookie: string, section = 1): Promise<AdminSectionDraft> {
-	const response = await api.app.request(`/api/admin/sections/${section}`, {
+	const response = await api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}`, {
 		headers: { cookie }
 	});
 	expect(response.status).toBe(200);
@@ -53,7 +53,7 @@ async function review(
 	section: number,
 	draft: AdminSectionDraft
 ): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}/review`, {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}/review`, {
 		method: 'POST',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify(bodyFor(draft))
@@ -67,7 +67,7 @@ async function save(
 	draft: AdminSectionDraft,
 	resetProgress?: boolean
 ): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}`, {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}`, {
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({
@@ -124,8 +124,8 @@ describe('loading a section into the editor', () => {
 		const cookie = await adminCookie(api);
 		const learnerCookie = await cookieForLearner(api, LEARNER_ONE);
 
-		const missing = await api.app.request('/api/admin/sections/99', { headers: { cookie } });
-		const forbidden = await api.app.request('/api/admin/sections/1', {
+		const missing = await api.app.request('/api/admin/tours/HARTCO-2026/sections/99', { headers: { cookie } });
+		const forbidden = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
 			headers: { cookie: learnerCookie }
 		});
 
@@ -476,7 +476,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 		const draft = await draftFor(api, cookie);
 		draft.topics[0].fields[0].text = `${draft.topics[0].fields[0].text} corrected`;
 
-		const response = await api.app.request('/api/admin/sections/1', {
+		const response = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
 			method: 'PUT',
 			headers: { cookie, 'content-type': 'application/json' },
 			body: JSON.stringify({ ...bodyFor(draft), resetProgress: 'yes' })

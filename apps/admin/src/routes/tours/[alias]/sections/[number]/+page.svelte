@@ -6,8 +6,8 @@
 		AdminSectionOrderResponse,
 		AdminSectionSaveResponse
 	} from '@susanin/shared';
-	import { parseRouteId, putApi, request } from '../../../lib/api';
-	import { sideLabel } from '../../../lib/sides';
+	import { parseRouteId, putApi, request } from '../../../../../lib/api';
+	import { sideLabel } from '../../../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -15,7 +15,7 @@
 		| { status: 'loading' }
 		| { status: 'not-found' }
 		| { status: 'error'; message: string }
-		| { status: 'ready'; draft: AdminSectionDraft; busy: boolean };
+		| { status: 'ready'; alias: string; draft: AdminSectionDraft; busy: boolean };
 
 	let view = $state<State>({ status: 'loading' });
 	let draggedTopicId = $state<number | null>(null);
@@ -23,11 +23,12 @@
 	let loadId = 0;
 
 	$effect(() => {
+		const alias = params.alias;
 		const sectionParam = params.number;
-		void load(sectionParam);
+		void load(alias, sectionParam);
 	});
 
-	async function load(raw: string): Promise<void> {
+	async function load(rawAlias: string, raw: string): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
 		notice = null;
@@ -38,7 +39,9 @@
 			return;
 		}
 
-		const draftResponse = await request(`/api/admin/sections/${sectionNumber}`);
+		const draftResponse = await request(
+			`/api/admin/tours/${encodeURIComponent(rawAlias)}/sections/${sectionNumber}`
+		);
 		if (id !== loadId) return;
 
 		if (!draftResponse) {
@@ -64,6 +67,7 @@
 
 		view = {
 			status: 'ready',
+			alias: rawAlias,
 			draft,
 			busy: false
 		};
@@ -80,10 +84,13 @@
 		}
 
 		current.busy = true;
-		const response = await putApi(`/api/admin/sections/${current.draft.section.number}`, {
-			name: current.draft.section.name,
-			topics: current.draft.topics
-		});
+		const response = await putApi(
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}`,
+			{
+				name: current.draft.section.name,
+				topics: current.draft.topics
+			}
+		);
 		if (view !== current) return;
 		current.busy = false;
 
@@ -150,7 +157,7 @@
 		notice = null;
 
 		const response = await putApi(
-			`/api/admin/sections/${current.draft.section.number}/order`,
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}/order`,
 			{ topicIds: next.map((topic) => topic.id) }
 		);
 		if (view !== current) return;
@@ -175,19 +182,25 @@
 	<section class="panel sign-in">
 		<h2>Section not found</h2>
 		<p>This section does not exist.</p>
-		<a class="button button-quiet" href={resolve('/')}>Back to Sections</a>
+		<a class="button button-quiet" href={resolve('/')}>Back to all Tours</a>
 	</section>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
 		<h2>Section unavailable</h2>
 		<p>{view.message}</p>
-		<button class="button button-quiet" type="button" onclick={() => void load(params.number)}>
+		<button
+			class="button button-quiet"
+			type="button"
+			onclick={() => void load(params.alias, params.number)}
+		>
 			Retry
 		</button>
 	</section>
 {:else}
 	<p class="crumbs">
-		<a href={resolve('/')}>← All Sections</a>
+		<a href={resolve('/tours/[alias]', { alias: view.alias })}>
+			← {view.alias} Sections
+		</a>
 	</p>
 
 	{#if notice}
@@ -197,7 +210,7 @@
 	<section class="editor-panel" aria-labelledby="section-heading">
 		<div class="editor-heading">
 			<div>
-				<p class="eyebrow">Section</p>
+				<p class="eyebrow">Tour {view.alias} · Section</p>
 				<h2 id="section-heading">Section {view.draft.section.number}</h2>
 			</div>
 		</div>
@@ -259,7 +272,10 @@
 						<span class="topic-order">{topicIndex + 1}</span>
 						<a
 							class="name-link"
-							href={resolve('/topics/[id]', { id: String(topic.id) })}
+							href={resolve('/tours/[alias]/topics/[id]', {
+								alias: view.alias,
+								id: String(topic.id)
+							})}
 						>
 							{topic.name}
 						</a>

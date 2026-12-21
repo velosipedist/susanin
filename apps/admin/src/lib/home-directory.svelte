@@ -2,9 +2,9 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import type {
-		AdminDashboardResponse,
 		AdminLearnerListResponse,
-		AdminQuizListResponse
+		AdminQuizListResponse,
+		AdminTourListResponse
 	} from '@susanin/shared';
 	import { request } from './api';
 
@@ -13,7 +13,7 @@
 		| { status: 'error'; message: string }
 		| {
 				status: 'ready';
-				dashboard: AdminDashboardResponse;
+				tourList: AdminTourListResponse;
 				quizList: AdminQuizListResponse;
 				learnerList: AdminLearnerListResponse;
 		  };
@@ -26,16 +26,16 @@
 
 	async function load(): Promise<void> {
 		view = { status: 'loading' };
-		const [dashboardResponse, quizzesResponse, learnersResponse] = await Promise.all([
-			request('/api/admin/dashboard'),
+		const [toursResponse, quizzesResponse, learnersResponse] = await Promise.all([
+			request('/api/admin/tours'),
 			request('/api/admin/quizzes'),
 			request('/api/admin/learners')
 		]);
 		if (
-			!dashboardResponse ||
+			!toursResponse ||
 			!quizzesResponse ||
 			!learnersResponse ||
-			!dashboardResponse.ok ||
+			!toursResponse.ok ||
 			!quizzesResponse.ok ||
 			!learnersResponse.ok
 		) {
@@ -43,15 +43,15 @@
 			return;
 		}
 
-		const dashboard = (await dashboardResponse.json()) as AdminDashboardResponse;
+		const tourList = (await toursResponse.json()) as AdminTourListResponse;
 		const quizList = (await quizzesResponse.json()) as AdminQuizListResponse;
 		const learnerList = (await learnersResponse.json()) as AdminLearnerListResponse;
-		view = { status: 'ready', dashboard, quizList, learnerList };
+		view = { status: 'ready', tourList, quizList, learnerList };
 	}
 </script>
 
 {#if view.status === 'loading'}
-	<p class="muted">Loading sections, quizzes and learners…</p>
+	<p class="muted">Loading tours, quizzes and learners…</p>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
 		<h2>Admin directory unavailable</h2>
@@ -61,31 +61,26 @@
 		</button>
 	</section>
 {:else}
-	<section class="table-panel" aria-labelledby="sections-heading">
+	<section class="table-panel" aria-labelledby="tours-heading">
 		<div class="table-heading">
-			<h2 id="sections-heading">Sections</h2>
+			<h2 id="tours-heading">Tours</h2>
 		</div>
 		<table>
 			<thead>
 				<tr>
-					<th class="number" scope="col">#</th>
-					<th scope="col">Section</th>
+					<th scope="col">Tour</th>
+					<th scope="col">Tour Alias</th>
 				</tr>
 			</thead>
 			<tbody>
-				{#each view.dashboard.sections as section (section.number)}
+				{#each view.tourList.tours as tour (tour.alias)}
 					<tr>
-						<td class="number">{section.number}</td>
 						<td class="name">
-							<a
-								class="name-link"
-								href={resolve('/sections/[number]', {
-									number: String(section.number)
-								})}
-							>
-								{section.name}
+							<a class="name-link" href={resolve('/tours/[alias]', { alias: tour.alias })}>
+								{tour.name}
 							</a>
 						</td>
+						<td><code>{tour.alias}</code></td>
 					</tr>
 				{/each}
 			</tbody>

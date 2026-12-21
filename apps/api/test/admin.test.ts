@@ -3,8 +3,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type {
 	AdminAuthMethodsResponse,
-	AdminDashboardResponse,
 	AdminSessionResponse,
+	AdminTourDetailResponse,
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
@@ -86,7 +86,7 @@ describe('admin sign-in over HTTP', () => {
 	it('exposes no admin data without a session', async () => {
 		const api = createTestApi();
 
-		const response = await api.app.request('/api/admin/dashboard');
+		const response = await api.app.request('/api/admin/tours');
 
 		expect(response.status).toBe(401);
 		api.close();
@@ -104,11 +104,15 @@ describe('admin sign-in over HTTP', () => {
 		});
 
 		const session = await api.app.request('/api/admin/session', { headers: { cookie } });
-		const dashboard = await api.app.request('/api/admin/dashboard', { headers: { cookie } });
+		const tours = await api.app.request('/api/admin/tours', { headers: { cookie } });
+		const tour = await api.app.request('/api/admin/tours/HARTCO-2026', {
+			headers: { cookie }
+		});
 
 		expect(session.status).toBe(200);
 		expect(((await session.json()) as AdminSessionResponse).account.isAdmin).toBe(false);
-		expect(dashboard.status).toBe(403);
+		expect(tours.status).toBe(403);
+		expect(tour.status).toBe(403);
 		api.close();
 	});
 
@@ -180,8 +184,8 @@ describe('admin sign-in over HTTP', () => {
 			isAdmin: true
 		});
 
-		const dashboard = await api.app.request('/api/admin/dashboard', { headers: { cookie } });
-		expect(dashboard.status).toBe(200);
+		const tours = await api.app.request('/api/admin/tours', { headers: { cookie } });
+		expect(tours.status).toBe(200);
 		api.close();
 	});
 
@@ -303,8 +307,8 @@ describe('admin sign-in over HTTP', () => {
 	});
 });
 
-describe('admin dashboard over HTTP', () => {
-	async function dashboardFor(api: TestApi): Promise<AdminDashboardResponse> {
+describe('admin Tour sections over HTTP', () => {
+	async function tourDetailFor(api: TestApi): Promise<AdminTourDetailResponse> {
 		const started = await startAdminLogin(api);
 		const callback = await completeAdminLogin(api, {
 			authorizationUrl: started.authorizationUrl,
@@ -312,9 +316,11 @@ describe('admin dashboard over HTTP', () => {
 		});
 		const cookie = extractSessionCookie(callback);
 
-		const response = await api.app.request('/api/admin/dashboard', { headers: { cookie } });
+		const response = await api.app.request('/api/admin/tours/HARTCO-2026', {
+			headers: { cookie }
+		});
 		expect(response.status).toBe(200);
-		return (await response.json()) as AdminDashboardResponse;
+		return (await response.json()) as AdminTourDetailResponse;
 	}
 
 	it('lists every imported section in number order with counts and status', async () => {
@@ -327,8 +333,9 @@ describe('admin dashboard over HTTP', () => {
 			firstName: 'Niko'
 		});
 
-		const dashboard = await dashboardFor(api);
+		const dashboard = await tourDetailFor(api);
 
+		expect(dashboard.tour).toEqual({ alias: 'HARTCO-2026', name: 'HARTCO-2026' });
 		expect(dashboard.totalSections).toBe(5);
 		expect(dashboard.sections).toHaveLength(5);
 		expect(dashboard.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
@@ -390,7 +397,7 @@ describe('admin dashboard over HTTP', () => {
 			)
 			.run();
 
-		const dashboard = await dashboardFor(api);
+		const dashboard = await tourDetailFor(api);
 		const second = dashboard.sections.find((section) => section.number === 2);
 		const third = dashboard.sections.find((section) => section.number === 3);
 

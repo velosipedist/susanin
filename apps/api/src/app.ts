@@ -4,10 +4,13 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { FIELD_STATE_VALUES, isTourRunKind } from '@susanin/shared';
 import {
+	findTourByAlias,
 	isAdminAccount,
-	loadDashboard,
 	loadPeople,
-	setAccountAdmin
+	loadTourDetail,
+	loadTourList,
+	setAccountAdmin,
+	type StoredTour
 } from './admin';
 import {
 	draftMatchesStoredTopics,
@@ -490,23 +493,43 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		});
 	});
 
-	app.get('/api/admin/dashboard', (c) => {
+	app.get('/api/admin/tours', (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
 
-		return c.json(loadDashboard(db));
+		return c.json(loadTourList(db));
 	});
 
-	app.get('/api/admin/sections/:number', (c) => {
+	app.get('/api/admin/tours/:alias', (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
+
+		const tour = findTourByAlias(db, c.req.param('alias'));
+		if (!tour) {
+			return c.json({ error: 'tour-not-found' }, 404);
+		}
+
+		return c.json(loadTourDetail(db, tour));
+	});
+
+	app.get('/api/admin/tours/:alias/sections', (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
+
+		const detail = loadTourDetail(db, access.tour);
+		return c.json({ sections: detail.sections, totalSections: detail.totalSections });
+	});
+
+	app.get('/api/admin/tours/:alias/sections/:number', (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const draft = loadSectionDraft(db, sectionNumber);
+		const draft = loadSectionDraft(db, access.tour.id, sectionNumber);
 		if (!draft) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -514,16 +537,16 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(draft);
 	});
 
-	app.get('/api/admin/topics/:topicId', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.get('/api/admin/tours/:alias/topics/:topicId', (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
 
 		const topicId = routeId(c.req.param('topicId'));
 		if (topicId === undefined) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
 
-		const draft = loadTopicSectionDraft(db, topicId);
+		const draft = loadTopicSectionDraft(db, access.tour.id, topicId);
 		if (!draft) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
@@ -531,9 +554,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(draft);
 	});
 
-	app.post('/api/admin/sections/:number/review', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.post('/api/admin/tours/:alias/sections/:number/review', async (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -545,7 +568,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const stored = loadSectionDraft(db, sectionNumber);
+		const stored = loadSectionDraft(db, access.tour.id, sectionNumber);
 		if (!stored) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -557,9 +580,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(reviewSectionDraft(db, stored, parsed.data));
 	});
 
-	app.put('/api/admin/sections/:number', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.put('/api/admin/tours/:alias/sections/:number', async (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -571,7 +594,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const result = saveSectionDraft(db, sectionNumber, parsed.data);
+		const result = saveSectionDraft(db, access.tour.id, sectionNumber, parsed.data);
 
 		switch (result.status) {
 			case 'ok':
@@ -593,9 +616,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.put('/api/admin/sections/:number/order', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.put('/api/admin/tours/:alias/sections/:number/order', async (c) => {
+		const access = requireAdminTour(c, db, config);
+		if (access instanceof Response) return access;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -607,7 +630,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-order' }, 400);
 		}
 
-		const result = reorderSectionTopics(db, sectionNumber, parsed.data.topicIds);
+		const result = reorderSectionTopics(db, access.tour.id, sectionNumber, parsed.data.topicIds);
 
 		switch (result.status) {
 			case 'ok':
@@ -862,6 +885,26 @@ function requireAdmin(c: Context, db: SusaninDatabase, config: ApiConfig): Respo
 		return c.json({ error: 'forbidden' }, 403);
 	}
 	return null;
+}
+
+/**
+ * The admin content gate for a Tour-scoped route: require an admin session,
+ * then resolve the URL's exact Tour Alias. Returns the Tour or the refusal.
+ */
+function requireAdminTour(
+	c: Context,
+	db: SusaninDatabase,
+	config: ApiConfig
+): { tour: StoredTour } | Response {
+	const denied = requireAdmin(c, db, config);
+	if (denied) return denied;
+
+	const tour = findTourByAlias(db, c.req.param('alias') ?? '');
+	if (!tour) {
+		return c.json({ error: 'tour-not-found' }, 404);
+	}
+
+	return { tour };
 }
 
 /** The admin SPA's URL, with an optional login outcome the shell can explain. */

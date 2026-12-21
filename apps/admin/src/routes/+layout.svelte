@@ -87,8 +87,8 @@
 			<h1>Tour content admin</h1>
 		</div>
 		{#if view.status === 'ready'}
-			<nav class="top-nav" aria-label="Admin sections">
-				<a href={resolve('/')}>Sections</a>
+			<nav class="top-nav" aria-label="Admin directory">
+				<a href={resolve('/')}>Directory</a>
 				<a href={resolve('/people')}>People</a>
 				<span class="account-label">
 					Signed in as <strong>{view.account.displayName}</strong>
