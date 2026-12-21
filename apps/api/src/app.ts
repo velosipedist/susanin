@@ -4,12 +4,9 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { FIELD_STATE_VALUES, GROUPS, isGroup, isGroupRunKind, type Group } from '@susanin/shared';
 import {
-	assignSectionGroup,
 	isAdminAccount,
-	loadCohort,
 	loadDashboard,
 	loadPeople,
-	moveAccountGroup,
 	setAccountAdmin
 } from './admin';
 import {
@@ -129,8 +126,6 @@ const sectionOrderSchema = z.object({
 	topicIds: z.array(z.number().int().positive())
 });
 
-const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
-const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
 const quizNameSchema = z.object({ name: z.string().trim().min(1).max(200) });
 
@@ -501,7 +496,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			account: {
 				telegramId: account.telegramId,
 				displayName: account.displayName,
-				group: isGroup(account.groupName) ? account.groupName : null,
 				isAdmin: isAdminAccount(account, config)
 			}
 		});
@@ -636,63 +630,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.get('/api/admin/cohort', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		return c.json(loadCohort(db));
-	});
-
-	app.put('/api/admin/sections/:number/group', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const sectionNumber = routeId(c.req.param('number'));
-		if (sectionNumber === undefined) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		const parsed = sectionGroupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-group' }, 400);
-		}
-
-		const ok = assignSectionGroup(db, {
-			sectionNumber,
-			group: parsed.data.group
-		});
-		if (!ok) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		return c.json(loadCohort(db));
-	});
-
 	app.get('/api/admin/people', (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
-
-		return c.json(loadPeople(db, config));
-	});
-
-	app.put('/api/admin/accounts/:telegramId/group', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const telegramId = routeId(c.req.param('telegramId'));
-		if (telegramId === undefined) {
-			return c.json({ error: 'account-not-found' }, 404);
-		}
-
-		const parsed = accountGroupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-group' }, 400);
-		}
-
-		const ok = moveAccountGroup(db, { telegramId, group: parsed.data.group });
-		if (!ok) {
-			return c.json({ error: 'account-not-found' }, 404);
-		}
 
 		return c.json(loadPeople(db, config));
 	});

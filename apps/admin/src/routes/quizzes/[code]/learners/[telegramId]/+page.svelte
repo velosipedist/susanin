@@ -152,7 +152,7 @@
 			</div>
 		</div>
 		<p class="muted">
-			Telegram id {view.detail.learner.telegramId} · Group {view.detail.learner.group} · Quiz
+			Telegram id {view.detail.learner.telegramId} · Quiz
 			<code>{view.detail.quiz.code}</code>
 		</p>
 	</section>

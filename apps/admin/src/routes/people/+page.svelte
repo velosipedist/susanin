@@ -1,11 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import {
-		GROUPS,
-		isGroup,
-		type AdminPeopleResponse,
-		type AdminPerson
-	} from '@susanin/shared';
+	import type { AdminPeopleResponse, AdminPerson } from '@susanin/shared';
 	import { putApi, request } from '../../lib/api';
 
 	type State =
@@ -29,15 +24,6 @@
 		}
 
 		view = { status: 'ready', people: (await response.json()) as AdminPeopleResponse };
-	}
-
-	async function movePerson(person: AdminPerson, value: string): Promise<void> {
-		if (!isGroup(value)) return;
-		await updatePeople(
-			`/api/admin/accounts/${person.telegramId}/group`,
-			{ group: value },
-			`Could not move ${person.displayName}. Try again.`
-		);
 	}
 
 	async function toggleAdmin(person: AdminPerson): Promise<void> {
@@ -85,8 +71,7 @@
 		<div class="table-heading">
 			<h2 id="people-heading">People</h2>
 			<p>
-				Every account with its Telegram id, group and the number of sections it has touched.
-				Moving a learner changes their scope immediately and leaves progress untouched.
+				Every account with its Telegram id and the number of sections it has touched.
 				<code>ADMIN_IDS</code> remains an admin grant.
 			</p>
 		</div>
@@ -96,7 +81,6 @@
 				<tr>
 					<th class="number" scope="col">Telegram id</th>
 					<th scope="col">Name</th>
-					<th scope="col">Group</th>
 					<th class="count" scope="col">Sections touched</th>
 					<th scope="col">Admin</th>
 				</tr>
@@ -106,19 +90,6 @@
 					<tr>
 						<td class="number telegram-id">{person.telegramId}</td>
 						<td class="name">{person.displayName}</td>
-						<td>
-							<select
-								class="group-select"
-								aria-label={`Group for ${person.displayName}`}
-								value={person.group ?? ''}
-								onchange={(event) => void movePerson(person, event.currentTarget.value)}
-							>
-								<option value="" disabled>No group</option>
-								{#each GROUPS as group (group)}
-									<option value={group}>{group}</option>
-								{/each}
-							</select>
-						</td>
 						<td class="count">{person.touchedSections}</td>
 						<td>
 							<button

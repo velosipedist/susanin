@@ -190,7 +190,7 @@ async function readSummary(
 }
 
 describe('admin Learners home list over HTTP', () => {
-	it('lists every grouped learner with Telegram id, display name and Group only', async () => {
+	it('lists every account with Telegram id and display name only, including ungrouped accounts', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'B' });
@@ -206,13 +206,14 @@ describe('admin Learners home list over HTTP', () => {
 
 		expect(list).toEqual({
 			learners: [
-				{ telegramId: 8703, displayName: 'Arjun', group: 'C' },
-				{ telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei', group: 'B' },
-				{ telegramId: ADMIN_TELEGRAM_ID, displayName: 'Niko', group: 'A' }
+				{ telegramId: 8703, displayName: 'Arjun' },
+				{ telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei' },
+				{ telegramId: ADMIN_TELEGRAM_ID, displayName: 'Niko' },
+				{ telegramId: 8704, displayName: 'Una' }
 			]
 		});
 		for (const row of list.learners) {
-			expect(Object.keys(row).sort()).toEqual(['displayName', 'group', 'telegramId']);
+			expect(Object.keys(row).sort()).toEqual(['displayName', 'telegramId']);
 		}
 		api.close();
 	});
@@ -230,7 +231,7 @@ describe('admin learner summary over HTTP', () => {
 
 		const initial = await readSummary(api, cookie, LEARNER_TELEGRAM_ID);
 		expect(initial).toEqual({
-			learner: { telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei', group: 'A' },
+			learner: { telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei' },
 			quizzes: [
 				{
 					code: SECOND_QUIZ_CODE,
@@ -264,8 +265,9 @@ describe('admin learner summary over HTTP', () => {
 
 		const summary = await readSummary(api, cookie, LEARNER_TELEGRAM_ID);
 		expect(Object.keys(summary).sort()).toEqual(['learner', 'quizzes']);
+		expect(Object.keys(summary.learner).sort()).toEqual(['displayName', 'telegramId']);
 		expect(summary).toEqual({
-			learner: { telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei', group: 'A' },
+			learner: { telegramId: LEARNER_TELEGRAM_ID, displayName: 'Mei' },
 			quizzes: [
 				{
 					code: SECOND_QUIZ_CODE,
@@ -348,7 +350,7 @@ describe('admin learner summary over HTTP', () => {
 		api.close();
 	});
 
-	it('returns 404 for a missing learner, ungrouped account or invalid Telegram id', async () => {
+	it('returns 404 for a missing learner or invalid Telegram id, and summaries an ungrouped account', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: 8704, firstName: 'Una', group: 'A' });
@@ -358,8 +360,10 @@ describe('admin learner summary over HTTP', () => {
 			.where(eq(accounts.telegramId, 8704))
 			.run();
 
+		const ungrouped = await readSummary(api, cookie, 8704);
+		expect(ungrouped.learner).toEqual({ telegramId: 8704, displayName: 'Una' });
+		expect(ungrouped.quizzes).toHaveLength(2);
 		expect((await readSummaryResponse(api, cookie, 999999)).status).toBe(404);
-		expect((await readSummaryResponse(api, cookie, 8704)).status).toBe(404);
 		expect((await readSummaryResponse(api, cookie, 'not-a-number')).status).toBe(404);
 		api.close();
 	});

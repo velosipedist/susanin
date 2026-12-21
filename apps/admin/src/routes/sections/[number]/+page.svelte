@@ -2,16 +2,11 @@
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
 	import {
-		GROUPS,
-		isGroup,
-		type AdminCohortResponse,
 		type AdminSectionDraft,
 		type AdminSectionOrderResponse,
-		type AdminSectionSaveResponse,
-		type Group
+		type AdminSectionSaveResponse
 	} from '@susanin/shared';
 	import { parseRouteId, putApi, request } from '../../../lib/api';
-	import { sectionGroup } from '../../../lib/cohort';
 	import { sideLabel } from '../../../lib/sides';
 
 	let { params }: PageProps = $props();
@@ -20,7 +15,7 @@
 		| { status: 'loading' }
 		| { status: 'not-found' }
 		| { status: 'error'; message: string }
-		| { status: 'ready'; draft: AdminSectionDraft; group: Group | null; busy: boolean };
+		| { status: 'ready'; draft: AdminSectionDraft; busy: boolean };
 
 	let view = $state<State>({ status: 'loading' });
 	let draggedTopicId = $state<number | null>(null);
@@ -43,13 +38,10 @@
 			return;
 		}
 
-		const [draftResponse, cohortResponse] = await Promise.all([
-			request(`/api/admin/sections/${sectionNumber}`),
-			request('/api/admin/cohort')
-		]);
+		const draftResponse = await request(`/api/admin/sections/${sectionNumber}`);
 		if (id !== loadId) return;
 
-		if (!draftResponse || !cohortResponse) {
+		if (!draftResponse) {
 			view = {
 				status: 'error',
 				message: 'The admin API could not be reached. Try again in a moment.'
@@ -62,19 +54,17 @@
 			return;
 		}
 
-		if (!draftResponse.ok || !cohortResponse.ok) {
+		if (!draftResponse.ok) {
 			view = { status: 'error', message: 'Could not load this section. Try again.' };
 			return;
 		}
 
 		const draft = (await draftResponse.json()) as AdminSectionDraft;
-		const cohort = (await cohortResponse.json()) as AdminCohortResponse;
 		if (id !== loadId) return;
 
 		view = {
 			status: 'ready',
 			draft,
-			group: sectionGroup(cohort, sectionNumber),
 			busy: false
 		};
 	}
@@ -115,28 +105,6 @@
 		if (view !== current) return;
 		current.draft = saved.draft;
 		notice = { tone: 'ok', text: `Section ${current.draft.section.number} saved.` };
-	}
-
-	async function assignSectionGroup(value: string): Promise<void> {
-		const current = view;
-		if (current.status !== 'ready') return;
-
-		const group = isGroup(value) ? value : null;
-		notice = null;
-		const response = await putApi(`/api/admin/sections/${current.draft.section.number}/group`, {
-			group
-		});
-		if (view !== current) return;
-
-		if (!response || !response.ok) {
-			notice = { tone: 'error', text: 'Could not assign this section. Try again.' };
-			return;
-		}
-
-		const cohort = (await response.json()) as AdminCohortResponse;
-		if (view !== current) return;
-		current.group = sectionGroup(cohort, current.draft.section.number);
-		notice = { tone: 'ok', text: 'Section group saved.' };
 	}
 
 	function startTopicDrag(event: DragEvent, topicId: number): void {
@@ -242,20 +210,6 @@
 			<label class="section-name">
 				<span>Section name</span>
 				<input type="text" bind:value={view.draft.section.name} maxlength="200" />
-			</label>
-			<label class="section-name">
-				<span>Group</span>
-				<select
-					class="group-select"
-					aria-label={`Group for section ${view.draft.section.number}`}
-					value={view.group ?? ''}
-					onchange={(event) => void assignSectionGroup(event.currentTarget.value)}
-				>
-					<option value="">Unassigned</option>
-					{#each GROUPS as group (group)}
-						<option value={group}>{group}</option>
-					{/each}
-				</select>
 			</label>
 		</div>
 

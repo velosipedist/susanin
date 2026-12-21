@@ -21,7 +21,7 @@ import {
 	type AdminQuizSlotResult,
 	type AdminQuizSummary
 } from '@susanin/shared';
-import { findGroupedAccount, loadGroupedAccounts } from './admin-accounts';
+import { findAdminAccount, loadAdminAccounts } from './admin-accounts';
 import type { SusaninDatabase } from './db';
 import { blindRuns, feedbackRuns, quizzes } from './db/schema';
 import {
@@ -141,18 +141,18 @@ function loadRosterFeedbackRuns(
 }
 
 /**
- * Every grouped account's roster row for one Quiz. All counters are derived
- * from the currently installed Questions and the existing runs and replies:
- * a completed Blind Result covers current Questions (reset or added ones are
- * unanswered), the open Blind Run reports progress, and the Feedback Run covers
- * its snapshot. No attempt history exists to return.
+ * Every account's roster row for one Quiz. All counters are derived from the
+ * currently installed Questions and the existing runs and replies: a completed
+ * Blind Result covers current Questions (reset or added ones are unanswered),
+ * the open Blind Run reports progress, and the Feedback Run covers its
+ * snapshot. No attempt history exists to return.
  */
 function loadAdminQuizRoster(
 	db: SusaninDatabase,
 	quizId: number,
 	questions: readonly StoredQuestion[]
 ): AdminQuizLearnerRow[] {
-	const learners = loadGroupedAccounts(db);
+	const learners = loadAdminAccounts(db);
 	if (learners.length === 0) return [];
 
 	const accountIds = learners.map((learner) => learner.id);
@@ -220,7 +220,6 @@ function loadAdminQuizRoster(
 		return {
 			telegramId: learner.telegramId,
 			displayName: learner.displayName,
-			group: learner.group,
 			rating,
 			blindResult,
 			openBlindRun,
@@ -410,10 +409,10 @@ export type LoadAdminQuizLearnerDetailResult =
 	| { status: 'learner-not-found' };
 
 /**
- * One grouped learner's three read-only stats blocks for one Quiz. Completed
- * Blind Results cover the currently installed Questions, the open Blind Run
- * exposes only progress and chosen Option texts, and the Feedback block covers
- * its own snapshot and never changes Rating. No attempt history is returned.
+ * One learner's three read-only stats blocks for one Quiz. Completed Blind
+ * Results cover the currently installed Questions, the open Blind Run exposes
+ * only progress and chosen Option texts, and the Feedback block covers its own
+ * snapshot and never changes Rating. No attempt history is returned.
  */
 export function loadAdminQuizLearnerDetail(
 	db: SusaninDatabase,
@@ -426,7 +425,7 @@ export function loadAdminQuizLearnerDetail(
 		.get();
 	if (!quiz) return { status: 'quiz-not-found' };
 
-	const learner = findGroupedAccount(db, input.telegramId);
+	const learner = findAdminAccount(db, input.telegramId);
 	if (!learner) return { status: 'learner-not-found' };
 
 	const { id: quizId, ...summary } = quiz;
@@ -469,8 +468,7 @@ export function loadAdminQuizLearnerDetail(
 			quiz: summary,
 			learner: {
 				telegramId: learner.telegramId,
-				displayName: learner.displayName,
-				group: learner.group
+				displayName: learner.displayName
 			},
 			blindResult,
 			openBlindRun,

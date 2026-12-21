@@ -8,7 +8,7 @@ import type {
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
-import { topicFields, topics } from '../src/db/schema';
+import { accounts, topicFields, topics } from '../src/db/schema';
 import {
 	createTestApi,
 	extractCookie,
@@ -151,9 +151,45 @@ describe('admin sign-in over HTTP', () => {
 		expect(body.account).toEqual({
 			telegramId: ADMIN_TELEGRAM_ID,
 			displayName: 'Niko',
-			group: 'A',
 			isAdmin: true
 		});
+		expect(Object.keys(body.account).sort()).toEqual(['displayName', 'isAdmin', 'telegramId']);
+		api.close();
+	});
+
+	it('signs in an ungrouped admin and keeps admin routes available', async () => {
+		const oidc = fakeOidc({ telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
+		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] }, { oidc });
+		await onboardLearner(api, {
+			telegramId: ADMIN_TELEGRAM_ID,
+			firstName: 'Niko',
+			group: 'A'
+		});
+		api.db
+			.update(accounts)
+			.set({ groupName: null })
+			.where(eq(accounts.telegramId, ADMIN_TELEGRAM_ID))
+			.run();
+
+		const started = await startAdminLogin(api);
+		const callback = await completeAdminLogin(api, {
+			authorizationUrl: started.authorizationUrl,
+			oidcCookie: started.oidcCookie
+		});
+		const cookie = extractSessionCookie(callback);
+
+		const session = await api.app.request('/api/admin/session', { headers: { cookie } });
+		const body = (await session.json()) as AdminSessionResponse;
+
+		expect(session.status).toBe(200);
+		expect(body.account).toEqual({
+			telegramId: ADMIN_TELEGRAM_ID,
+			displayName: 'Niko',
+			isAdmin: true
+		});
+
+		const dashboard = await api.app.request('/api/admin/dashboard', { headers: { cookie } });
+		expect(dashboard.status).toBe(200);
 		api.close();
 	});
 

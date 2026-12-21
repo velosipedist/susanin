@@ -1,16 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
-import {
-	GROUPS,
-	isGroup,
-	type AdminCohortResponse,
-	type AdminDashboardResponse,
-	type AdminPeopleResponse,
-	type AdminSectionStatus,
-	type Group
+import type {
+	AdminDashboardResponse,
+	AdminPeopleResponse,
+	AdminSectionStatus
 } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import type { SusaninDatabase } from './db';
-import { accounts, fieldStates, groupSections, sections, topicFields, topics } from './db/schema';
+import { accounts, fieldStates, sections, topicFields, topics } from './db/schema';
 
 /**
  * Admin rights are granted by `ADMIN_IDS` or by the stored in-app flag. Both
@@ -57,81 +53,15 @@ function sectionStatus(row: {
 	return 'partial';
 }
 
-/** Every section and its optional group, with the count for each of A–E. */
-export function loadCohort(db: SusaninDatabase): AdminCohortResponse {
-	const assignments = db
-		.select({
-			sectionNumber: groupSections.sectionNumber,
-			groupName: groupSections.groupName
-		})
-		.from(groupSections)
-		.all();
-
-	const groupBySection = new Map<number, Group>();
-	for (const assignment of assignments) {
-		if (isGroup(assignment.groupName)) {
-			groupBySection.set(assignment.sectionNumber, assignment.groupName);
-		}
-	}
-
-	const sectionCounts = new Map<Group, number>();
-	for (const group of groupBySection.values()) {
-		sectionCounts.set(group, (sectionCounts.get(group) ?? 0) + 1);
-	}
-
-	const sectionRows = db
-		.select({ number: sections.number, name: sections.name })
-		.from(sections)
-		.orderBy(sections.number)
-		.all();
-
-	return {
-		groups: GROUPS.map((group) => ({ group, sectionCount: sectionCounts.get(group) ?? 0 })),
-		sections: sectionRows.map((section) => ({
-			...section,
-			group: groupBySection.get(section.number) ?? null
-		}))
-	};
-}
-
 /**
- * Moves a section to one group, or clears its group. The delete and insert run
- * together so the unique section constraint can never see a half-applied move.
- */
-export function assignSectionGroup(
-	db: SusaninDatabase,
-	input: { sectionNumber: number; group: Group | null }
-): boolean {
-	const section = db
-		.select({ number: sections.number })
-		.from(sections)
-		.where(eq(sections.number, input.sectionNumber))
-		.get();
-	if (!section) return false;
-
-	db.transaction((tx) => {
-		tx.delete(groupSections).where(eq(groupSections.sectionNumber, input.sectionNumber)).run();
-
-		if (input.group) {
-			tx.insert(groupSections)
-				.values({ groupName: input.group, sectionNumber: input.sectionNumber })
-				.run();
-		}
-	});
-
-	return true;
-}
-
-/**
- * Every account with its group and the number of sections it has touched. A
- * section counts as touched when the account has at least one field state in it.
+ * Every account with the number of sections it has touched. A section counts
+ * as touched when the account has at least one field state in it.
  */
 export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleResponse {
 	const rows = db
 		.select({
 			telegramId: accounts.telegramId,
 			displayName: accounts.displayName,
-			groupName: accounts.groupName,
 			isAdmin: accounts.isAdmin,
 			touchedSections: sql<number>`count(distinct ${topics.sectionNumber})`
 		})
@@ -146,24 +76,10 @@ export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleR
 		people: rows.map((row) => ({
 			telegramId: row.telegramId,
 			displayName: row.displayName,
-			group: isGroup(row.groupName) ? row.groupName : null,
 			touchedSections: row.touchedSections,
 			isAdmin: isAdminAccount(row, config)
 		}))
 	};
-}
-
-/** Changes a learner's scope by moving the account; no field state is touched. */
-export function moveAccountGroup(
-	db: SusaninDatabase,
-	input: { telegramId: number; group: Group }
-): boolean {
-	const result = db
-		.update(accounts)
-		.set({ groupName: input.group })
-		.where(eq(accounts.telegramId, input.telegramId))
-		.run();
-	return result.changes > 0;
 }
 
 /**

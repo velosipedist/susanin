@@ -542,7 +542,7 @@ describe('saving a Quiz display name', () => {
 });
 
 describe('admin Quiz detail learner roster', () => {
-	it('lists every grouped learner, including not-started learners, and excludes ungrouped accounts', async () => {
+	it('lists every account, including not-started and ungrouped accounts, without Group fields', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'B' });
@@ -560,7 +560,6 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: 8603,
 				displayName: 'Arjun',
-				group: 'C',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
@@ -569,7 +568,6 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: LEARNER_TELEGRAM_ID,
 				displayName: 'Mei',
-				group: 'B',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
@@ -578,13 +576,30 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: ADMIN_TELEGRAM_ID,
 				displayName: 'Niko',
-				group: 'A',
+				rating: null,
+				blindResult: null,
+				openBlindRun: null,
+				feedbackRun: null
+			},
+			{
+				telegramId: 8604,
+				displayName: 'Una',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
 				feedbackRun: null
 			}
 		]);
+		for (const row of detail.roster) {
+			expect(Object.keys(row).sort()).toEqual([
+				'blindResult',
+				'displayName',
+				'feedbackRun',
+				'openBlindRun',
+				'rating',
+				'telegramId'
+			]);
+		}
 		api.close();
 	});
 
@@ -739,7 +754,6 @@ describe('admin Quiz detail learner roster', () => {
 			'blindResult',
 			'displayName',
 			'feedbackRun',
-			'group',
 			'openBlindRun',
 			'rating',
 			'telegramId'
@@ -815,9 +829,9 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 		});
 		expect(detail.learner).toEqual({
 			telegramId: LEARNER_TELEGRAM_ID,
-			displayName: 'Mei',
-			group: 'A'
+			displayName: 'Mei'
 		});
+		expect(Object.keys(detail.learner).sort()).toEqual(['displayName', 'telegramId']);
 		expect(Object.keys(detail).sort()).toEqual([
 			'blindResult',
 			'feedbackRun',
@@ -1142,7 +1156,7 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 		api.close();
 	});
 
-	it('returns 404 for a missing Quiz, missing learner or ungrouped account', async () => {
+	it('returns 404 for a missing Quiz, missing learner or invalid Telegram id, and still returns an ungrouped account', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
@@ -1153,11 +1167,12 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 			.where(eq(accounts.telegramId, 8603))
 			.run();
 
+		const ungrouped = await learnerDetail(api, cookie, 8603);
+		expect(ungrouped.learner).toEqual({ telegramId: 8603, displayName: 'Una' });
 		expect((await readLearnerDetail(api, cookie, LEARNER_TELEGRAM_ID, 'no-such-quiz')).status).toBe(
 			404
 		);
 		expect((await readLearnerDetail(api, cookie, 999999)).status).toBe(404);
-		expect((await readLearnerDetail(api, cookie, 8603)).status).toBe(404);
 		expect((await readLearnerDetail(api, cookie, 'not-a-number')).status).toBe(404);
 		api.close();
 	});

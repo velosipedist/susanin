@@ -284,14 +284,7 @@ describe('admin routes still require admin', () => {
 		},
 		{ method: 'PUT', path: '/api/admin/sections/1', body: { name: 'x', topics: [] } },
 		{ method: 'PUT', path: '/api/admin/sections/1/order', body: { topicIds: [] } },
-		{ method: 'GET', path: '/api/admin/cohort' },
-		{ method: 'PUT', path: '/api/admin/sections/1/group', body: { group: null } },
 		{ method: 'GET', path: '/api/admin/people' },
-		{
-			method: 'PUT',
-			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/group`,
-			body: { group: 'B' }
-		},
 		{
 			method: 'PUT',
 			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/admin`,

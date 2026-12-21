@@ -233,15 +233,6 @@ th.count {
 	text-align: right;
 }
 
-.group-select {
-	padding: 0.35rem 0.5rem;
-	border: 1px solid #cfd9ca;
-	border-radius: 8px;
-	background: #fff;
-	color: #17211a;
-	font: inherit;
-}
-
 .people-panel,
 .home-table {
 	margin-top: 1.25rem;

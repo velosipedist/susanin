@@ -92,9 +92,6 @@
 				<a href={resolve('/people')}>People</a>
 				<span class="account-label">
 					Signed in as <strong>{view.account.displayName}</strong>
-					{#if view.account.group}
-						· Group {view.account.group}
-					{/if}
 				</span>
 			</nav>
 		{/if}

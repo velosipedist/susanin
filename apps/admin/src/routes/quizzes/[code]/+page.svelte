@@ -244,17 +244,16 @@
 	<section class="topics-panel" aria-labelledby="roster-heading">
 		<div class="table-heading">
 			<h2 id="roster-heading">Learners</h2>
-			<p>Every learner with a Group, including those who have not started.</p>
+			<p>Every learner, including those who have not started.</p>
 		</div>
 
 		{#if view.roster.length === 0}
-			<p class="topic-empty">No learners have chosen a Group yet.</p>
+			<p class="topic-empty">No learners yet.</p>
 		{:else}
 			<table>
 				<thead>
 					<tr>
 						<th scope="col">Learner</th>
-						<th scope="col">Group</th>
 						<th scope="col">Blind Result</th>
 						<th class="count" scope="col">Rating</th>
 						<th scope="col">Open Blind Run</th>
@@ -275,7 +274,6 @@
 									{learner.displayName}
 								</a>
 							</td>
-							<td>{learner.group}</td>
 							<td>
 								{#if learner.blindResult}
 									{learner.blindResult.right} right / {learner.blindResult.failed} failed /

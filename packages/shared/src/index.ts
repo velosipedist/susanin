@@ -538,7 +538,6 @@ export type SectionListResponse = {
 export type AdminAccount = {
 	telegramId: number;
 	displayName: string;
-	group: Group | null;
 	isAdmin: boolean;
 };
 
@@ -574,29 +573,10 @@ export type AdminDashboardResponse = {
 	totalSections: number;
 };
 
-/** How many sections a group currently holds; the split is bootstrapped, not assumed. */
-export type AdminGroupSectionCount = {
-	group: Group;
-	sectionCount: number;
-};
-
-export type AdminCohortSection = {
-	number: number;
-	name: string;
-	group: Group | null;
-};
-
-/** The cohort map: every section's optional group, plus the per-group counts. */
-export type AdminCohortResponse = {
-	groups: AdminGroupSectionCount[];
-	sections: AdminCohortSection[];
-};
-
 /** An account in the admin people list. `isAdmin` includes `ADMIN_IDS` grants. */
 export type AdminPerson = {
 	telegramId: number;
 	displayName: string;
-	group: Group | null;
 	touchedSections: number;
 	isAdmin: boolean;
 };
@@ -734,7 +714,6 @@ export type AdminQuizFeedbackRun = {
 export type AdminQuizLearnerRow = {
 	telegramId: number;
 	displayName: string;
-	group: Group;
 	rating: number | null;
 	blindResult: AdminQuizBlindResult | null;
 	openBlindRun: AdminQuizOpenBlindRun | null;
@@ -871,21 +850,19 @@ export type AdminQuizLearnerDetail = {
 	learner: {
 		telegramId: number;
 		displayName: string;
-		group: Group;
 	};
 	blindResult: AdminQuizBlindResultBlock | null;
 	openBlindRun: AdminQuizOpenBlindRunBlock | null;
 	feedbackRun: AdminQuizFeedbackRunBlock | null;
 };
 
-/** One row of the admin home Learners table: display name and Group only. */
+/** One row of the admin home Learners table: Telegram id and display name only. */
 export type AdminLearnerListRow = {
 	telegramId: number;
 	displayName: string;
-	group: Group;
 };
 
-/** Every account with a Group, for the admin home directory. */
+/** Every account for the admin home directory. */
 export type AdminLearnerListResponse = {
 	learners: AdminLearnerListRow[];
 };
@@ -910,7 +887,6 @@ export type AdminLearnerSummary = {
 	learner: {
 		telegramId: number;
 		displayName: string;
-		group: Group;
 	};
 	quizzes: AdminLearnerQuizSummary[];
 };
