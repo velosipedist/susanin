@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db';
 import { accounts, inviteAttempts, tours } from '../src/db/schema';
@@ -191,7 +191,7 @@ describe('rerunning init over an installed database', () => {
 		installed.db
 			.update(tours)
 			.set({ name: 'Renamed HARTCO Tour' })
-			.where(sql`${tours.alias} = 'HARTCO-2026'`)
+			.where(eq(tours.alias, 'HARTCO-2026'))
 			.run();
 		installed.close();
 		const before = snapshotOf(devFile(cwd));

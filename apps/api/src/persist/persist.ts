@@ -12,6 +12,12 @@ export type PersistReport = ContentReport & {
 	previousFieldStateCount: number;
 };
 
+/** Data the persist workflow never touches, named in both summaries. */
+const KEPT_DATA = 'Accounts, invite attempts, other Tours, Quizzes and quiz progress';
+
+/** The read and write surface shared by a database handle and its transaction. */
+type PersistDatabase = Pick<SusaninDatabase, 'select' | 'delete' | 'insert' | 'update'>;
+
 /** The stored progress and content rows a persist destroys or replaces for one Tour. */
 export type PersistCounts = {
 	fieldStates: FieldStateCounts;
@@ -22,12 +28,34 @@ export type PersistCounts = {
 };
 
 /** Finds the Tour a Content file targets without creating it. */
-function findTourId(db: SusaninDatabase, alias: string): number | undefined {
+function findTourId(db: PersistDatabase, alias: string): number | undefined {
 	return db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get()?.id;
 }
 
+/** Creates a Tour or renames the existing one with the same alias; returns its id. */
+function upsertTour(tx: PersistDatabase, content: ContentFile): number {
+	const existing = tx
+		.select({ id: tours.id })
+		.from(tours)
+		.where(eq(tours.alias, content.tour_alias))
+		.get();
+	if (existing) {
+		tx.update(tours).set({ name: content.name }).where(eq(tours.id, existing.id)).run();
+		return existing.id;
+	}
+	const inserted = tx
+		.insert(tours)
+		.values({ alias: content.tour_alias, name: content.name })
+		.returning({ id: tours.id })
+		.get();
+	if (!inserted) {
+		throw new Error(`Could not create Tour ${content.tour_alias}.`);
+	}
+	return inserted.id;
+}
+
 /** Splits the target Tour's Field States by verdict. */
-function tourFieldStateCounts(db: SusaninDatabase, tourId: number): FieldStateCounts {
+function tourFieldStateCounts(db: PersistDatabase, tourId: number): FieldStateCounts {
 	const rows = db
 		.select({ value: fieldStates.value, count: sql<number>`count(*)` })
 		.from(fieldStates)
@@ -91,7 +119,7 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
 		`  Topics stored and replaced: ${counts.topics}`,
 		`  Fields stored and replaced: ${counts.fields}`,
 		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
-		'  Accounts, invite attempts, other Tours, Quizzes and quiz progress are kept.'
+		`  ${KEPT_DATA} are kept.`
 	].join('\n');
 }
 
@@ -112,45 +140,17 @@ export function persistContent(input: {
 	const { db, content } = input;
 
 	const previousFieldStateCount = db.transaction((tx) => {
-		const existing = tx
-			.select({ id: tours.id })
-			.from(tours)
-			.where(eq(tours.alias, content.tour_alias))
-			.get();
-		let tourId: number;
-		if (existing) {
-			tourId = existing.id;
-			tx.update(tours).set({ name: content.name }).where(eq(tours.id, tourId)).run();
-		} else {
-			const inserted = tx
-				.insert(tours)
-				.values({ alias: content.tour_alias, name: content.name })
-				.returning({ id: tours.id })
-				.get();
-			if (!inserted) {
-				throw new Error(`Could not create Tour ${content.tour_alias}.`);
-			}
-			tourId = inserted.id;
-		}
+		const tourId = upsertTour(tx, content);
+		const stateCount = tourFieldStateCounts(tx, tourId).total;
 
-		const tourTopicIds = tx
-			.select({ id: topics.id })
-			.from(topics)
-			.where(eq(topics.tourId, tourId))
-			.all()
-			.map((row) => row.id);
-		const stateCount =
-			tourTopicIds.length === 0
-				? 0
-				: (tx
-						.select({ count: sql<number>`count(*)` })
-						.from(fieldStates)
-						.where(inArray(fieldStates.topicId, tourTopicIds))
-						.get()?.count ?? 0);
-
-		if (tourTopicIds.length > 0) {
-			tx.delete(fieldStates).where(inArray(fieldStates.topicId, tourTopicIds)).run();
-		}
+		tx.delete(fieldStates)
+			.where(
+				inArray(
+					fieldStates.topicId,
+					tx.select({ id: topics.id }).from(topics).where(eq(topics.tourId, tourId))
+				)
+			)
+			.run();
 
 		// Every retained Section of this Tour comes from the file, so its Topic
 		// set is rebuilt from scratch. Deleting Topics cascades their six Fields
@@ -187,6 +187,6 @@ export function formatPersistReport(report: PersistReport): string {
 	return [
 		`Tour "${report.tourName}" (${report.tourAlias})`,
 		formatContentReport(report, 'Persisted'),
-		`Reset ${report.previousFieldStateCount} Field State(s); Accounts, invite attempts, other Tours, Quizzes and quiz progress were kept.`
+		`Reset ${report.previousFieldStateCount} Field State(s); ${KEPT_DATA} were kept.`
 	].join('\n');
 }

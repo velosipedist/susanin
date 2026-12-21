@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { FIELD_KEYS } from '@susanin/shared';
-import { openDatabase } from '../src/db';
+import { openDatabase, type SusaninDatabase } from '../src/db';
 import { accounts, fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
 import {
@@ -24,6 +24,7 @@ const LEGACY_MIGRATIONS = [
 ] as const;
 
 const PRE_TOUR_MIGRATIONS = [...LEGACY_MIGRATIONS, '0004_material_catseye'] as const;
+const DRIZZLE_DIR = fileURLToPath(new URL('../drizzle', import.meta.url));
 
 function freshDatabase() {
 	const handle = openDatabase(':memory:');
@@ -31,38 +32,49 @@ function freshDatabase() {
 	return handle;
 }
 
+/** Applies migration files through the last listed tag, in order. */
+function applyMigrationFiles(sqlite: Database.Database, tags: readonly string[]): void {
+	for (const tag of tags) {
+		const migration = readFileSync(join(DRIZZLE_DIR, `${tag}.sql`), 'utf8');
+		for (const statement of migration.split('--> statement-breakpoint')) {
+			if (statement.trim() !== '') sqlite.exec(statement);
+		}
+	}
+}
+
+/** Reads the recorded timestamp of the last migration in a prefix. */
+function lastMigrationWhen(tags: readonly string[]): number {
+	const journal = JSON.parse(
+		readFileSync(join(DRIZZLE_DIR, 'meta', '_journal.json'), 'utf8')
+	) as { entries: Array<{ tag: string; when: number }> };
+	const lastTag = tags.at(-1);
+	const entry = journal.entries.find((candidate) => candidate.tag === lastTag);
+	if (!entry) throw new Error(`Missing migration journal entry for ${lastTag}`);
+	return entry.when;
+}
+
+/** Marks migrations as already applied in a hand-built pre-migration database. */
+function recordAppliedMigrations(sqlite: Database.Database, hash: string, when: number): void {
+	sqlite.exec(`
+		CREATE TABLE __drizzle_migrations (
+			id SERIAL PRIMARY KEY,
+			hash text NOT NULL,
+			created_at numeric
+		);
+		INSERT INTO __drizzle_migrations (hash, created_at)
+		VALUES ('${hash}', ${when});
+	`);
+}
+
 /** Builds a database at the last pre-Group-removal migration with live legacy rows. */
 function legacyDatabase(file: string): void {
 	const sqlite = new Database(file);
 	try {
 		sqlite.pragma('foreign_keys = ON');
-		for (const tag of LEGACY_MIGRATIONS) {
-			const migration = readFileSync(
-				fileURLToPath(new URL(`../drizzle/${tag}.sql`, import.meta.url)),
-				'utf8'
-			);
-			for (const statement of migration.split('--> statement-breakpoint')) {
-				if (statement.trim() !== '') sqlite.exec(statement);
-			}
-		}
-
-		const journal = JSON.parse(
-			readFileSync(
-				fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url)),
-				'utf8'
-			)
-		) as { entries: Array<{ tag: string; when: number }> };
-		const legacyEntry = journal.entries.find((entry) => entry.tag === LEGACY_MIGRATIONS.at(-1));
-		if (!legacyEntry) throw new Error('Missing legacy migration journal entry');
+		applyMigrationFiles(sqlite, LEGACY_MIGRATIONS);
+		recordAppliedMigrations(sqlite, 'legacy-migrations', lastMigrationWhen(LEGACY_MIGRATIONS));
 
 		sqlite.exec(`
-			CREATE TABLE __drizzle_migrations (
-				id SERIAL PRIMARY KEY,
-				hash text NOT NULL,
-				created_at numeric
-			);
-			INSERT INTO __drizzle_migrations (hash, created_at)
-			VALUES ('legacy-migrations', ${legacyEntry.when});
 			INSERT INTO groups (name) VALUES ('A'), ('C');
 			INSERT INTO sections (number, name) VALUES (1, 'Legacy section');
 			INSERT INTO group_sections (group_name, section_number) VALUES ('A', 1);
@@ -88,36 +100,15 @@ function preTourDatabase(file: string, withSections = true): void {
 	const sqlite = new Database(file);
 	try {
 		sqlite.pragma('foreign_keys = OFF');
-		for (const tag of PRE_TOUR_MIGRATIONS) {
-			const migration = readFileSync(
-				fileURLToPath(new URL(`../drizzle/${tag}.sql`, import.meta.url)),
-				'utf8'
-			);
-			for (const statement of migration.split('--> statement-breakpoint')) {
-				if (statement.trim() !== '') sqlite.exec(statement);
-			}
-		}
+		applyMigrationFiles(sqlite, PRE_TOUR_MIGRATIONS);
 		sqlite.pragma('foreign_keys = ON');
-
-		const journal = JSON.parse(
-			readFileSync(
-				fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url)),
-				'utf8'
-			)
-		) as { entries: Array<{ tag: string; when: number }> };
-		const legacyEntry = journal.entries.find(
-			(entry) => entry.tag === PRE_TOUR_MIGRATIONS.at(-1)
+		recordAppliedMigrations(
+			sqlite,
+			'pre-tour-migrations',
+			lastMigrationWhen(PRE_TOUR_MIGRATIONS)
 		);
-		if (!legacyEntry) throw new Error('Missing pre-Tour migration journal entry');
 
 		sqlite.exec(`
-			CREATE TABLE __drizzle_migrations (
-				id SERIAL PRIMARY KEY,
-				hash text NOT NULL,
-				created_at numeric
-			);
-			INSERT INTO __drizzle_migrations (hash, created_at)
-			VALUES ('pre-tour-migrations', ${legacyEntry.when});
 			INSERT INTO accounts (telegram_id, display_name, is_admin, created_at)
 			VALUES (7001, 'Pre-Tour admin', 1, 10), (7002, 'Pre-Tour learner', 0, 20);
 		`);
@@ -138,6 +129,55 @@ function preTourDatabase(file: string, withSections = true): void {
 	} finally {
 		sqlite.close();
 	}
+}
+
+/** Asserts a migrated legacy database adopted its content under HARTCO-2026 intact. */
+function expectLegacyContentAdopted(db: SusaninDatabase): number {
+	expect(db.select().from(tours).all()).toEqual([
+		{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+	]);
+	expect(db.select().from(sections).all()).toEqual([
+		{ tourId: 1, number: 1, name: 'Legacy section' }
+	]);
+	const topic = db.select().from(topics).get();
+	if (!topic) throw new Error('Legacy topic was not adopted.');
+	expect(topic).toEqual({
+		id: 1,
+		tourId: 1,
+		sectionNumber: 1,
+		position: 1,
+		name: 'Legacy topic',
+		side: 'left'
+	});
+	expect(
+		db
+			.select()
+			.from(topicFields)
+			.where(eq(topicFields.topicId, topic.id))
+			.orderBy(topicFields.key)
+			.all()
+	).toEqual(
+		[...FIELD_KEYS].sort().map((key) => ({
+			topicId: topic.id,
+			key,
+			text: key === 'what' ? 'Legacy fact' : '',
+			notApplicable: false
+		}))
+	);
+	expect(db.select().from(fieldStates).all()).toEqual([
+		{
+			accountId: 2,
+			topicId: topic.id,
+			fieldKey: 'what',
+			value: 'learned',
+			gradedAt: 30
+		}
+	]);
+	expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
+	expect(db.get<{ foreign_keys: number }>(sql`PRAGMA foreign_keys`)).toEqual({
+		foreign_keys: 1
+	});
+	return topic.id;
 }
 
 describe('the SQLite schema keeps the domain invariants', () => {
@@ -235,45 +275,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 
 		const { db, close } = openDatabase(file);
 		try {
-			expect(db.select().from(tours).all()).toEqual([
-				{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
-			]);
-			expect(db.select().from(sections).all()).toEqual([
-				{ tourId: 1, number: 1, name: 'Legacy section' }
-			]);
-			const topic = db.select().from(topics).get();
-			expect(topic).toEqual({
-				id: 1,
-				tourId: 1,
-				sectionNumber: 1,
-				position: 1,
-				name: 'Legacy topic',
-				side: 'left'
-			});
-			expect(
-				db
-					.select()
-					.from(topicFields)
-					.where(eq(topicFields.topicId, topic!.id))
-					.orderBy(topicFields.key)
-					.all()
-			).toEqual(
-				[...FIELD_KEYS].sort().map((key) => ({
-					topicId: topic!.id,
-					key,
-					text: key === 'what' ? 'Legacy fact' : '',
-					notApplicable: false
-				}))
-			);
-			expect(db.select().from(fieldStates).all()).toEqual([
-				{
-					accountId: 2,
-					topicId: topic!.id,
-					fieldKey: 'what',
-					value: 'learned',
-					gradedAt: 30
-				}
-			]);
+			const topicId = expectLegacyContentAdopted(db);
 			expect(db.select().from(accounts).orderBy(accounts.id).all()).toEqual([
 				{
 					id: 1,
@@ -302,7 +304,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 				})
 				.returning({ id: topics.id })
 				.get();
-			expect(nextTopic!.id).toBeGreaterThan(topic!.id);
+			expect(nextTopic!.id).toBeGreaterThan(topicId);
 			expect(
 				db.select().from(topicFields).where(eq(topicFields.topicId, nextTopic!.id)).all()
 			).toHaveLength([...FIELD_KEYS].length);
@@ -448,51 +450,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 					createdAt: 20
 				}
 			]);
-			expect(db.select().from(tours).all()).toEqual([
-				{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
-			]);
-			expect(db.select().from(sections).all()).toEqual([
-				{ tourId: 1, number: 1, name: 'Legacy section' }
-			]);
-			const topic = db.select().from(topics).get();
-			expect(topic).toEqual({
-				id: 1,
-				tourId: 1,
-				sectionNumber: 1,
-				position: 1,
-				name: 'Legacy topic',
-				side: 'left'
-			});
-			expect(
-				db
-					.select()
-					.from(topicFields)
-					.where(eq(topicFields.topicId, topic!.id))
-					.orderBy(topicFields.key)
-					.all()
-			).toEqual(
-				[...FIELD_KEYS]
-					.sort()
-					.map((key) => ({
-						topicId: topic!.id,
-						key,
-						text: key === 'what' ? 'Legacy fact' : '',
-						notApplicable: false
-					}))
-			);
-			expect(db.select().from(fieldStates).all()).toEqual([
-				{
-					accountId: 2,
-					topicId: topic!.id,
-					fieldKey: 'what',
-					value: 'learned',
-					gradedAt: 30
-				}
-			]);
-			expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
-			expect(db.get<{ foreign_keys: number }>(sql`PRAGMA foreign_keys`)).toEqual({
-				foreign_keys: 1
-			});
+			expectLegacyContentAdopted(db);
 		} finally {
 			close();
 		}

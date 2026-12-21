@@ -128,6 +128,46 @@ function fieldsOf(db: SusaninDatabase, topicId: number) {
 		.all();
 }
 
+/** Looks up one stored Tour by alias. */
+function tourByAlias(db: SusaninDatabase, alias: string) {
+	const tour = db.select().from(tours).where(eq(tours.alias, alias)).get();
+	if (!tour) throw new Error(`No Tour with alias ${alias}.`);
+	return tour;
+}
+
+/** Adds one Account and returns its id. */
+function addAccount(db: SusaninDatabase, telegramId: number, displayName: string): number {
+	const account = db
+		.insert(accounts)
+		.values({ telegramId, displayName, createdAt: 1 })
+		.returning({ id: accounts.id })
+		.get();
+	if (!account) throw new Error('Could not create Account.');
+	return account.id;
+}
+
+/** Sections stored for one Tour, in route order. */
+function sectionsOf(db: SusaninDatabase, tourId: number) {
+	return db
+		.select()
+		.from(sections)
+		.where(eq(sections.tourId, tourId))
+		.orderBy(sections.number)
+		.all();
+}
+
+/** Topics stored for one Tour, in insertion order. */
+function topicsOf(db: SusaninDatabase, tourId: number) {
+	return db.select().from(topics).where(eq(topics.tourId, tourId)).orderBy(topics.id).all();
+}
+
+/** Reads the first stored Topic of one Tour. */
+function firstTopicOf(db: SusaninDatabase, tourId: number) {
+	const [topic] = topicsOf(db, tourId);
+	if (!topic) throw new Error(`No Topic exists for Tour ${tourId}.`);
+	return topic;
+}
+
 describe('tour:persist at the CLI process boundary', () => {
 	it('--help prints usage and exits zero', () => {
 		const { status, stdout } = runPersist(tempDir(), ['--help']);
@@ -344,15 +384,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', first]).status).toBe(0);
 
 		const setup = openDatabase(devFile(cwd));
-		const tour = setup.db.select().from(tours).get()!;
-		const topic = setup.db.select().from(topics).get()!;
-		const account = setup.db
-			.insert(accounts)
-			.values({ telegramId: 7501, displayName: 'Alpha learner', createdAt: 1 })
-			.returning({ id: accounts.id })
-			.get()!;
+		const tour = tourByAlias(setup.db, 'TOUR-ALPHA');
+		const topic = firstTopicOf(setup.db, tour.id);
+		const accountId = addAccount(setup.db, 7501, 'Alpha learner');
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topic.id,
 			gradedAt: 1,
 			states: { what: 'learned' }
@@ -382,10 +418,10 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(after.db.select().from(tours).all()).toEqual([
 			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed' }
 		]);
-		expect(after.db.select().from(sections).all()).toEqual([
+		expect(sectionsOf(after.db, tour.id)).toEqual([
 			{ tourId: tour.id, number: 1, name: 'Alpha Renamed Section' }
 		]);
-		expect(after.db.select().from(topics).all()).toEqual([
+		expect(topicsOf(after.db, tour.id)).toEqual([
 			expect.objectContaining({
 				tourId: tour.id,
 				sectionNumber: 1,
@@ -424,21 +460,17 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', fileA]).status).toBe(0);
 
 		const setup = openDatabase(devFile(cwd));
-		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
-		const topicA = setup.db.select().from(topics).where(eq(topics.tourId, tourA.id)).get()!;
-		const account = setup.db
-			.insert(accounts)
-			.values({ telegramId: 7601, displayName: 'Tour A learner', createdAt: 1 })
-			.returning({ id: accounts.id })
-			.get()!;
+		const tourA = tourByAlias(setup.db, 'TOUR-A');
+		const topicA = firstTopicOf(setup.db, tourA.id);
+		const accountId = addAccount(setup.db, 7601, 'Tour A learner');
 		setup.db.insert(inviteAttempts).values({ telegramId: 7699, attemptedAt: 1 }).run();
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicA.id,
 			gradedAt: 5,
 			states: { what: 'learned', when: 'unlearned' }
 		});
-		addQuizProgress(setup.db, account.id);
+		addQuizProgress(setup.db, accountId);
 		setup.close();
 		const before = snapshotOf(devFile(cwd));
 
@@ -460,16 +492,16 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
 
 		const after = openDatabase(devFile(cwd));
-		const tourB = after.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
+		const tourB = tourByAlias(after.db, 'TOUR-B');
 		expect(tourB.id).not.toBe(tourA.id);
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
 			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
 			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
 		]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual(
+		expect(sectionsOf(after.db, tourA.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourA.id)
 		);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual(
+		expect(topicsOf(after.db, tourA.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourA.id)
 		);
 		expect(
@@ -478,10 +510,10 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(
 			after.db.select().from(fieldStates).where(eq(fieldStates.topicId, topicA.id)).all()
 		).toEqual(before.states);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual([
+		expect(sectionsOf(after.db, tourB.id)).toEqual([
 			{ tourId: tourB.id, number: 1, name: 'B Section' }
 		]);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual([
+		expect(topicsOf(after.db, tourB.id)).toEqual([
 			expect.objectContaining({
 				tourId: tourB.id,
 				sectionNumber: 1,
@@ -536,23 +568,19 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
 
 		const setup = openDatabase(devFile(cwd));
-		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
-		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
-		const topicA = setup.db.select().from(topics).where(eq(topics.tourId, tourA.id)).get()!;
-		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
-		const account = setup.db
-			.insert(accounts)
-			.values({ telegramId: 7701, displayName: 'Both tours', createdAt: 1 })
-			.returning({ id: accounts.id })
-			.get()!;
+		const tourA = tourByAlias(setup.db, 'TOUR-A');
+		const tourB = tourByAlias(setup.db, 'TOUR-B');
+		const topicA = firstTopicOf(setup.db, tourA.id);
+		const topicB = firstTopicOf(setup.db, tourB.id);
+		const accountId = addAccount(setup.db, 7701, 'Both tours');
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicA.id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'learned' }
 		});
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicB.id,
 			gradedAt: 2,
 			states: { what: 'unlearned', when: 'unlearned' }
@@ -572,16 +600,16 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', replacement]).status).toBe(0);
 
 		const after = openDatabase(devFile(cwd));
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual([
+		expect(sectionsOf(after.db, tourA.id)).toEqual([
 			{ tourId: tourA.id, number: 2, name: 'A Replaced' }
 		]);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual([
+		expect(topicsOf(after.db, tourA.id)).toEqual([
 			expect.objectContaining({ tourId: tourA.id, sectionNumber: 2, name: 'A New Topic' })
 		]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+		expect(sectionsOf(after.db, tourB.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourB.id)
 		);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+		expect(topicsOf(after.db, tourB.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(
@@ -624,16 +652,12 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
 
 		const setup = openDatabase(devFile(cwd));
-		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
-		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
-		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
-		const account = setup.db
-			.insert(accounts)
-			.values({ telegramId: 7801, displayName: 'Keep B progress', createdAt: 1 })
-			.returning({ id: accounts.id })
-			.get()!;
+		const tourA = tourByAlias(setup.db, 'TOUR-A');
+		const tourB = tourByAlias(setup.db, 'TOUR-B');
+		const topicB = firstTopicOf(setup.db, tourB.id);
+		const accountId = addAccount(setup.db, 7801, 'Keep B progress');
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicB.id,
 			gradedAt: 1,
 			states: { what: 'learned' }
@@ -653,14 +677,12 @@ describe('tour:persist at the CLI process boundary', () => {
 			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
 			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
 		]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual(
-			[]
-		);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual([]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+		expect(sectionsOf(after.db, tourA.id)).toEqual([]);
+		expect(topicsOf(after.db, tourA.id)).toEqual([]);
+		expect(sectionsOf(after.db, tourB.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourB.id)
 		);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+		expect(topicsOf(after.db, tourB.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(
@@ -813,28 +835,19 @@ describe('tour:persist prod safety', () => {
 		persistFileContent(prodFile(cwd), fileB);
 
 		const setup = openDatabase(prodFile(cwd));
-		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
-		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
-		const topicsA = setup.db
-			.select()
-			.from(topics)
-			.where(eq(topics.tourId, tourA.id))
-			.orderBy(topics.id)
-			.all();
-		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
-		const account = setup.db
-			.insert(accounts)
-			.values({ telegramId: 7901, displayName: 'Scoped learner', createdAt: 1 })
-			.returning({ id: accounts.id })
-			.get()!;
+		const tourA = tourByAlias(setup.db, 'TOUR-A');
+		const tourB = tourByAlias(setup.db, 'TOUR-B');
+		const topicsA = topicsOf(setup.db, tourA.id);
+		const topicB = firstTopicOf(setup.db, tourB.id);
+		const accountId = addAccount(setup.db, 7901, 'Scoped learner');
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicsA[0].id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'unlearned' }
 		});
 		writeTopicFieldStates(setup.db, {
-			accountId: account.id,
+			accountId,
 			topicId: topicB.id,
 			gradedAt: 2,
 			states: { what: 'learned', when: 'learned', where: 'unlearned', why: 'unlearned' }
@@ -870,13 +883,13 @@ describe('tour:persist prod safety', () => {
 			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed' },
 			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour' }
 		]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual([
+		expect(sectionsOf(after.db, tourA.id)).toEqual([
 			{ tourId: tourA.id, number: 1, name: 'Alpha New' }
 		]);
-		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+		expect(sectionsOf(after.db, tourB.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourB.id)
 		);
-		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+		expect(topicsOf(after.db, tourB.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(

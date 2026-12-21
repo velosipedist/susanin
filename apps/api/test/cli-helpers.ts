@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import {
@@ -210,7 +210,11 @@ export function addLearnerWithStates(
 		})
 		.returning({ id: accounts.id })
 		.get();
-	const topic = db.select().from(topics).where(eq(topics.sectionNumber, 1)).get();
+	const topic = db
+		.select()
+		.from(topics)
+		.where(and(eq(topics.tourId, firstTourId(db)), eq(topics.sectionNumber, 1)))
+		.get();
 	if (!account || !topic) throw new Error('Fixture content is missing.');
 	const verdict = input.learned ? 'learned' : 'unlearned';
 	writeTopicFieldStates(db, {
