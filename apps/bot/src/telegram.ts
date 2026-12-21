@@ -16,22 +16,13 @@ export type TelegramMessage = {
 	text?: string;
 };
 
-export type TelegramCallbackQuery = {
-	id: string;
-	from: TelegramUser;
-	message?: TelegramMessage;
-	data?: string;
-};
-
 export type TelegramUpdate = {
 	update_id: number;
 	message?: TelegramMessage;
-	callback_query?: TelegramCallbackQuery;
 };
 
 export type InlineKeyboardButton = {
 	text: string;
-	callback_data?: string;
 	url?: string;
 	web_app?: { url: string };
 };

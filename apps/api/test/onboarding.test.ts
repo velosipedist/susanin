@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { HomeResponse } from '@susanin/shared';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
 import { accounts } from '../src/db/schema';
@@ -69,9 +70,7 @@ describe('bot onboarding over HTTP', () => {
 
 		const home = await getHome(api, cookie);
 		expect(home.status).toBe(200);
-		expect(((await home.json()) as { account: { firstName: string } }).account).toEqual({
-			firstName: 'Mei'
-		});
+		expect(((await home.json()) as HomeResponse).account).toEqual({ firstName: 'Mei' });
 		api.close();
 	});
 
@@ -108,12 +107,6 @@ describe('bot onboarding over HTTP', () => {
 
 	it('has no group-choice bot endpoint', async () => {
 		const api = createTestApi();
-		const joined = await botInvite(api, {
-			telegramId: 5003,
-			firstName: 'Mei',
-			code: api.config.inviteCode
-		});
-		expect(joined.status).toBe(200);
 
 		const response = await api.app.request('/api/bot/group', {
 			method: 'POST',
@@ -135,7 +128,7 @@ describe('bot onboarding over HTTP', () => {
 		const firstApp = createApp({ db: first.db, config });
 		await firstApp.request('/api/bot/invite', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': config.botSecret },
+			headers: botHeaders(config),
 			body: JSON.stringify({ telegramId: 5004, firstName: 'Mei', code: config.inviteCode })
 		});
 		first.close();
@@ -144,7 +137,7 @@ describe('bot onboarding over HTTP', () => {
 		const secondApp = createApp({ db: second.db, config });
 		const response = await secondApp.request('/api/bot/start', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': config.botSecret },
+			headers: botHeaders(config),
 			body: JSON.stringify({ telegramId: 5004, firstName: 'Mei' })
 		});
 

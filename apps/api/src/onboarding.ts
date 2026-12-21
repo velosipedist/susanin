@@ -18,11 +18,15 @@ export type InviteResult =
 	| { status: 'invalid' }
 	| { status: 'rate-limited' };
 
+function displayNameFor(firstName: string): string {
+	return firstName.trim() || 'Learner';
+}
+
 export function startOnboarding(
 	db: SusaninDatabase,
 	input: { telegramId: number; firstName: string }
 ): StartResult {
-	const displayName = input.firstName.trim() || 'Learner';
+	const displayName = displayNameFor(input.firstName);
 
 	db.update(accounts)
 		.set({ displayName })
@@ -78,7 +82,7 @@ export function submitInvite(
 		tx.insert(accounts)
 			.values({
 				telegramId: input.telegramId,
-				displayName: input.firstName.trim() || 'Learner',
+				displayName: displayNameFor(input.firstName),
 				isAdmin: config.adminIds.includes(input.telegramId),
 				createdAt: now
 			})
