@@ -6,6 +6,10 @@
 
 GitHub Issues via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
+### Backlog
+
+When I ask you to add something to backlog, put the contents to Github issues an add  a `Backlog` label on it. 
+
 ### Triage labels
 
 Five canonical roles, each label string equal to its name. See `docs/agents/triage-labels.md`.

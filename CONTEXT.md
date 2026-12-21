@@ -1,16 +1,20 @@
 # Susanin
 
-A study tool for a small group of candidate Hong Kong tour guides: each learner drills the facts of one fixed coach tour until they can recall them, while the tour's content itself is shared and corrected by admins.
+A study tool for a small group of candidate Hong Kong tour guides: each learner drills the facts of Tours until they can recall them, while the Tours' content itself is shared and corrected by admins.
 
 ## Language
 
 **Tour**:
-The single fixed itinerary under study, made of numbered sections. There are no tour variants.
+A named itinerary under study, made of numbered Sections. More than one Tour may exist; each has a unique Tour Alias as its identity, and its display name is copy.
 _Avoid_: route, program, course, curriculum
 
-**Structure**:
-The tour-independent skeleton: the five Groups A–E. It contains no sections, topics, or tour content; those are installed with a Tour.
-_Avoid_: skeleton, seed data, tour template
+**Tour Alias**:
+A stable, URL-safe alias unique across the instance, used as the Tour's identity at import, in API paths and in learner routes. The display name may change without changing identity.
+_Avoid_: id, code, slug, key
+
+**Showable Tour**:
+A Tour with at least one Section containing at least one Topic with at least one authored, applicable Field. Only Showable Tours are listed or open in the learner app; a hidden Tour stays stored with its progress.
+_Avoid_: visible tour, active tour, complete tour
 
 **Syllabus**:
 The table document that assigns each section's required items to the passengers' left, the supplementary column, or the passengers' right. It is the only source of a topic's side.
@@ -57,7 +61,7 @@ One pass through a set of sections, section by section in number order, showing 
 _Avoid_: session, drill, lesson
 
 **Quiz**:
-A named set of Questions on general history beyond the Tour's sections, shared by every learner regardless of Group. Every Quiz has a unique Quiz Code used as its identity; its name is display copy.
+A named set of Questions on general history beyond the Tours' sections, shared by every learner. Every Quiz has a unique Quiz Code used as its identity; its name is display copy.
 _Avoid_: test, exam, deck
 
 **Quiz Code**:
@@ -112,14 +116,6 @@ _Avoid_: review, correction, session, feedback stage
 The share of a Quiz's Questions answered right in its latest completed Blind Result, derived over the Questions currently installed. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating. Reset or added Questions count as unanswered.
 _Avoid_: knowledge rate, score, progress
 
-**Group**:
-A named cohort (A–E) whose learners study the same sections. Every account belongs to exactly one group, chosen once at onboarding; a section belongs to at most one group; the admin app owns the assignment, bootstrapped as an even split at Tour installation, and moving a learner between groups touches no progress.
-_Avoid_: cohort, team, class, batch, track
-
-**Scope**:
-The sections a learner studies: their group's sections.
-_Avoid_: selection, plan, syllabus (for a task list), deck
-
 **Extraction**:
 The admin job of turning the Brief PDF into the content YAML: detecting Sections and Topics, authoring the six Fields from the Brief text, filling askable gaps from the web, and marking unaskable Fields not applicable. Its output is verified later by Fact check.
 _Avoid_: scraping, conversion, export
@@ -137,13 +133,13 @@ An account that has redeemed the invite code and owns its own scope, field state
 _Avoid_: student, trainee
 
 **Admin**:
-An account on the allowlist that may correct the tour's content. An admin's edit changes what every learner is studying.
+An account on the allowlist that may correct Tours' content. An admin's edit changes what every learner is studying.
 _Avoid_: editor, owner, superuser
 
 **Invite Code**:
-A shared secret that admits a Telegram account into the tour, once, on first use. Membership persists afterwards.
+A shared secret that admits a Telegram account into Susanin, once, on first use. Membership persists afterwards.
 _Avoid_: promo, promo code, password, passcode, token
 
 **Onboarding**:
-The one-time path from first open to studying, walked in the bot: redeem the Invite Code, then choose a Group. An identity that has not completed it owns no Scope and cannot train; the Mini App only points it back to the bot.
+The one-time path from first open to studying, walked in the bot: redeem the Invite Code. An identity that has not completed it has no Account and cannot train; the Mini App only points it back to the bot.
 _Avoid_: activation, registration, sign-up, enrollment
