@@ -1,5 +1,4 @@
 import type {
-	GroupRunKind,
 	HomeResponse,
 	QuizBlindRunView,
 	QuizFeedbackRunView,
@@ -11,19 +10,25 @@ import type {
 	Run,
 	SectionListResponse,
 	SectionRun,
+	TourListResponse,
+	TourRunKind,
 	Verdicts
 } from '@susanin/shared';
 import { telegramWebApp } from './telegram';
 
-export type SessionStatus = 'onboarding-required' | 'group-required' | 'signed-out' | 'unavailable';
+export type SessionStatus = 'onboarding-required' | 'signed-out' | 'unavailable';
 
-export type HomeResult =
-	| { status: 'ready'; home: HomeResponse }
+export type TourListResult =
+	| { status: 'ready'; list: TourListResponse }
 	| { status: SessionStatus };
+
+export type TourHomeResult =
+	| { status: 'ready'; home: HomeResponse }
+	| { status: SessionStatus | 'not-found' };
 
 export type SectionListResult =
 	| { status: 'ready'; list: SectionListResponse }
-	| { status: SessionStatus };
+	| { status: SessionStatus | 'not-found' };
 
 export type QuizListResult =
 	| { status: 'ready'; list: QuizListResponse }
@@ -63,28 +68,45 @@ async function requestWithSession(
 	return { status: 'response', response: await request(path, init) };
 }
 
-/** Authenticates the Mini App when needed, then reads the account's home. */
-export async function loadLearnerHome(): Promise<HomeResult> {
-	const result = await requestWithSession('/api/home');
+/** Authenticates the Mini App when needed, then reads one Tour's study home. */
+export async function loadTourHome(alias: string): Promise<TourHomeResult> {
+	const result = await requestWithSession(tourPath(alias));
 	if (result.status !== 'response') return { status: result.status };
 
-	return homeResult(result.response);
+	return tourHomeResult(result.response);
 }
 
-/** Reads the home again over the existing session cookie, without re-authenticating. */
-export async function loadHomeForSession(): Promise<HomeResult> {
-	return homeResult(await request('/api/home'));
+/** Reads the Tour home again over the existing session cookie, without re-authenticating. */
+export async function loadTourHomeForSession(alias: string): Promise<TourHomeResult> {
+	return tourHomeResult(await request(tourPath(alias)));
 }
 
-async function homeResult(response: Response): Promise<HomeResult> {
+function tourPath(alias: string): string {
+	return `/api/tours/${encodeURIComponent(alias)}`;
+}
+
+async function tourHomeResult(response: Response): Promise<TourHomeResult> {
+	if (response.status === 404) return { status: 'not-found' };
 	if (!response.ok) return { status: await sessionFailure(response) };
 
 	return { status: 'ready', home: (await response.json()) as HomeResponse };
 }
 
-/** Reads every filled section, marking the account's group in scope. */
-export async function loadSectionList(): Promise<SectionListResult> {
-	return loadLearnerList<SectionListResponse>('/api/sections');
+/** Reads every Showable Tour in directory order. */
+export async function loadTourList(): Promise<TourListResult> {
+	return loadLearnerList<TourListResponse>('/api/tours');
+}
+
+/** Reads every filled section of one Tour in route order. */
+export async function loadSectionList(alias: string): Promise<SectionListResult> {
+	const result = await requestWithSession(`${tourPath(alias)}/sections`);
+	if (result.status !== 'response') return { status: result.status };
+
+	const response = result.response;
+	if (response.status === 404) return { status: 'not-found' };
+	if (!response.ok) return { status: await sessionFailure(response) };
+
+	return { status: 'ready', list: (await response.json()) as SectionListResponse };
 }
 
 /** Reads every installed Quiz with this learner's Blind and Feedback summaries. */
@@ -275,15 +297,18 @@ type LoadedRun<T> =
 export type SectionRunResult = LoadedRun<SectionRun>;
 
 /** Loads one section's cards in route order; topics without gradeable fields are absent. */
-export async function loadSectionRun(sectionNumber: number): Promise<SectionRunResult> {
-	return loadRun<SectionRun>(`/api/sections/${sectionNumber}/cards`);
+export async function loadSectionRun(
+	alias: string,
+	sectionNumber: number
+): Promise<SectionRunResult> {
+	return loadRun<SectionRun>(`${tourPath(alias)}/sections/${sectionNumber}/cards`);
 }
 
-export type GroupRunResult = LoadedRun<Run>;
+export type TourRunResult = LoadedRun<Run>;
 
-/** Loads Learn new (every group section) or Repeat gaps (sections with gaps). */
-export async function loadGroupRun(kind: GroupRunKind): Promise<GroupRunResult> {
-	return loadRun<Run>(`/api/runs/${kind}`);
+/** Loads Learn new (every filled section) or Repeat gaps (sections with gaps) for one Tour. */
+export async function loadTourRun(alias: string, kind: TourRunKind): Promise<TourRunResult> {
+	return loadRun<Run>(`${tourPath(alias)}/runs/${kind}`);
 }
 
 /** Reads a run response, distinguishing an empty run from a failed load. */
@@ -300,12 +325,13 @@ async function loadRun<T extends { cards: unknown[] }>(path: string): Promise<Lo
 
 export type SaveProgressResult = 'ok' | 'rejected' | 'unavailable';
 
-/** Writes a whole card's verdicts; the API refuses anything partial. */
+/** Writes a whole card's verdicts for one Tour; the API refuses anything partial. */
 export async function saveTopicProgress(
+	alias: string,
 	topicId: number,
 	verdicts: Verdicts
 ): Promise<SaveProgressResult> {
-	const response = await request(`/api/topics/${topicId}/progress`, {
+	const response = await request(`${tourPath(alias)}/topics/${topicId}/progress`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ verdicts })
@@ -333,11 +359,10 @@ async function post(path: string, body: unknown): Promise<Response> {
 
 async function authFailure(
 	response: Response
-): Promise<'onboarding-required' | 'group-required' | 'signed-out'> {
+): Promise<'onboarding-required' | 'signed-out'> {
 	const body = (await response.json().catch(() => null)) as { error?: string } | null;
 
 	if (body?.error === 'onboarding-required') return 'onboarding-required';
-	if (body?.error === 'group-required') return 'group-required';
 	return 'signed-out';
 }
 

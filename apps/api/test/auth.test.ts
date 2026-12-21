@@ -63,28 +63,27 @@ describe('Telegram initData exchange and the session cookie', () => {
 		api.close();
 	});
 
-	it('refuses an onboarded account until a group is chosen', async () => {
+	it('signs in an onboarded account with no Group membership', async () => {
 		const api = createTestApi();
-		await api.app.request('/api/bot/invite', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': api.config.botSecret },
-			body: JSON.stringify({
-				telegramId: 6004,
-				firstName: 'Mei',
-				code: api.config.inviteCode
-			})
+		await onboardLearner(api, { telegramId: 6004, firstName: 'Mei' });
+
+		const { response, cookie } = await signIn(api, { telegramId: 6004, firstName: 'Mei' });
+
+		expect(response.status).toBe(200);
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(200);
+		expect(await home.json()).toEqual({
+			account: { firstName: 'Mei' },
+			tour: { alias: 'HARTCO-2026', name: 'HARTCO-2026' },
+			sections: expect.any(Array),
+			totalSections: 5
 		});
-
-		const { response } = await signIn(api, { telegramId: 6004, firstName: 'Mei' });
-
-		expect(response.status).toBe(403);
-		expect(await response.json()).toEqual({ error: 'group-required' });
 		api.close();
 	});
 
 	it('sets a signed cookie that home accepts, and refuses a tampered cookie', async () => {
 		const api = createTestApi();
-		await onboardLearner(api, { telegramId: 6005, firstName: 'Mei', group: 'B' });
+		await onboardLearner(api, { telegramId: 6005, firstName: 'Mei' });
 
 		const { response, cookie } = await signIn(api, { telegramId: 6005, firstName: 'Mei' });
 		expect(response.status).toBe(200);
@@ -98,12 +97,14 @@ describe('Telegram initData exchange and the session cookie', () => {
 		api.close();
 	});
 
-	it('refuses home without a session', async () => {
+	it('refuses the Tour directory and home without a session', async () => {
 		const api = createTestApi();
 
-		const response = await api.app.request('/api/home');
+		const directory = await api.app.request('/api/tours');
+		const home = await api.app.request('/api/tours/HARTCO-2026');
 
-		expect(response.status).toBe(401);
+		expect(directory.status).toBe(401);
+		expect(home.status).toBe(401);
 		api.close();
 	});
 

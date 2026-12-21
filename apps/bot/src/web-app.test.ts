@@ -10,10 +10,7 @@ test('a public HTTPS URL opens as a Mini App', () => {
 		kind: 'mini-app'
 	});
 	assert.deepEqual(openKeyboard(target), {
-		inline_keyboard: [
-			[{ text: 'Open Susanin', web_app: { url: target.url } }],
-			[{ text: 'Change group', callback_data: 'change-group' }]
-		]
+		inline_keyboard: [[{ text: 'Open Susanin', web_app: { url: target.url } }]]
 	});
 });
 
@@ -39,9 +36,6 @@ test('a plain HTTP LAN URL uses a browser button', () => {
 		kind: 'browser'
 	});
 	assert.deepEqual(openKeyboard(target), {
-		inline_keyboard: [
-			[{ text: 'Open Susanin', url: 'http://10.0.1.159:5173/learn/' }],
-			[{ text: 'Change group', callback_data: 'change-group' }]
-		]
+		inline_keyboard: [[{ text: 'Open Susanin', url: 'http://10.0.1.159:5173/learn/' }]]
 	});
 });

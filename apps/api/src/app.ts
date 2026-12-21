@@ -2,14 +2,12 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { FIELD_STATE_VALUES, GROUPS, isGroup, isGroupRunKind, type Group } from '@susanin/shared';
+import { FIELD_STATE_VALUES, isTourRunKind } from '@susanin/shared';
 import {
-	assignSectionGroup,
 	isAdminAccount,
-	loadCohort,
-	loadDashboard,
 	loadPeople,
-	moveAccountGroup,
+	loadTourDetail,
+	loadTourList,
 	setAccountAdmin
 } from './admin';
 import {
@@ -53,6 +51,12 @@ import type { SusaninDatabase } from './db';
 import { accounts } from './db/schema';
 import { loadHome, loadSectionList } from './home';
 import {
+	findTourByAlias,
+	loadShowableTourList,
+	resolveShowableTour,
+	type StoredTour
+} from './tours';
+import {
 	finishFeedbackRun,
 	loadFeedbackRun,
 	startFeedbackRun,
@@ -72,9 +76,8 @@ import {
 	type BlindRunOutcome
 } from './quiz-runs';
 import { loadQuizList } from './quizzes';
-import { gradeTopic, loadGroupRun, loadSectionRun } from './runs';
+import { gradeTopic, loadSectionRun, loadTourRun } from './runs';
 import {
-	chooseGroup,
 	findAccountById,
 	findAccountByTelegramId,
 	startOnboarding,
@@ -90,8 +93,6 @@ export type ApiContext = {
 
 type Account = NonNullable<ReturnType<typeof findAccountById>>;
 
-type GroupedLearner = { account: Account; group: Group };
-
 const OIDC_COOKIE = 'susanin_oidc';
 const OIDC_COOKIE_PATH = '/api/admin/auth';
 const OIDC_COOKIE_TTL_SECONDS = 10 * 60;
@@ -102,8 +103,6 @@ const botUserSchema = z.object({
 });
 
 const inviteSchema = botUserSchema.extend({ code: z.string().min(1) });
-
-const groupSchema = z.object({ telegramId: z.number().int().positive(), group: z.enum(GROUPS) });
 
 const authSchema = z.object({ initData: z.string() });
 
@@ -129,8 +128,6 @@ const sectionOrderSchema = z.object({
 	topicIds: z.array(z.number().int().positive())
 });
 
-const sectionGroupSchema = z.object({ group: z.enum(GROUPS).nullable() });
-const accountGroupSchema = z.object({ group: z.enum(GROUPS) });
 const adminFlagSchema = z.object({ isAdmin: z.boolean() });
 const quizNameSchema = z.object({ name: z.string().trim().min(1).max(200) });
 
@@ -186,10 +183,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'onboarding-required' }, 403);
 		}
 
-		if (!account.groupName) {
-			return c.json({ error: 'group-required' }, 403);
-		}
-
 		const displayName = user.firstName.trim() || account.displayName;
 		if (displayName !== account.displayName) {
 			db.update(accounts)
@@ -202,44 +195,57 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json({ ok: true });
 	});
 
-	app.get('/api/home', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+	app.get('/api/tours', (c) => {
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadHome(db, learner.account, learner.group));
+		return c.json(loadShowableTourList(db));
 	});
 
-	app.get('/api/sections', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+	app.get('/api/tours/:alias', (c) => {
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadSectionList(db, learner.account, learner.group));
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
+
+		return c.json(loadHome(db, account, tour));
+	});
+
+	app.get('/api/tours/:alias/sections', (c) => {
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
+
+		return c.json(loadSectionList(db, account, tour));
 	});
 
 	app.get('/api/quizzes', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadQuizList(db, learner.account.id));
+		return c.json(loadQuizList(db, account.id));
 	});
 
 	app.get('/api/quizzes/:code/blind-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = loadBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code')
 		});
 		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/blind-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = startBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -247,11 +253,11 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/blind-run/restart', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = restartBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -259,8 +265,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/quizzes/:code/blind-run/questions/:number', async (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const questionNumber = routeId(c.req.param('number'));
 		if (questionNumber === undefined) {
@@ -273,7 +279,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		const result = writeBlindReply(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			questionNumber,
 			choices: 'choices' in parsed.data ? parsed.data.choices : [],
@@ -283,11 +289,11 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/blind-run/finish', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = finishBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
@@ -295,22 +301,22 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/quizzes/:code/feedback-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = loadFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code')
 		});
 		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/feedback-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = startFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -318,8 +324,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/quizzes/:code/feedback-run/questions/:number', async (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const questionNumber = routeId(c.req.param('number'));
 		if (questionNumber === undefined) {
@@ -332,7 +338,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		const result = writeFeedbackReply(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			questionNumber,
 			choices: parsed.data.choices
@@ -341,41 +347,45 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/feedback-run/finish', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = finishFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
 		return finishRunResponse(c, result);
 	});
 
-	app.get('/api/runs/:kind', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+	app.get('/api/tours/:alias/runs/:kind', (c) => {
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const kind = c.req.param('kind');
-		if (!isGroupRunKind(kind)) {
+		if (!isTourRunKind(kind)) {
 			return c.json({ error: 'run-not-found' }, 404);
 		}
 
-		return c.json(
-			loadGroupRun(db, { accountId: learner.account.id, group: learner.group, kind })
-		);
+		return c.json(loadTourRun(db, { accountId: account.id, tourId: tour.id, kind }));
 	});
 
-	app.get('/api/sections/:number/cards', (c) => {
+	app.get('/api/tours/:alias/sections/:number/cards', (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const run = loadSectionRun(db, sectionNumber);
+		const run = loadSectionRun(db, tour.id, sectionNumber);
 		if (!run) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -383,9 +393,12 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(run);
 	});
 
-	app.post('/api/topics/:topicId/progress', async (c) => {
+	app.post('/api/tours/:alias/topics/:topicId/progress', async (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const topicId = routeId(c.req.param('topicId'));
 		if (topicId === undefined) {
@@ -399,6 +412,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 
 		const result = gradeTopic(db, {
 			accountId: account.id,
+			tourId: tour.id,
 			topicId,
 			gradedAt: config.now(),
 			verdicts: parsed.data.verdicts
@@ -501,29 +515,43 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			account: {
 				telegramId: account.telegramId,
 				displayName: account.displayName,
-				group: isGroup(account.groupName) ? account.groupName : null,
 				isAdmin: isAdminAccount(account, config)
 			}
 		});
 	});
 
-	app.get('/api/admin/dashboard', (c) => {
+	app.get('/api/admin/tours', (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
 
-		return c.json(loadDashboard(db));
+		return c.json(loadTourList(db));
 	});
 
-	app.get('/api/admin/sections/:number', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.get('/api/admin/tours/:alias', (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
+
+		return c.json(loadTourDetail(db, tour));
+	});
+
+	app.get('/api/admin/tours/:alias/sections', (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
+
+		const detail = loadTourDetail(db, tour);
+		return c.json({ sections: detail.sections, totalSections: detail.totalSections });
+	});
+
+	app.get('/api/admin/tours/:alias/sections/:number', (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const draft = loadSectionDraft(db, sectionNumber);
+		const draft = loadSectionDraft(db, tour.id, sectionNumber);
 		if (!draft) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -531,16 +559,16 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(draft);
 	});
 
-	app.get('/api/admin/topics/:topicId', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.get('/api/admin/tours/:alias/topics/:topicId', (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const topicId = routeId(c.req.param('topicId'));
 		if (topicId === undefined) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
 
-		const draft = loadTopicSectionDraft(db, topicId);
+		const draft = loadTopicSectionDraft(db, tour.id, topicId);
 		if (!draft) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
@@ -548,9 +576,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(draft);
 	});
 
-	app.post('/api/admin/sections/:number/review', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.post('/api/admin/tours/:alias/sections/:number/review', async (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -562,7 +590,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const stored = loadSectionDraft(db, sectionNumber);
+		const stored = loadSectionDraft(db, tour.id, sectionNumber);
 		if (!stored) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -574,9 +602,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(reviewSectionDraft(db, stored, parsed.data));
 	});
 
-	app.put('/api/admin/sections/:number', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.put('/api/admin/tours/:alias/sections/:number', async (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -588,7 +616,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const result = saveSectionDraft(db, sectionNumber, parsed.data);
+		const result = saveSectionDraft(db, tour.id, sectionNumber, parsed.data);
 
 		switch (result.status) {
 			case 'ok':
@@ -610,9 +638,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.put('/api/admin/sections/:number/order', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
+	app.put('/api/admin/tours/:alias/sections/:number/order', async (c) => {
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -624,7 +652,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-order' }, 400);
 		}
 
-		const result = reorderSectionTopics(db, sectionNumber, parsed.data.topicIds);
+		const result = reorderSectionTopics(db, tour.id, sectionNumber, parsed.data.topicIds);
 
 		switch (result.status) {
 			case 'ok':
@@ -636,63 +664,9 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.get('/api/admin/cohort', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		return c.json(loadCohort(db));
-	});
-
-	app.put('/api/admin/sections/:number/group', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const sectionNumber = routeId(c.req.param('number'));
-		if (sectionNumber === undefined) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		const parsed = sectionGroupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-group' }, 400);
-		}
-
-		const ok = assignSectionGroup(db, {
-			sectionNumber,
-			group: parsed.data.group
-		});
-		if (!ok) {
-			return c.json({ error: 'section-not-found' }, 404);
-		}
-
-		return c.json(loadCohort(db));
-	});
-
 	app.get('/api/admin/people', (c) => {
 		const denied = requireAdmin(c, db, config);
 		if (denied) return denied;
-
-		return c.json(loadPeople(db, config));
-	});
-
-	app.put('/api/admin/accounts/:telegramId/group', async (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const telegramId = routeId(c.req.param('telegramId'));
-		if (telegramId === undefined) {
-			return c.json({ error: 'account-not-found' }, 404);
-		}
-
-		const parsed = accountGroupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-group' }, 400);
-		}
-
-		const ok = moveAccountGroup(db, { telegramId, group: parsed.data.group });
-		if (!ok) {
-			return c.json({ error: 'account-not-found' }, 404);
-		}
 
 		return c.json(loadPeople(db, config));
 	});
@@ -900,20 +874,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 	});
 
-	app.post('/api/bot/group', async (c) => {
-		const parsed = groupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-request' }, 400);
-		}
-
-		const ok = chooseGroup(db, parsed.data);
-		if (!ok) {
-			return c.json({ error: 'onboarding-required' }, 404);
-		}
-
-		return c.json({ status: 'ready', group: parsed.data.group });
-	});
-
 	return app;
 }
 
@@ -935,19 +895,6 @@ function requireAccount(c: Context, db: SusaninDatabase, config: ApiConfig): Acc
 	return account ?? c.json({ error: 'unauthorized' }, 401);
 }
 
-/** A signed-in account that has chosen a group, or the refusal response. */
-function requireGroupedLearner(
-	c: Context,
-	db: SusaninDatabase,
-	config: ApiConfig
-): GroupedLearner | Response {
-	const account = requireAccount(c, db, config);
-	if (account instanceof Response) return account;
-	if (!isGroup(account.groupName)) return c.json({ error: 'group-required' }, 403);
-
-	return { account, group: account.groupName };
-}
-
 /**
  * The authorization gate for every admin data route. Hiding a screen is never
  * the control: a direct call without an admin session is refused here. Returns
@@ -960,6 +907,44 @@ function requireAdmin(c: Context, db: SusaninDatabase, config: ApiConfig): Respo
 		return c.json({ error: 'forbidden' }, 403);
 	}
 	return null;
+}
+
+/**
+ * The learner content gate for a Tour-scoped route: resolve the URL's exact
+ * Tour Alias only while the Tour is Showable. Unknown, wrong-case and hidden
+ * aliases all get the same 404.
+ */
+function requireShowableTour(
+	c: Context,
+	db: SusaninDatabase,
+	alias: string | undefined
+): StoredTour | Response {
+	const tour = alias === undefined ? undefined : resolveShowableTour(db, alias);
+	if (!tour) {
+		return c.json({ error: 'tour-not-found' }, 404);
+	}
+
+	return tour;
+}
+
+/**
+ * The admin content gate for a Tour-scoped route: require an admin session,
+ * then resolve the URL's exact Tour Alias. Returns the Tour or the refusal.
+ */
+function requireAdminTour(
+	c: Context,
+	db: SusaninDatabase,
+	config: ApiConfig
+): StoredTour | Response {
+	const denied = requireAdmin(c, db, config);
+	if (denied) return denied;
+
+	const tour = findTourByAlias(db, c.req.param('alias') ?? '');
+	if (!tour) {
+		return c.json({ error: 'tour-not-found' }, 404);
+	}
+
+	return tour;
 }
 
 /** The admin SPA's URL, with an optional login outcome the shell can explain. */

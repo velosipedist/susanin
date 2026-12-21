@@ -1,7 +1,6 @@
 import { confirmTypedProd } from '../confirm';
 import { exitOnHelp, reportUsageError } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
-import { ensureGroups } from '../db/groups';
 import {
 	databaseFileFor,
 	INSTANCE_FLAGS,
@@ -17,14 +16,14 @@ const USAGE = `Usage: pnpm db:init --dev|--prod [--wipe]
 
 ${INSTANCE_USAGE}
 
-Creates the database and schema if missing, applies every committed migration,
-and ensures the five Groups A–E. It installs no Tour content: no Sections,
-Topics, Fields or group→section assignments are created or imported. Rerunning
-is additive and idempotent.
+Creates the database and schema if missing and applies every committed
+migration. It installs no Tour content or seed rows: no Sections, Topics,
+Fields, Accounts or other data is created. Rerunning is additive and
+idempotent.
 
 Options:
   --wipe             Drop every user table, including the migration journal,
-                     re-run the migrations and recreate only Groups A–E. Dev
+                     re-run the migrations and leave an empty schema. Dev
                      never prompts; on prod, type "prod" to confirm the exact
                      destruction counts.
   --help             Show this message`;
@@ -77,15 +76,13 @@ async function main(argv: string[]): Promise<void> {
 		if (options.wipe) {
 			wipeDatabase(db);
 			console.log(`Wiped the ${options.instance} database and re-ran every committed migration.`);
-			ensureGroups(db);
 			console.log(
-				'Recreated the schema with only Groups A–E; no content, accounts or progress remains.'
+				'Recreated an empty schema; no content, accounts, progress or seed rows remain.'
 			);
 		} else {
-			ensureGroups(db);
 			console.log(`Initialized the ${options.instance} database: ${file}`);
 			console.log(
-				'Applied every committed migration and ensured Groups A–E; no content was installed.'
+				'Applied every committed migration; no content or seed rows were installed.'
 			);
 		}
 		console.log('');

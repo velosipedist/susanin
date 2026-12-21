@@ -3,9 +3,11 @@
 The admin app is a desktop web app for correcting Tour content, correcting Quiz
 content, and monitoring Quiz progress. This spec records the entity screens,
 edit rules, Quiz persist guard, and Quiz stats read model agreed in the December
-2026 design session. [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md)
-records the decisions; this file holds the concrete rules. The throwaway admin
-prototype is deferred to a separate session.
+2026 design session, plus the multi-Tour directory and Tour-scoped editor
+contracts from [ADR 0014](adr/0014-tour-entity-and-group-removal.md).
+[ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) records the
+entity-first and Quiz-guard decisions; this file holds the concrete rules. The
+throwaway admin prototype is deferred to a separate session.
 
 ## General rules
 
@@ -16,8 +18,9 @@ prototype is deferred to a separate session.
   only: no counts, no edit forms, and no inline detail panels.
 - Admin authorization is unchanged: every `/api/admin/*` capability stays
   enforced on the API, not by hiding a screen.
-- The admin app does not create or delete Tour content or Quiz content.
-  Installation owns lifecycle. Existing entities are read and edited only.
+- The admin app does not create or delete Tours, Tour content, or Quiz content.
+  It never renames a Tour or changes its Tour Alias; Tour installation owns
+  lifecycle. Existing entities are read and edited only.
 - Interactive UI keeps using the existing native HTML controls and
   typed-confirmation pattern. No new component library is adopted by this spec;
   the throwaway prototype, layout styling, and visual design details stay
@@ -27,9 +30,10 @@ prototype is deferred to a separate session.
 
 | Route | Screen |
 | --- | --- |
-| `/admin/` | Home directory: Sections, Quizzes, Learners |
-| `/admin/sections/[number]` | Section detail and its Topics |
-| `/admin/topics/[id]` | Topic detail |
+| `/admin/` | Home directory: Tours, Quizzes, Learners |
+| `/admin/tours/[alias]` | Tour detail and its Sections |
+| `/admin/tours/[alias]/sections/[number]` | Section detail and its Topics |
+| `/admin/tours/[alias]/topics/[id]` | Topic detail |
 | `/admin/quizzes/[code]` | Quiz overview, Questions, learner stats rows |
 | `/admin/quizzes/[code]/questions/[number]` | Question answer and Distractors editor |
 | `/admin/quizzes/[code]/learners/[telegramId]` | One learner's Quiz stats detail |
@@ -40,30 +44,35 @@ prototype is deferred to a separate session.
 
 ### Tour
 
-There is no Tour entity, no `tours` table, and no Tour screen. The Tour is the
-set of installed Sections shown on the home screen. ADR 0009 stays.
+Every installed Tour has a display name and a stable, case-sensitive Tour Alias.
+Installation owns Tour lifecycle, so the admin app has no Tour create, rename,
+alias-edit or delete UI or API. Admins see and edit every Tour, including hidden
+Tours that learners cannot open yet.
 
 ### Home tables
 
-- **Sections**: number, name, group select. The group select is the group
-  assignment operation and saves immediately. It never prompts about progress.
-  Select the name to open Section detail.
+- **Tours**: display name and Tour Alias. Every installed Tour is listed,
+  including hidden Tours. Select the name to open Tour detail.
 - **Quizzes**: display name, Quiz Code, and an Admin-touched indicator when
   the Quiz was edited in the admin app. Select the name to open Quiz detail.
-- **Learners**: display name and Group only. Every account with a Group is
-  listed. Select a learner to open the learner summary modal route.
+- **Learners**: display name only. Every Account is listed. Select a learner to
+  open the learner summary modal route.
 
 No topic counts, field counts, status badges, completion counts, or ratings
 appear on the home tables. They belong on detail screens.
 
+### Tour detail
+
+`/admin/tours/[alias]` shows the Tour's name and alias and lists its Sections in
+number order. Selecting a Section opens Section detail under the same Tour.
+
 ### Section detail
 
-- Main fields: Section number read-only, name editable, group select.
+- Main fields: Section number read-only, name editable.
 - Section rename saves without a progress prompt (ADR 0003).
-- Group assignment saves immediately and never prompts.
 - Topics are listed in route order. Drag reorder saves the new order
-  immediately through `PUT /api/admin/sections/:number/order`.
-- Selecting a Topic opens Topic detail.
+  immediately through `PUT /api/admin/tours/:alias/sections/:number/order`.
+- Selecting a Topic opens Topic detail under the same Tour.
 - There is no Add Topic control and no Delete Topic control.
 
 ### Topic detail
@@ -81,8 +90,8 @@ appear on the home tables. They belong on detail screens.
 
 The admin app removes:
 
-- `POST /api/admin/sections/:number/topics`
-- `DELETE /api/admin/topics/:topicId`
+- `POST /api/admin/tours/:alias/sections/:number/topics`
+- `DELETE /api/admin/tours/:alias/topics/:topicId`
 - the `appendTopic` and `deleteTopic` service functions and their conflict UI
 
 Topics arrive with Tour installation and are not created or deleted in the
@@ -90,9 +99,9 @@ admin app.
 
 ### People
 
-The existing People screen and its API endpoints stay unchanged: Telegram id,
-display name, group move, sections touched, and admin grant/revoke. ADR 0006
-stays. Moving a learner changes scope only; progress is untouched.
+The existing People screen and its API endpoints list every Account: Telegram
+id, display name, number of Sections touched (counting a Section in each Tour
+it belongs to), and admin grant/revoke.
 
 ## Quiz editing
 
@@ -168,10 +177,10 @@ is stored. Only the latest relevant runs are visible.
 
 ### Quiz detail learner rows
 
-Quiz detail lists every learner: every account with a Group, including those
-who have not started. Each row shows:
+Quiz detail lists every learner: every Account, including those who have not
+started. Each row shows:
 
-- learner display name and Group;
+- learner display name;
 - latest completed Blind Result: right, failed, total, and Rating;
 - current open Blind Run: answered and total, or none;
 - latest Feedback Run: right, wrong, total, or none.
@@ -212,10 +221,26 @@ stats detail. The summary shows no per-Question breakdown.
 
 ## Admin API surface
 
-Existing section, cohort, People, and account admin endpoints stay except the
-removed Topic create/delete routes. New admin routes need the usual
-`requireAdmin` gate:
+Every route needs the usual `requireAdmin` gate. Tour-scoped content routes
+resolve the exact, case-sensitive Tour Alias and return 404 for unknown or
+wrong-case aliases; hidden Tours are editable like any other. There are no Tour
+create, update or delete routes, no cohort assignment or move routes, and the
+old unkeyed `/api/admin/dashboard`, `/api/admin/sections/*` and
+`/api/admin/topics/*` routes are retired. Admin session, people, learner and
+Quiz payloads carry no obsolete cohort fields.
 
+- `GET /api/admin/tours` for every installed Tour, including hidden Tours, with
+  display name and Tour Alias.
+- `GET /api/admin/tours/:alias` for one Tour's name, alias and Section
+  summaries, and `GET /api/admin/tours/:alias/sections` for the Section
+  summaries alone.
+- `GET /api/admin/tours/:alias/sections/:number` and
+  `GET /api/admin/tours/:alias/topics/:topicId` for the Section and Topic
+  editors.
+- `POST /api/admin/tours/:alias/sections/:number/review`,
+  `PUT /api/admin/tours/:alias/sections/:number`, and
+  `PUT /api/admin/tours/:alias/sections/:number/order` for review, save with
+  Keep/Reset, and immediate reorder.
 - `GET /api/admin/quizzes` and `GET /api/admin/quizzes/:code` for the Quiz list,
   Quiz overview, Question list, and learner stats rows.
 - `GET /api/admin/quizzes/:code/questions/:number` for the Question editor.
@@ -225,9 +250,17 @@ removed Topic create/delete routes. New admin routes need the usual
   stats detail.
 - `GET /api/admin/learners` and `GET /api/admin/learners/:telegramId` for the
   home Learners table and learner summary modal.
+- `GET /api/admin/people` and `PUT /api/admin/accounts/:telegramId/admin` for
+  People and admin grants.
 
 ## Data model changes
 
+- Add a `tours` table with a unique case-sensitive Tour Alias and display name;
+  Sections belong to one Tour with number uniqueness per Tour, and Topics,
+  Fields, and Field States are Tour-scoped through them. Hidden Tours stay
+  stored and editable.
+- Remove the obsolete cohort schema and fields; onboarding is invite-only and
+  every Account appears in admin rosters.
 - Add a boolean `admin_touched` flag to `quizzes`, default false. Any admin save
   sets it; a confirmed `quiz:persist` clears it in the same transaction.
 - No new stats or history tables. Stats derive from existing Blind Run,
@@ -237,7 +270,9 @@ removed Topic create/delete routes. New admin routes need the usual
 
 - The throwaway admin prototype and UI styling.
 - Adopting a UI component library; existing native controls stay.
-- Creating or deleting Sections, Topics, Fields, Quizzes, or Questions.
+- Creating, renaming, changing the alias of, or deleting Tours; creating or
+  deleting Sections, Topics, Fields, Quizzes, or Questions.
+- Picking specific Tour Sections before starting Learn new or Repeat gaps.
 - Editing Question text, markers, Slot structure, or Question numbers.
 - Attempt history or aggregate across-learner question counts.
-- Moving learners or granting admin rights outside the existing People screen.
+- Granting admin rights outside the existing People screen.

@@ -32,7 +32,7 @@ removed Questions and are deleted when their snapshot becomes empty. A completed
 Blind Run that no longer covers every current Question gets a continuation open
 run carrying its surviving replies when the Account has no open run; the
 completed result stays until the continuation's first reply. Other Quizzes,
-Accounts, Group memberships and Tour content are kept. Every Slot and
+Accounts and Tour content are kept. Every Slot and
 choice must have exactly three Distractors; run
 pnpm quiz:parse:distractors --file <yaml> first to generate missing ones.
 Fresh installs and reset Questions get a deterministic stored Option order;

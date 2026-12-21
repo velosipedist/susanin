@@ -493,9 +493,7 @@
 			case 'signed-out':
 				return 'Your session has ended. Open Susanin from the bot again.';
 			case 'onboarding-required':
-				return 'Join the tour with the invite code in the bot, then choose your group.';
-			case 'group-required':
-				return 'Choose your group in the bot before opening Susanin.';
+				return 'Join Susanin with the invite code in the bot.';
 			default:
 				return 'That reply could not be saved. Try again in a moment.';
 		}

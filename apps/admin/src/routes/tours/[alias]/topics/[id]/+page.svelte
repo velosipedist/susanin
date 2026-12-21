@@ -12,8 +12,8 @@
 		type AdminSectionSaveBody,
 		type AdminSectionSaveResponse
 	} from '@susanin/shared';
-	import { parseRouteId, postApi, putApi, request } from '../../../lib/api';
-	import { sideLabel } from '../../../lib/sides';
+	import { parseRouteId, postApi, putApi, request } from '../../../../../lib/api';
+	import { sideLabel } from '../../../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -23,6 +23,7 @@
 		| { status: 'error'; message: string }
 		| {
 				status: 'ready';
+				alias: string;
 				draft: AdminSectionDraft;
 				topic: AdminDraftTopic;
 				review: AdminSectionReview | null;
@@ -38,22 +39,25 @@
 	let loadId = 0;
 
 	$effect(() => {
+		const alias = params.alias;
 		const topicParam = params.id;
-		void load(topicParam);
+		void load(alias, topicParam);
 	});
 
-	async function load(raw: string): Promise<void> {
+	async function load(alias: string, rawTopic: string): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
 		notice = '';
 
-		const topicId = parseRouteId(raw);
+		const topicId = parseRouteId(rawTopic);
 		if (topicId === undefined) {
 			view = { status: 'not-found' };
 			return;
 		}
 
-		const response = await request(`/api/admin/topics/${topicId}`);
+		const response = await request(
+			`/api/admin/tours/${encodeURIComponent(alias)}/topics/${topicId}`
+		);
 		if (id !== loadId) return;
 
 		if (!response) {
@@ -84,6 +88,7 @@
 
 		view = {
 			status: 'ready',
+			alias,
 			draft,
 			topic,
 			review: null,
@@ -132,7 +137,7 @@
 		notice = '';
 
 		const response = await postApi(
-			`/api/admin/sections/${current.draft.section.number}/review`,
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}/review`,
 			draftBody(current)
 		);
 		if (view !== current) return;
@@ -174,7 +179,10 @@
 		current.error = '';
 		notice = '';
 
-		const response = await putApi(`/api/admin/sections/${sectionNumber}`, body);
+		const response = await putApi(
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${sectionNumber}`,
+			body
+		);
 		if (view !== current) return;
 		current.busy = false;
 
@@ -223,8 +231,11 @@
 			.map((topic) => topic.previousName);
 	}
 
-	function sectionHref(sectionNumber: number): string {
-		return resolve('/sections/[number]', { number: String(sectionNumber) });
+	function sectionHref(alias: string, sectionNumber: number): string {
+		return resolve('/tours/[alias]/sections/[number]', {
+			alias,
+			number: String(sectionNumber)
+		});
 	}
 </script>
 
@@ -234,20 +245,24 @@
 	<section class="panel sign-in">
 		<h2>Topic not found</h2>
 		<p>This topic does not exist.</p>
-		<a class="button button-quiet" href={resolve('/')}>Back to Sections</a>
+		<a class="button button-quiet" href={resolve('/')}>Back to all Tours</a>
 	</section>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
 		<h2>Topic unavailable</h2>
 		<p>{view.message}</p>
-		<button class="button button-quiet" type="button" onclick={() => void load(params.id)}>
+		<button
+			class="button button-quiet"
+			type="button"
+			onclick={() => void load(params.alias, params.id)}
+		>
 			Retry
 		</button>
 	</section>
 {:else}
 	<p class="crumbs">
-		<a href={sectionHref(view.draft.section.number)}>
-			← Section {view.draft.section.number}: {view.draft.section.name}
+		<a href={sectionHref(view.alias, view.draft.section.number)}>
+			← {view.alias} · Section {view.draft.section.number}: {view.draft.section.name}
 		</a>
 	</p>
 
@@ -262,7 +277,7 @@
 	<section class="editor-panel" aria-labelledby="topic-heading">
 		<div class="editor-heading">
 			<div>
-				<p class="eyebrow">Topic</p>
+				<p class="eyebrow">Tour {view.alias} · Topic</p>
 				<h2 id="topic-heading">Topic {view.topic.id}</h2>
 			</div>
 		</div>
@@ -322,7 +337,7 @@
 			>
 				{view.busy ? 'Working…' : 'Review save…'}
 			</button>
-			<a class="button button-quiet" href={sectionHref(view.draft.section.number)}>
+			<a class="button button-quiet" href={sectionHref(view.alias, view.draft.section.number)}>
 				Back to section
 			</a>
 		</div>

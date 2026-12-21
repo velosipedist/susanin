@@ -1,55 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
 import {
 	buildRun,
 	selectedSectionNumbers,
 	stepRun,
-	type Group,
-	type GroupRunKind,
 	type Run,
-	type RunSectionInput
+	type RunSectionInput,
+	type TourRunKind
 } from '@susanin/shared';
-import { accounts, groupSections } from '../src/db/schema';
+import { accounts } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
 import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
 
-async function runFor(api: TestApi, cookie: string, kind: GroupRunKind): Promise<Run> {
-	const response = await api.app.request(`/api/runs/${kind}`, { headers: { cookie } });
+async function runFor(api: TestApi, cookie: string, kind: TourRunKind): Promise<Run> {
+	const response = await api.app.request(`/api/tours/HARTCO-2026/runs/${kind}`, {
+		headers: { cookie }
+	});
 	expect(response.status).toBe(200);
 	return (await response.json()) as Run;
 }
 
-/** The fixture gives each group one section; an admin move widens the scope. */
-function assignSectionsToGroup(api: TestApi, group: Group, sectionNumbers: number[]): void {
-	api.db
-		.update(groupSections)
-		.set({ groupName: group })
-		.where(inArray(groupSections.sectionNumber, sectionNumbers))
-		.run();
-}
-
-describe('group runs over HTTP', () => {
-	it('walks every group section in ascending order, continuing across boundaries', async () => {
+describe('whole-Tour runs over HTTP', () => {
+	it('walks every filled section in ascending order, continuing across boundaries', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8101);
-		assignSectionsToGroup(api, 'B', [3, 4]);
 
 		const run = await runFor(api, cookie, 'learn-new');
 
 		expect(run.kind).toBe('learn-new');
-		expect(run.cards.map((card) => card.section.number)).toEqual([2, 2, 3, 4]);
-		expect(run.cards[0].name).toBe('Invented Temple');
-		expect(run.cards[0].section).toEqual({ number: 2, name: 'Sample Old Town' });
-		expect(run.cards[2].section).toEqual({ number: 3, name: 'Made-up Hillside' });
-		expect(run.cards[2].topicCount).toBe(1);
-		expect(run.cards.some((card) => card.section.number === 1)).toBe(false);
+		expect(run.cards.map((card) => card.section.number)).toEqual([1, 1, 1, 2, 2, 3, 4, 5]);
+		expect(run.cards[0].name).toBe('Sample Ferry Pier');
+		expect(run.cards[0].section).toEqual({ number: 1, name: 'Example Waterfront' });
+		expect(run.cards[0].topicCount).toBe(3);
+		expect(run.cards[5].section).toEqual({ number: 3, name: 'Made-up Hillside' });
+		expect(run.cards[5].topicCount).toBe(1);
 		api.close();
 	});
 
-	it('selects only sections with an unlearned field and walks them whole', async () => {
+	it('selects every section with an unlearned field and walks them whole across the Tour', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8102);
-		assignSectionsToGroup(api, 'B', [3, 4]);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
 
 		writeTopicFieldStates(api.db, {
@@ -71,7 +60,7 @@ describe('group runs over HTTP', () => {
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
-		// A section outside the learner's group is never part of Repeat.
+		// A gap in the first section is part of Repeat too.
 		writeTopicFieldStates(api.db, {
 			accountId,
 			topicId: topicIn(api, 1, 1).id,
@@ -82,7 +71,7 @@ describe('group runs over HTTP', () => {
 		const run = await runFor(api, cookie, 'repeat-gaps');
 
 		expect(run.kind).toBe('repeat-gaps');
-		expect(run.cards.map((card) => card.section.number)).toEqual([3, 4]);
+		expect(run.cards.map((card) => card.section.number)).toEqual([1, 1, 1, 3, 4]);
 		api.close();
 	});
 
@@ -99,11 +88,13 @@ describe('group runs over HTTP', () => {
 	it('rejects readers without a session and unknown run kinds', async () => {
 		const api = createTestApi();
 
-		const anonymous = await api.app.request('/api/runs/learn-new');
+		const anonymous = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new');
 		expect(anonymous.status).toBe(401);
 
 		const cookie = await cookieForLearner(api, 8104);
-		const unknown = await api.app.request('/api/runs/single-section', { headers: { cookie } });
+		const unknown = await api.app.request('/api/tours/HARTCO-2026/runs/single-section', {
+			headers: { cookie }
+		});
 		expect(unknown.status).toBe(404);
 		api.close();
 	});

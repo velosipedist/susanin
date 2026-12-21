@@ -64,7 +64,7 @@
 	function loginErrorMessage(code: string | null): string {
 		switch (code) {
 			case 'not-invited':
-				return 'This Telegram account has not joined the tour yet. Use the invite code in the bot first.';
+				return 'This Telegram account has not joined Susanin yet. Use the invite code in the bot first.';
 			case 'login-failed':
 				return 'Telegram sign-in did not complete. Try again.';
 			case 'login-unavailable':
@@ -87,14 +87,11 @@
 			<h1>Tour content admin</h1>
 		</div>
 		{#if view.status === 'ready'}
-			<nav class="top-nav" aria-label="Admin sections">
-				<a href={resolve('/')}>Sections</a>
+			<nav class="top-nav" aria-label="Admin directory">
+				<a href={resolve('/')}>Directory</a>
 				<a href={resolve('/people')}>People</a>
 				<span class="account-label">
 					Signed in as <strong>{view.account.displayName}</strong>
-					{#if view.account.group}
-						· Group {view.account.group}
-					{/if}
 				</span>
 			</nav>
 		{/if}
@@ -108,7 +105,7 @@
 		<p class="muted">Checking your session…</p>
 	{:else if view.status === 'signed-out'}
 		<section class="panel sign-in">
-			<h2>Sign in to correct the tour</h2>
+			<h2>Sign in to correct Tours</h2>
 			<p>
 				Admins sign in with their Telegram account. Editing happens here on a desktop browser;
 				learning stays in the Mini App.

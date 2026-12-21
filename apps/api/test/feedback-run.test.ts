@@ -604,7 +604,7 @@ describe('Feedback Run over HTTP', () => {
 		api.close();
 	});
 
-	it('requires the grouped learner session and reports unknown Quizzes', async () => {
+	it('requires a signed-in Account and reports unknown Quizzes', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
 
@@ -623,6 +623,10 @@ describe('Feedback Run over HTTP', () => {
 			expect(await response.json()).toEqual({ error: 'unauthorized' });
 		}
 
+		const notOnboarded = await signIn(api, { telegramId: 8507, firstName: 'Mei' });
+		expect(notOnboarded.response.status).toBe(403);
+		expect(await notOnboarded.response.json()).toEqual({ error: 'onboarding-required' });
+
 		const cookie = await cookieForLearner(api, 8506);
 		const unknown = await api.app.request('/api/quizzes/no-such-quiz/feedback-run', {
 			method: 'POST',
@@ -631,23 +635,12 @@ describe('Feedback Run over HTTP', () => {
 		expect(unknown.status).toBe(404);
 		expect(await unknown.json()).toEqual({ error: 'quiz-not-found' });
 
-		await onboardLearner(api, { telegramId: 8507, firstName: 'Mei', group: 'B' });
-		const { cookie: ungroupedCookie } = await signIn(api, {
-			telegramId: 8507,
-			firstName: 'Mei'
-		});
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8507))
-			.run();
-
-		const grouped = await api.app.request(`/api/quizzes/${QUIZ}/feedback-run`, {
+		const available = await api.app.request(`/api/quizzes/${QUIZ}/feedback-run`, {
 			method: 'POST',
-			headers: { cookie: ungroupedCookie }
+			headers: { cookie }
 		});
-		expect(grouped.status).toBe(403);
-		expect(await grouped.json()).toEqual({ error: 'group-required' });
+		expect(available.status).toBe(409);
+		expect(await available.json()).toEqual({ error: 'feedback-unavailable' });
 		api.close();
 	});
 });

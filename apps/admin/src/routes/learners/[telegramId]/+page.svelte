@@ -136,9 +136,7 @@
 				Retry
 			</button>
 		{:else}
-			<p class="muted modal-meta">
-				Telegram id {view.summary.learner.telegramId} · Group {view.summary.learner.group}
-			</p>
+			<p class="muted modal-meta">Telegram id {view.summary.learner.telegramId}</p>
 
 			{#if view.summary.quizzes.length === 0}
 				<p class="topic-empty">No quizzes installed yet.</p>

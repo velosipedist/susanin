@@ -29,15 +29,14 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
 }
 
 async function draftFor(api: TestApi, cookie: string, section = 1): Promise<AdminSectionDraft> {
-	const response = await api.app.request(`/api/admin/sections/${section}`, {
+	const response = await api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}`, {
 		headers: { cookie }
 	});
 	expect(response.status).toBe(200);
@@ -54,7 +53,7 @@ async function review(
 	section: number,
 	draft: AdminSectionDraft
 ): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}/review`, {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}/review`, {
 		method: 'POST',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify(bodyFor(draft))
@@ -68,7 +67,7 @@ async function save(
 	draft: AdminSectionDraft,
 	resetProgress?: boolean
 ): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}`, {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}`, {
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({
@@ -80,7 +79,7 @@ async function save(
 
 /** Grades every gradeable field of one section-1 topic as a complete card, through the learner route. */
 async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number): Promise<void> {
-	const cards = await api.app.request('/api/sections/1/cards', {
+	const cards = await api.app.request('/api/tours/HARTCO-2026/sections/1/cards', {
 		headers: { cookie: learnerCookie }
 	});
 	expect(cards.status).toBe(200);
@@ -89,11 +88,14 @@ async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number):
 	expect(card).toBeDefined();
 
 	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
-		method: 'POST',
-		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-		body: JSON.stringify({ verdicts })
-	});
+	const response = await api.app.request(
+		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
+		{
+			method: 'POST',
+			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ verdicts })
+		}
+	);
 	expect(response.status).toBe(200);
 }
 
@@ -123,10 +125,12 @@ describe('loading a section into the editor', () => {
 	it('refuses a section that does not exist and a non-admin caller', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerCookie = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learnerCookie = await cookieForLearner(api, LEARNER_ONE);
 
-		const missing = await api.app.request('/api/admin/sections/99', { headers: { cookie } });
-		const forbidden = await api.app.request('/api/admin/sections/1', {
+		const missing = await api.app.request('/api/admin/tours/HARTCO-2026/sections/99', {
+			headers: { cookie }
+		});
+		const forbidden = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
 			headers: { cookie: learnerCookie }
 		});
 
@@ -281,7 +285,9 @@ describe('saving a section draft', () => {
 		const response = await save(api, cookie, 1, draft);
 		expect(response.status).toBe(200);
 
-		const cards = await api.app.request('/api/sections/1/cards', { headers: { cookie } });
+		const cards = await api.app.request('/api/tours/HARTCO-2026/sections/1/cards', {
+			headers: { cookie }
+		});
 		const run = (await cards.json()) as SectionRun;
 		const firstCard = run.cards.find((card) => card.id === first.id);
 		expect(firstCard?.fields.map((field) => field.key)).toEqual(['when', 'where', 'how']);
@@ -333,8 +339,8 @@ describe('refusing a save that would invalidate progress', () => {
 		const draft = await draftFor(api, cookie);
 		const first = draft.topics[0];
 
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		await gradeTopic(api, learnerOne, first.id);
 		await gradeTopic(api, learnerTwo, first.id);
 
@@ -375,7 +381,7 @@ describe('refusing a save that would invalidate progress', () => {
 		const graded = draft.topics[0];
 		const untouched = draft.topics[1];
 
-		const learner = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learner = await cookieForLearner(api, LEARNER_ONE);
 		await gradeTopic(api, learner, graded.id);
 
 		untouched.fields[2].text = 'A corrected where';
@@ -402,8 +408,8 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('writes the change on Keep and leaves every field state untouched', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		const draft = await draftFor(api, cookie);
 		await gradeTopic(api, learnerOne, draft.topics[0].id);
 		await gradeTopic(api, learnerTwo, draft.topics[0].id);
@@ -421,8 +427,8 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('writes the change on Reset and clears only the affected topics for every learner', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		const draft = await draftFor(api, cookie);
 		const affected = draft.topics[0];
 		const unaffected = draft.topics[1];
@@ -453,7 +459,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('never prompts for a reorder, side change or section rename', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learner = await cookieForLearner(api, LEARNER_ONE);
 		const draft = await draftFor(api, cookie);
 		await gradeTopic(api, learner, draft.topics[0].id);
 
@@ -477,7 +483,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 		const draft = await draftFor(api, cookie);
 		draft.topics[0].fields[0].text = `${draft.topics[0].fields[0].text} corrected`;
 
-		const response = await api.app.request('/api/admin/sections/1', {
+		const response = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
 			method: 'PUT',
 			headers: { cookie, 'content-type': 'application/json' },
 			body: JSON.stringify({ ...bodyFor(draft), resetProgress: 'yes' })

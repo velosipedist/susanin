@@ -1,9 +1,8 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GROUPS } from '@susanin/shared';
 import Database from 'better-sqlite3';
-import { getTableName, is } from 'drizzle-orm';
+import { getTableName, is, sql } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -18,9 +17,24 @@ export type DatabaseHandle = {
 
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
+/**
+ * Runs `work` with SQLite foreign-key enforcement suspended and restores it
+ * afterwards. SQLite ignores PRAGMA changes inside a transaction, so the
+ * transaction must run inside `work`; this lets schema rebuilds drop and
+ * recreate tables without cascading into rows owned by other tables.
+ */
+export function withForeignKeysDisabled(db: SusaninDatabase, work: () => void): void {
+	db.run(sql`PRAGMA foreign_keys = OFF`);
+	try {
+		work();
+	} finally {
+		db.run(sql`PRAGMA foreign_keys = ON`);
+	}
+}
+
 /** Applies every committed migration; shared by opening and the explicit wipe. */
 export function applyMigrations(db: SusaninDatabase): void {
-	migrate(db, { migrationsFolder });
+	withForeignKeysDisabled(db, () => migrate(db, { migrationsFolder }));
 }
 
 /**
@@ -96,10 +110,10 @@ function readNameSet(sqlite: Database.Database, query: string): Set<string> {
 }
 
 /**
- * Reads a database file read-only to prove the schema and Groups exist before
- * a command opens a write handle. A missing file stays missing; an empty or
- * partially initialized file stays untouched instead of being migrated by the
- * readiness check itself. Readiness is recomputed on every call, never stored.
+ * Reads a database file read-only to prove the schema exists before a command
+ * opens a write handle. A missing file stays missing; an empty or partially
+ * initialized file stays untouched instead of being migrated by the readiness
+ * check itself. Readiness is recomputed on every call, never stored.
  */
 export function databaseReadiness(file: string): DatabaseReadiness {
 	if (!existsSync(file)) return { status: 'missing' };
@@ -124,15 +138,6 @@ export function databaseReadiness(file: string): DatabaseReadiness {
 			return {
 				status: 'uninitialized',
 				reason: `the schema is incomplete (missing ${missingTables.join(', ')})`
-			};
-		}
-
-		const storedGroups = readNameSet(sqlite, 'SELECT name FROM groups');
-		const missingGroups = GROUPS.filter((group) => !storedGroups.has(group));
-		if (missingGroups.length > 0) {
-			return {
-				status: 'uninitialized',
-				reason: `Groups ${missingGroups.join(', ')} are missing`
 			};
 		}
 

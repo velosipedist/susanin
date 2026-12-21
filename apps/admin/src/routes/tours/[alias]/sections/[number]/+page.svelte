@@ -1,18 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
-	import {
-		GROUPS,
-		isGroup,
-		type AdminCohortResponse,
-		type AdminSectionDraft,
-		type AdminSectionOrderResponse,
-		type AdminSectionSaveResponse,
-		type Group
+	import type {
+		AdminSectionDraft,
+		AdminSectionOrderResponse,
+		AdminSectionSaveResponse
 	} from '@susanin/shared';
-	import { parseRouteId, putApi, request } from '../../../lib/api';
-	import { sectionGroup } from '../../../lib/cohort';
-	import { sideLabel } from '../../../lib/sides';
+	import { parseRouteId, putApi, request } from '../../../../../lib/api';
+	import { sideLabel } from '../../../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -20,7 +15,7 @@
 		| { status: 'loading' }
 		| { status: 'not-found' }
 		| { status: 'error'; message: string }
-		| { status: 'ready'; draft: AdminSectionDraft; group: Group | null; busy: boolean };
+		| { status: 'ready'; alias: string; draft: AdminSectionDraft; busy: boolean };
 
 	let view = $state<State>({ status: 'loading' });
 	let draggedTopicId = $state<number | null>(null);
@@ -28,28 +23,28 @@
 	let loadId = 0;
 
 	$effect(() => {
+		const alias = params.alias;
 		const sectionParam = params.number;
-		void load(sectionParam);
+		void load(alias, sectionParam);
 	});
 
-	async function load(raw: string): Promise<void> {
+	async function load(alias: string, rawSection: string): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
 		notice = null;
 
-		const sectionNumber = parseRouteId(raw);
+		const sectionNumber = parseRouteId(rawSection);
 		if (sectionNumber === undefined) {
 			view = { status: 'not-found' };
 			return;
 		}
 
-		const [draftResponse, cohortResponse] = await Promise.all([
-			request(`/api/admin/sections/${sectionNumber}`),
-			request('/api/admin/cohort')
-		]);
+		const draftResponse = await request(
+			`/api/admin/tours/${encodeURIComponent(alias)}/sections/${sectionNumber}`
+		);
 		if (id !== loadId) return;
 
-		if (!draftResponse || !cohortResponse) {
+		if (!draftResponse) {
 			view = {
 				status: 'error',
 				message: 'The admin API could not be reached. Try again in a moment.'
@@ -62,19 +57,18 @@
 			return;
 		}
 
-		if (!draftResponse.ok || !cohortResponse.ok) {
+		if (!draftResponse.ok) {
 			view = { status: 'error', message: 'Could not load this section. Try again.' };
 			return;
 		}
 
 		const draft = (await draftResponse.json()) as AdminSectionDraft;
-		const cohort = (await cohortResponse.json()) as AdminCohortResponse;
 		if (id !== loadId) return;
 
 		view = {
 			status: 'ready',
+			alias,
 			draft,
-			group: sectionGroup(cohort, sectionNumber),
 			busy: false
 		};
 	}
@@ -90,10 +84,13 @@
 		}
 
 		current.busy = true;
-		const response = await putApi(`/api/admin/sections/${current.draft.section.number}`, {
-			name: current.draft.section.name,
-			topics: current.draft.topics
-		});
+		const response = await putApi(
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}`,
+			{
+				name: current.draft.section.name,
+				topics: current.draft.topics
+			}
+		);
 		if (view !== current) return;
 		current.busy = false;
 
@@ -115,28 +112,6 @@
 		if (view !== current) return;
 		current.draft = saved.draft;
 		notice = { tone: 'ok', text: `Section ${current.draft.section.number} saved.` };
-	}
-
-	async function assignSectionGroup(value: string): Promise<void> {
-		const current = view;
-		if (current.status !== 'ready') return;
-
-		const group = isGroup(value) ? value : null;
-		notice = null;
-		const response = await putApi(`/api/admin/sections/${current.draft.section.number}/group`, {
-			group
-		});
-		if (view !== current) return;
-
-		if (!response || !response.ok) {
-			notice = { tone: 'error', text: 'Could not assign this section. Try again.' };
-			return;
-		}
-
-		const cohort = (await response.json()) as AdminCohortResponse;
-		if (view !== current) return;
-		current.group = sectionGroup(cohort, current.draft.section.number);
-		notice = { tone: 'ok', text: 'Section group saved.' };
 	}
 
 	function startTopicDrag(event: DragEvent, topicId: number): void {
@@ -182,7 +157,7 @@
 		notice = null;
 
 		const response = await putApi(
-			`/api/admin/sections/${current.draft.section.number}/order`,
+			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}/order`,
 			{ topicIds: next.map((topic) => topic.id) }
 		);
 		if (view !== current) return;
@@ -207,19 +182,25 @@
 	<section class="panel sign-in">
 		<h2>Section not found</h2>
 		<p>This section does not exist.</p>
-		<a class="button button-quiet" href={resolve('/')}>Back to Sections</a>
+		<a class="button button-quiet" href={resolve('/')}>Back to all Tours</a>
 	</section>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
 		<h2>Section unavailable</h2>
 		<p>{view.message}</p>
-		<button class="button button-quiet" type="button" onclick={() => void load(params.number)}>
+		<button
+			class="button button-quiet"
+			type="button"
+			onclick={() => void load(params.alias, params.number)}
+		>
 			Retry
 		</button>
 	</section>
 {:else}
 	<p class="crumbs">
-		<a href={resolve('/')}>← All Sections</a>
+		<a href={resolve('/tours/[alias]', { alias: view.alias })}>
+			← {view.alias} Sections
+		</a>
 	</p>
 
 	{#if notice}
@@ -229,7 +210,7 @@
 	<section class="editor-panel" aria-labelledby="section-heading">
 		<div class="editor-heading">
 			<div>
-				<p class="eyebrow">Section</p>
+				<p class="eyebrow">Tour {view.alias} · Section</p>
 				<h2 id="section-heading">Section {view.draft.section.number}</h2>
 			</div>
 		</div>
@@ -242,20 +223,6 @@
 			<label class="section-name">
 				<span>Section name</span>
 				<input type="text" bind:value={view.draft.section.name} maxlength="200" />
-			</label>
-			<label class="section-name">
-				<span>Group</span>
-				<select
-					class="group-select"
-					aria-label={`Group for section ${view.draft.section.number}`}
-					value={view.group ?? ''}
-					onchange={(event) => void assignSectionGroup(event.currentTarget.value)}
-				>
-					<option value="">Unassigned</option>
-					{#each GROUPS as group (group)}
-						<option value={group}>{group}</option>
-					{/each}
-				</select>
 			</label>
 		</div>
 
@@ -305,7 +272,10 @@
 						<span class="topic-order">{topicIndex + 1}</span>
 						<a
 							class="name-link"
-							href={resolve('/topics/[id]', { id: String(topic.id) })}
+							href={resolve('/tours/[alias]/topics/[id]', {
+								alias: view.alias,
+								id: String(topic.id)
+							})}
 						>
 							{topic.name}
 						</a>

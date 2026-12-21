@@ -2,10 +2,11 @@
 # Every name and fact here is invented; none of it is verified Tour material.
 # Real content lives in gitignored _local/content.yaml and is never committed.
 # The shape is specified in docs/content-format.md.
+tour_alias: HARTCO-2026
+name: HARTCO-2026
 sections:
   - number: 1
     name: Example Waterfront
-    group: A
     topics:
       - name: Sample Ferry Pier
         side: left
@@ -48,7 +49,6 @@ sections:
           how: {}
   - number: 2
     name: Sample Old Town
-    group: B
     topics:
       - name: Invented Temple
         side: supplementary
@@ -81,7 +81,6 @@ sections:
             text: Enter through the example arcade on the left.
   - number: 3
     name: Made-up Hillside
-    group: C
     topics:
       - name: Fictional Lookout
         side: right
@@ -96,7 +95,6 @@ sections:
           how: {}
   - number: 4
     name: Imaginary Bay
-    group: D
     topics:
       - name: Sample Beach
         side: left
@@ -115,7 +113,6 @@ sections:
             notApplicable: true
   - number: 5
     name: Pretend Village
-    group: E
     topics:
       - name: Example Heritage House
         side: supplementary

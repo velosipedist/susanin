@@ -4,7 +4,7 @@ import { loadConfig, type ApiConfig } from './config';
 import { openDatabase } from './db';
 
 const config = loadConfigOrExit();
-// The API only opens and migrates; db:init provisions the structure.
+// The API only opens and migrates; db:init provisions the schema.
 const { db, close } = openDatabase(config.databaseFile);
 
 const app = createApp({ db, config });

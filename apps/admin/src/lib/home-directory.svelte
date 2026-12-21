@@ -1,28 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import {
-		GROUPS,
-		isGroup,
-		type AdminCohortResponse,
-		type AdminLearnerListResponse,
-		type AdminQuizListResponse
+	import type {
+		AdminLearnerListResponse,
+		AdminQuizListResponse,
+		AdminTourListResponse
 	} from '@susanin/shared';
-	import { putApi, request } from './api';
-	import { sectionGroup } from './cohort';
+	import { request } from './api';
 
 	type State =
 		| { status: 'loading' }
 		| { status: 'error'; message: string }
 		| {
 				status: 'ready';
-				cohort: AdminCohortResponse;
+				tourList: AdminTourListResponse;
 				quizList: AdminQuizListResponse;
 				learnerList: AdminLearnerListResponse;
 		  };
 
 	let view = $state<State>({ status: 'loading' });
-	let actionMessage = $state('');
 
 	onMount(() => {
 		void load();
@@ -30,16 +26,16 @@
 
 	async function load(): Promise<void> {
 		view = { status: 'loading' };
-		const [cohortResponse, quizzesResponse, learnersResponse] = await Promise.all([
-			request('/api/admin/cohort'),
+		const [toursResponse, quizzesResponse, learnersResponse] = await Promise.all([
+			request('/api/admin/tours'),
 			request('/api/admin/quizzes'),
 			request('/api/admin/learners')
 		]);
 		if (
-			!cohortResponse ||
+			!toursResponse ||
 			!quizzesResponse ||
 			!learnersResponse ||
-			!cohortResponse.ok ||
+			!toursResponse.ok ||
 			!quizzesResponse.ok ||
 			!learnersResponse.ok
 		) {
@@ -47,36 +43,15 @@
 			return;
 		}
 
-		const cohort = (await cohortResponse.json()) as AdminCohortResponse;
+		const tourList = (await toursResponse.json()) as AdminTourListResponse;
 		const quizList = (await quizzesResponse.json()) as AdminQuizListResponse;
 		const learnerList = (await learnersResponse.json()) as AdminLearnerListResponse;
-		view = { status: 'ready', cohort, quizList, learnerList };
-	}
-
-	async function assignSectionGroup(sectionNumber: number, value: string): Promise<void> {
-		const current = view;
-		if (current.status !== 'ready') return;
-
-		const group = isGroup(value) ? value : null;
-		const response = await putApi(`/api/admin/sections/${sectionNumber}/group`, { group });
-		if (!response || !response.ok) {
-			actionMessage = `Could not assign section ${sectionNumber}. Try again.`;
-			return;
-		}
-
-		actionMessage = '';
-		const cohort = (await response.json()) as AdminCohortResponse;
-		if (view !== current) return;
-		current.cohort = cohort;
+		view = { status: 'ready', tourList, quizList, learnerList };
 	}
 </script>
 
-{#if actionMessage}
-	<p class="notice notice-error" role="alert">{actionMessage}</p>
-{/if}
-
 {#if view.status === 'loading'}
-	<p class="muted">Loading sections, quizzes and learners…</p>
+	<p class="muted">Loading tours, quizzes and learners…</p>
 {:else if view.status === 'error'}
 	<section class="panel sign-in">
 		<h2>Admin directory unavailable</h2>
@@ -86,46 +61,26 @@
 		</button>
 	</section>
 {:else}
-	<section class="table-panel" aria-labelledby="sections-heading">
+	<section class="table-panel" aria-labelledby="tours-heading">
 		<div class="table-heading">
-			<h2 id="sections-heading">Sections</h2>
+			<h2 id="tours-heading">Tours</h2>
 		</div>
 		<table>
 			<thead>
 				<tr>
-					<th class="number" scope="col">#</th>
-					<th scope="col">Section</th>
-					<th scope="col">Group</th>
+					<th scope="col">Tour</th>
+					<th scope="col">Tour Alias</th>
 				</tr>
 			</thead>
 			<tbody>
-				{#each view.cohort.sections as section (section.number)}
+				{#each view.tourList.tours as tour (tour.alias)}
 					<tr>
-						<td class="number">{section.number}</td>
 						<td class="name">
-							<a
-								class="name-link"
-								href={resolve('/sections/[number]', {
-									number: String(section.number)
-								})}
-							>
-								{section.name}
+							<a class="name-link" href={resolve('/tours/[alias]', { alias: tour.alias })}>
+								{tour.name}
 							</a>
 						</td>
-						<td>
-							<select
-								class="group-select"
-								aria-label={`Group for section ${section.number}`}
-								value={sectionGroup(view.cohort, section.number) ?? ''}
-								onchange={(event) =>
-									void assignSectionGroup(section.number, event.currentTarget.value)}
-							>
-								<option value="">Unassigned</option>
-								{#each GROUPS as group (group)}
-									<option value={group}>{group}</option>
-								{/each}
-							</select>
-						</td>
+						<td><code>{tour.alias}</code></td>
 					</tr>
 				{/each}
 			</tbody>
@@ -174,7 +129,6 @@
 			<thead>
 				<tr>
 					<th scope="col">Learner</th>
-					<th scope="col">Group</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -190,7 +144,6 @@
 								{learner.displayName}
 							</a>
 						</td>
-						<td>{learner.group}</td>
 					</tr>
 				{/each}
 			</tbody>

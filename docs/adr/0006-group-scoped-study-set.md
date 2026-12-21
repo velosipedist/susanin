@@ -1,9 +1,10 @@
 # A learner studies a group's five sections, not an arbitrary selection
 
-_Amended by ADR-0009: the initial group→section map is bootstrapped at Tour
-installation by dividing all detected sections evenly across A–E in number
-order; the admin app owns every later change, and no fixed 25-section
-assignment lives in code._
+_Superseded by [ADR 0014](0014-tour-entity-and-group-removal.md): Groups,
+group-scoped study, Group onboarding, Group→Section assignment and Group moves
+are removed. Every onboarded Account studies all learnable Sections of every
+Showable Tour, and onboarding is invite-only. The earlier ADR 0009 group-map
+bootstrap described below is removed as well._
 
 Every account belongs to one of five groups (A–E), chosen once in the bot after the invite code. Each group holds a set of sections assigned in the admin app, and a section belongs to at most one group. Scope is derived from the group rather than typed in by the learner, the two study buttons draw only from the group's sections, and the Sections list can be widened to every filled section for targeted work.
 

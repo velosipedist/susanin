@@ -11,9 +11,7 @@ export function statusMessage(status: LoadStatus | null, loading: string): strin
 
 	switch (status) {
 		case 'onboarding-required':
-			return 'Join the tour with the invite code in the bot, then choose your group.';
-		case 'group-required':
-			return 'Choose your group in the bot before opening Susanin.';
+			return 'Join Susanin with the invite code in the bot.';
 		case 'signed-out':
 			return 'Open Susanin from the Telegram bot to sign in.';
 		case 'ready':

@@ -7,12 +7,12 @@ import { sections, topicFields, topics } from './schema';
 /** Any write surface shared by a database and its transaction. */
 export type ContentWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'update'>;
 
-/** Upserts one Section row by number; the file's name wins. */
-export function upsertSection(tx: ContentWriter, section: ContentSection): void {
+/** Upserts one Section row by Tour and number; the file's name wins. */
+export function upsertSection(tx: ContentWriter, tourId: number, section: ContentSection): void {
 	tx.insert(sections)
-		.values({ number: section.number, name: section.name })
+		.values({ tourId, number: section.number, name: section.name })
 		.onConflictDoUpdate({
-			target: sections.number,
+			target: [sections.tourId, sections.number],
 			set: { name: section.name }
 		})
 		.run();
@@ -22,11 +22,16 @@ export function upsertSection(tx: ContentWriter, section: ContentSection): void 
  * Inserts one Section's Topics in array order. The six-row trigger supplies each
  * Topic's Fields, which are then written with its text and not-applicable flag.
  */
-export function insertSectionTopics(tx: ContentWriter, section: ContentSection): void {
+export function insertSectionTopics(
+	tx: ContentWriter,
+	tourId: number,
+	section: ContentSection
+): void {
 	for (const [index, topic] of section.topics.entries()) {
 		const inserted = tx
 			.insert(topics)
 			.values({
+				tourId,
 				sectionNumber: section.number,
 				position: index + 1,
 				name: topic.name,

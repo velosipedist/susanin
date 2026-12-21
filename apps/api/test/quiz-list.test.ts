@@ -24,13 +24,7 @@ import {
 } from '../src/db/schema';
 import { parseQuiz } from '../src/quiz/format';
 import { persistQuiz } from '../src/quiz/persist';
-import {
-	cookieForLearner,
-	createTestApi,
-	onboardLearner,
-	signIn,
-	type TestApi
-} from './helpers';
+import { cookieForLearner, createTestApi, signIn, type TestApi } from './helpers';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
 
@@ -591,54 +585,47 @@ describe('Quiz list over HTTP', () => {
 		api.close();
 	});
 
-	it('shows every Quiz to every Group while Ratings stay per learner', async () => {
+	it('shows every Quiz to every learner while Ratings stay per learner', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
-		const groupA = await cookieForLearner(api, 8308, 'A');
-		const groupB = await cookieForLearner(api, 8309, 'B');
+		const firstLearner = await cookieForLearner(api, 8308);
+		const secondLearner = await cookieForLearner(api, 8309);
 		addCompletedBlindResult(api, {
 			quizCode: 'sample-general-history',
 			accountId: accountIdFor(api, 8309)
 		});
 
-		const listA = await listFor(api, groupA);
-		const listB = await listFor(api, groupB);
+		const firstList = await listFor(api, firstLearner);
+		const secondList = await listFor(api, secondLearner);
 
-		expect(listA.quizzes.map((quiz) => quiz.code)).toEqual(['sample-general-history']);
-		expect(listB.quizzes.map((quiz) => quiz.code)).toEqual(['sample-general-history']);
-		expect(listA.quizzes[0].rating).toBeNull();
-		expect(listB.quizzes[0].rating).toBe(75);
+		expect(firstList.quizzes.map((quiz) => quiz.code)).toEqual(['sample-general-history']);
+		expect(secondList.quizzes.map((quiz) => quiz.code)).toEqual(['sample-general-history']);
+		expect(firstList.quizzes[0].rating).toBeNull();
+		expect(secondList.quizzes[0].rating).toBe(75);
 		api.close();
 	});
 
-	it('requires the same grouped learner session as the home route', async () => {
+	it('requires a signed-in Account on the Quiz and home routes', async () => {
 		const api = createTestApi();
 
 		const anonymous = await api.app.request('/api/quizzes');
-		const anonymousHome = await api.app.request('/api/home');
+		const anonymousHome = await api.app.request('/api/tours/HARTCO-2026');
 		expect(anonymous.status).toBe(401);
 		expect(await anonymous.json()).toEqual({ error: 'unauthorized' });
 		expect(anonymousHome.status).toBe(401);
 		expect(await anonymousHome.json()).toEqual({ error: 'unauthorized' });
 
-		const ungrouped = await signIn(api, { telegramId: 8310, firstName: 'Mei' });
-		expect(ungrouped.response.status).toBe(403);
-		expect(await ungrouped.response.json()).toEqual({ error: 'onboarding-required' });
+		const notOnboarded = await signIn(api, { telegramId: 8310, firstName: 'Mei' });
+		expect(notOnboarded.response.status).toBe(403);
+		expect(await notOnboarded.response.json()).toEqual({ error: 'onboarding-required' });
 
-		await onboardLearner(api, { telegramId: 8311, firstName: 'Mei', group: 'B' });
-		const { cookie } = await signIn(api, { telegramId: 8311, firstName: 'Mei' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8311))
-			.run();
-
+		const cookie = await cookieForLearner(api, 8311);
 		const quizzesResponse = await api.app.request('/api/quizzes', { headers: { cookie } });
-		const homeResponse = await api.app.request('/api/home', { headers: { cookie } });
-		expect(quizzesResponse.status).toBe(403);
-		expect(await quizzesResponse.json()).toEqual({ error: 'group-required' });
-		expect(homeResponse.status).toBe(403);
-		expect(await homeResponse.json()).toEqual({ error: 'group-required' });
+		const homeResponse = await api.app.request('/api/tours/HARTCO-2026', {
+			headers: { cookie }
+		});
+		expect(quizzesResponse.status).toBe(200);
+		expect(homeResponse.status).toBe(200);
 		api.close();
 	});
 });

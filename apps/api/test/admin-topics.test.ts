@@ -7,10 +7,12 @@ import type {
 } from '@susanin/shared';
 import { fieldStates, topics } from '../src/db/schema';
 import {
+	callRoute,
 	cookieForLearner,
 	createTestApi,
 	onboardLearner,
 	signIn,
+	type ApiRoute,
 	type TestApi
 } from './helpers';
 
@@ -24,15 +26,14 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
 }
 
 async function draftFor(api: TestApi, cookie: string, section = 1): Promise<AdminSectionDraft> {
-	const response = await api.app.request(`/api/admin/sections/${section}`, {
+	const response = await api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}`, {
 		headers: { cookie }
 	});
 	expect(response.status).toBe(200);
@@ -45,33 +46,15 @@ async function reorder(
 	topicIds: number[],
 	section = 1
 ): Promise<Response> {
-	return api.app.request(`/api/admin/sections/${section}/order`, {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}/order`, {
 		method: 'PUT',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({ topicIds })
 	});
 }
 
-type ApiRoute = {
-	method: string;
-	path: string;
-	body?: unknown;
-};
-
-async function callRoute(api: TestApi, route: ApiRoute, cookie?: string): Promise<Response> {
-	const headers: Record<string, string> = {};
-	if (cookie !== undefined) headers.cookie = cookie;
-	if (route.body !== undefined) headers['content-type'] = 'application/json';
-
-	return api.app.request(route.path, {
-		method: route.method,
-		headers,
-		...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
-	});
-}
-
 async function sectionCards(api: TestApi, cookie: string, section = 1): Promise<SectionRun> {
-	const response = await api.app.request(`/api/sections/${section}/cards`, {
+	const response = await api.app.request(`/api/tours/HARTCO-2026/sections/${section}/cards`, {
 		headers: { cookie }
 	});
 	expect(response.status).toBe(200);
@@ -85,27 +68,30 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 	expect(card).toBeDefined();
 
 	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
-		method: 'POST',
-		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-		body: JSON.stringify({ verdicts })
-	});
+	const response = await api.app.request(
+		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
+		{
+			method: 'POST',
+			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ verdicts })
+		}
+	);
 	expect(response.status).toBe(200);
 }
 
 describe('removed topic create and delete routes', () => {
-	it('does not create a topic through POST /api/admin/sections/:number/topics', async () => {
+	it('does not create a topic through POST /api/admin/tours/:alias/sections/:number/topics', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const before = await draftFor(api, cookie);
 		const topicCount = api.db.select().from(topics).all().length;
 
-		const adminResponse = await api.app.request('/api/admin/sections/1/topics', {
+		const adminResponse = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1/topics', {
 			method: 'POST',
 			headers: { cookie }
 		});
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
-		const learnerResponse = await api.app.request('/api/admin/sections/1/topics', {
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
+		const learnerResponse = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1/topics', {
 			method: 'POST',
 			headers: { cookie: learner }
 		});
@@ -117,27 +103,36 @@ describe('removed topic create and delete routes', () => {
 		api.close();
 	});
 
-	it('does not delete a topic through DELETE /api/admin/topics/:topicId', async () => {
+	it('does not delete a topic through DELETE /api/admin/tours/:alias/topics/:topicId', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const draft = await draftFor(api, cookie);
 		const victim = draft.topics[0];
 		await gradeAll(api, learner, victim.id);
 
-		const adminResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie }
-		});
-		const resetResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ resetProgress: true })
-		});
-		const learnerResponse = await api.app.request(`/api/admin/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie: learner }
-		});
+		const adminResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie }
+			}
+		);
+		const resetResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ resetProgress: true })
+			}
+		);
+		const learnerResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie: learner }
+			}
+		);
 
 		expect(adminResponse.status).toBe(404);
 		expect(resetResponse.status).toBe(404);
@@ -157,7 +152,7 @@ describe('loading a topic for its detail route', () => {
 		const draft = await draftFor(api, cookie, 2);
 		const topic = draft.topics[0];
 
-		const response = await api.app.request(`/api/admin/topics/${topic.id}`, {
+		const response = await api.app.request(`/api/admin/tours/HARTCO-2026/topics/${topic.id}`, {
 			headers: { cookie }
 		});
 
@@ -170,10 +165,10 @@ describe('loading a topic for its detail route', () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 
-		const missing = await api.app.request('/api/admin/topics/9999', {
+		const missing = await api.app.request('/api/admin/tours/HARTCO-2026/topics/9999', {
 			headers: { cookie }
 		});
-		const malformed = await api.app.request('/api/admin/topics/not-a-number', {
+		const malformed = await api.app.request('/api/admin/tours/HARTCO-2026/topics/not-a-number', {
 			headers: { cookie }
 		});
 
@@ -205,10 +200,12 @@ describe('reordering topics', () => {
 		const run = await sectionCards(api, cookie);
 		expect(run.cards.map((card) => card.id)).toEqual([third.id, first.id, second.id]);
 
-		const groupRun = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
-		const groupBody = (await groupRun.json()) as Run;
+		const tourRun = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new', {
+			headers: { cookie }
+		});
+		const tourBody = (await tourRun.json()) as Run;
 		expect(
-			groupBody.cards
+			tourBody.cards
 				.filter((card) => card.section.number === 1)
 				.map((card) => card.id)
 		).toEqual([third.id, first.id, second.id]);
@@ -219,7 +216,7 @@ describe('reordering topics', () => {
 	it('never prompts about progress and keeps every verdict', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const draft = await draftFor(api, cookie);
 		const [first, second, third] = draft.topics;
 		await gradeAll(api, learner, first.id);
@@ -256,7 +253,7 @@ describe('reordering topics', () => {
 	it('refuses a non-admin caller', async () => {
 		const api = createAdminApi();
 		const admin = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const before = await draftFor(api, admin);
 		const response = await reorder(
 			api,
@@ -274,24 +271,26 @@ describe('reordering topics', () => {
 
 describe('admin routes still require admin', () => {
 	const routes: ApiRoute[] = [
-		{ method: 'GET', path: '/api/admin/dashboard' },
-		{ method: 'GET', path: '/api/admin/sections/1' },
-		{ method: 'GET', path: '/api/admin/topics/1' },
+		{ method: 'GET', path: '/api/admin/tours' },
+		{ method: 'GET', path: '/api/admin/tours/HARTCO-2026' },
+		{ method: 'GET', path: '/api/admin/tours/HARTCO-2026/sections/1' },
+		{ method: 'GET', path: '/api/admin/tours/HARTCO-2026/topics/1' },
 		{
 			method: 'POST',
-			path: '/api/admin/sections/1/review',
+			path: '/api/admin/tours/HARTCO-2026/sections/1/review',
 			body: { name: 'x', topics: [] }
 		},
-		{ method: 'PUT', path: '/api/admin/sections/1', body: { name: 'x', topics: [] } },
-		{ method: 'PUT', path: '/api/admin/sections/1/order', body: { topicIds: [] } },
-		{ method: 'GET', path: '/api/admin/cohort' },
-		{ method: 'PUT', path: '/api/admin/sections/1/group', body: { group: null } },
-		{ method: 'GET', path: '/api/admin/people' },
 		{
 			method: 'PUT',
-			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/group`,
-			body: { group: 'B' }
+			path: '/api/admin/tours/HARTCO-2026/sections/1',
+			body: { name: 'x', topics: [] }
 		},
+		{
+			method: 'PUT',
+			path: '/api/admin/tours/HARTCO-2026/sections/1/order',
+			body: { topicIds: [] }
+		},
+		{ method: 'GET', path: '/api/admin/people' },
 		{
 			method: 'PUT',
 			path: `/api/admin/accounts/${LEARNER_TELEGRAM_ID}/admin`,
@@ -301,7 +300,7 @@ describe('admin routes still require admin', () => {
 
 	it('returns 401 without a session and 403 for a non-admin on every remaining admin route', async () => {
 		const api = createAdminApi();
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 
 		for (const route of routes) {
 			const response = await callRoute(api, route, learner);

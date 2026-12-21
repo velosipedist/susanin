@@ -13,42 +13,33 @@ import { FIELD_KEYS, QUIZ_RUN_STATUSES, SIDES } from '@susanin/shared';
 
 const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(', '));
 
-/** The five cohorts. Every account belongs to exactly one, once onboarding is complete. */
-export const groups = sqliteTable('groups', {
-	name: text('name').primaryKey()
-});
-
-/** A numbered block of the tour. The number is the route order. */
-export const sections = sqliteTable('sections', {
-	number: integer('number').primaryKey(),
+/**
+ * A named itinerary under study. The alias is its stable, case-sensitive
+ * identity; the display name may change without changing identity.
+ */
+export const tours = sqliteTable('tours', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	alias: text('alias').notNull().unique(),
 	name: text('name').notNull()
 });
 
-/**
- * A section belongs to at most one group. The unique index on `section_number`
- * is the whole rule; a group simply holds many sections.
- */
-export const groupSections = sqliteTable(
-	'group_sections',
+/** A numbered block of one Tour. The number is the route order within its Tour. */
+export const sections = sqliteTable(
+	'sections',
 	{
-		groupName: text('group_name')
+		tourId: integer('tour_id')
 			.notNull()
-			.references(() => groups.name, { onDelete: 'cascade' }),
-		sectionNumber: integer('section_number')
-			.notNull()
-			.references(() => sections.number, { onDelete: 'cascade' })
+			.references(() => tours.id, { onDelete: 'cascade' }),
+		number: integer('number').notNull(),
+		name: text('name').notNull()
 	},
-	(table) => [
-		primaryKey({ columns: [table.groupName, table.sectionNumber] }),
-		uniqueIndex('group_sections_section_unique').on(table.sectionNumber)
-	]
+	(table) => [primaryKey({ columns: [table.tourId, table.number] })]
 );
 
 export const accounts = sqliteTable('accounts', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	telegramId: integer('telegram_id').notNull().unique(),
 	displayName: text('display_name').notNull(),
-	groupName: text('group_name').references(() => groups.name),
 	isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
 	createdAt: integer('created_at').notNull()
 });
@@ -58,15 +49,22 @@ export const topics = sqliteTable(
 	'topics',
 	{
 		id: integer('id').primaryKey({ autoIncrement: true }),
-		sectionNumber: integer('section_number')
-			.notNull()
-			.references(() => sections.number, { onDelete: 'cascade' }),
+		tourId: integer('tour_id').notNull(),
+		sectionNumber: integer('section_number').notNull(),
 		position: integer('position').notNull(),
 		name: text('name').notNull(),
 		side: text('side')
 	},
 	(table) => [
-		uniqueIndex('topics_section_position_unique').on(table.sectionNumber, table.position),
+		foreignKey({
+			columns: [table.tourId, table.sectionNumber],
+			foreignColumns: [sections.tourId, sections.number]
+		}).onDelete('cascade'),
+		uniqueIndex('topics_tour_section_position_unique').on(
+			table.tourId,
+			table.sectionNumber,
+			table.position
+		),
 		check('topics_side_check', sql`${table.side} IS NULL OR ${table.side} IN (${list(SIDES)})`)
 	]
 );

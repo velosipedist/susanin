@@ -6,7 +6,7 @@ import { openDatabase } from '../src/db';
 import {
 	devFile,
 	FIXTURE,
-	provisionGroups,
+	provisionSchema,
 	runCli,
 	snapshotOf,
 	tempDir as makeTempDir
@@ -33,7 +33,9 @@ describe('the four-step pipeline checklist', () => {
 		expect(stdout).toContain('Tour installation checklist:');
 		expect(stdout).toMatch(/\[x\] 1\. pnpm db:init/);
 		expect(stdout).toContain('pnpm tour:parse:sides --syllabus <pdf> --out <json>');
-		expect(stdout).toContain('pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>');
+		expect(stdout).toContain(
+			'pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>'
+		);
 		expect(stdout).toContain('pnpm tour:persist --dev|--prod --file <yaml>');
 		expect(stdout).toContain('Next: pnpm tour:parse:sides');
 	});
@@ -66,7 +68,11 @@ describe('the four-step pipeline checklist', () => {
 				'--sides',
 				cache,
 				'--out',
-				out
+				out,
+				'--alias',
+				'HARTCO-2026',
+				'--name',
+				'HARTCO-2026'
 			]);
 
 			expect(status, label).toBe(1);
@@ -95,19 +101,16 @@ describe('the four-step pipeline checklist', () => {
 		expect(readFileSync(content, 'utf8')).toBe(before);
 	});
 
-	it('tour:persist with missing Groups marks db:init and leaves the database untouched', () => {
+	it('tour:persist succeeds on a migrated schema with no seed rows', () => {
 		const cwd = tempDir();
 		const { close } = openDatabase(devFile(cwd));
 		close();
-		const before = snapshotOf(devFile(cwd));
 
-		const { status, stderr } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
+		const { status, stdout } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
 
-		expect(status).toBe(1);
-		expect(stderr).toContain('Tour installation checklist:');
-		expect(stderr).toMatch(/\[!\] 1\. pnpm db:init/);
-		expect(stderr).toContain('Groups A, B, C, D, E are missing');
-		expect(snapshotOf(devFile(cwd))).toEqual(before);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Tour installation checklist:');
+		expect(stdout).toContain('Persisted 5 sections and 8 topics.');
 	});
 
 	it('tour:persist marks a missing or invalid Content file and leaves the database untouched', () => {
@@ -116,7 +119,7 @@ describe('the four-step pipeline checklist', () => {
 			['invalid', 'sections:\n  - number: 1\n    name: One\n  - number: 1\n    name: Two\n']
 		] as const) {
 			const cwd = tempDir();
-			provisionGroups(cwd);
+			provisionSchema(cwd);
 			const before = snapshotOf(devFile(cwd));
 			const content = join(cwd, 'content.yaml');
 			if (contentText !== null) writeFileSync(content, contentText);
@@ -134,7 +137,7 @@ describe('the four-step pipeline checklist', () => {
 
 	it('tour:persist marks the direct prerequisites and its completed step on success', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 
 		const { status, stdout } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
 

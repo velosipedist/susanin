@@ -1,53 +1,111 @@
-import { eq, notInArray } from 'drizzle-orm';
-import type { Group } from '@susanin/shared';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { contentReport, formatContentReport, type ContentReport } from '../content-report';
 import type { SusaninDatabase } from '../db';
-import { insertSectionTopics, upsertSection, type ContentWriter } from '../db/content-writer';
-import { countRows, fieldStateCounts, type FieldStateCounts } from '../db/counts';
-import { missingGroups } from '../db/groups';
-import { fieldStates, groupSections, sections, topicFields, topics } from '../db/schema';
-import type { ContentFile, ContentSection } from '../content';
-
-export class PersistGroupsMissingError extends Error {
-	constructor(missing: readonly Group[]) {
-		super(
-			`Groups ${missing.join(', ')} are missing. Structure is provisioned separately; ` +
-				'run pnpm db:init --dev|--prod first.'
-		);
-		this.name = 'PersistGroupsMissingError';
-	}
-}
+import { insertSectionTopics, upsertSection } from '../db/content-writer';
+import type { FieldStateCounts } from '../db/counts';
+import { fieldStates, sections, topicFields, topics, tours } from '../db/schema';
+import type { ContentFile } from '../content';
 
 export type PersistReport = ContentReport & {
+	tourAlias: string;
+	tourName: string;
 	previousFieldStateCount: number;
 };
 
-/** The stored progress and content rows a persist destroys or replaces. */
+/** Data the persist workflow never touches, named in both summaries. */
+const KEPT_DATA = 'Accounts, invite attempts, other Tours, Quizzes and quiz progress';
+
+/** The read and write surface shared by a database handle and its transaction. */
+type PersistDatabase = Pick<SusaninDatabase, 'select' | 'delete' | 'insert' | 'update'>;
+
+/** The stored progress and content rows a persist destroys or replaces for one Tour. */
 export type PersistCounts = {
 	fieldStates: FieldStateCounts;
 	sections: number;
 	absentSections: number;
 	topics: number;
 	fields: number;
-	assignments: number;
 };
 
-/** Reads the exact stored counts and compares the file's Sections to them. */
+/** Finds the Tour a Content file targets without creating it. */
+function findTourId(db: PersistDatabase, alias: string): number | undefined {
+	return db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get()?.id;
+}
+
+/** Creates a Tour or renames the existing one with the same alias; returns its id. */
+function upsertTour(tx: PersistDatabase, content: ContentFile): number {
+	const existing = tx
+		.select({ id: tours.id })
+		.from(tours)
+		.where(eq(tours.alias, content.tour_alias))
+		.get();
+	if (existing) {
+		tx.update(tours).set({ name: content.name }).where(eq(tours.id, existing.id)).run();
+		return existing.id;
+	}
+	const inserted = tx
+		.insert(tours)
+		.values({ alias: content.tour_alias, name: content.name })
+		.returning({ id: tours.id })
+		.get();
+	if (!inserted) {
+		throw new Error(`Could not create Tour ${content.tour_alias}.`);
+	}
+	return inserted.id;
+}
+
+/** Splits the target Tour's Field States by verdict. */
+function tourFieldStateCounts(db: PersistDatabase, tourId: number): FieldStateCounts {
+	const rows = db
+		.select({ value: fieldStates.value, count: sql<number>`count(*)` })
+		.from(fieldStates)
+		.innerJoin(topics, eq(topics.id, fieldStates.topicId))
+		.where(eq(topics.tourId, tourId))
+		.groupBy(fieldStates.value)
+		.all();
+	const learned = rows.find((row) => row.value === 'learned')?.count ?? 0;
+	const unlearned = rows.find((row) => row.value === 'unlearned')?.count ?? 0;
+	return { total: learned + unlearned, learned, unlearned };
+}
+
+/** Reads the exact stored counts for the named Tour and compares the file's Sections to them. */
 export function persistCounts(db: SusaninDatabase, content: ContentFile): PersistCounts {
+	const tourId = findTourId(db, content.tour_alias);
+	if (tourId === undefined) {
+		return {
+			fieldStates: { total: 0, learned: 0, unlearned: 0 },
+			sections: 0,
+			absentSections: 0,
+			topics: 0,
+			fields: 0
+		};
+	}
+
 	const storedSectionNumbers = db
 		.select({ number: sections.number })
 		.from(sections)
+		.where(eq(sections.tourId, tourId))
 		.all()
 		.map((row) => row.number);
 	const fileNumbers = new Set(content.sections.map((section) => section.number));
+	const topicCount = db
+		.select({ count: sql<number>`count(*)` })
+		.from(topics)
+		.where(eq(topics.tourId, tourId))
+		.get()?.count;
+	const fieldCount = db
+		.select({ count: sql<number>`count(*)` })
+		.from(topicFields)
+		.innerJoin(topics, eq(topics.id, topicFields.topicId))
+		.where(eq(topics.tourId, tourId))
+		.get()?.count;
 
 	return {
-		fieldStates: fieldStateCounts(db),
+		fieldStates: tourFieldStateCounts(db, tourId),
 		sections: storedSectionNumbers.length,
 		absentSections: storedSectionNumbers.filter((number) => !fileNumbers.has(number)).length,
-		topics: countRows(db, topics),
-		fields: countRows(db, topicFields),
-		assignments: countRows(db, groupSections)
+		topics: topicCount ?? 0,
+		fields: fieldCount ?? 0
 	};
 }
 
@@ -55,81 +113,80 @@ export function persistCounts(db: SusaninDatabase, content: ContentFile): Persis
 export function formatPersistSummary(counts: PersistCounts, content: ContentFile): string {
 	const file = contentReport(content);
 	return [
-		"tour:persist will replace the prod Tour's content and reset learner progress:",
+		`tour:persist will replace Tour "${content.name}" (${content.tour_alias}) in the prod database and reset that Tour's learner progress:`,
 		`  Field States to destroy: ${counts.fieldStates.total} (${counts.fieldStates.learned} learned, ${counts.fieldStates.unlearned} unlearned)`,
 		`  Sections stored: ${counts.sections}; ${counts.absentSections} absent from the Content file and deleted`,
 		`  Topics stored and replaced: ${counts.topics}`,
 		`  Fields stored and replaced: ${counts.fields}`,
-		`  Group→section assignments stored: ${counts.assignments} (present Group values replace, absent preserve, null clears)`,
 		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
-		'  Accounts, Group memberships and invite attempts are kept.'
+		`  ${KEPT_DATA} are kept.`
 	].join('\n');
 }
 
 /**
- * Replaces the database's Tour content with the Content file in one
- * transaction. Every Field State is reset; Sections absent from the file are
- * deleted with their Topics, assignments and verdicts; the file's Sections are
- * upserted and their Topics, Fields and Sides replaced. An absent `group` key
- * preserves the stored assignment, an explicit null clears it and a present
- * Group replaces it. Accounts, Group memberships and invite attempts are never
- * touched. Groups A–E must already exist, and no model or network is used.
+ * Replaces the named Tour's content with the Content file in one transaction.
+ * The Tour is upserted by its case-sensitive alias: a changed display name
+ * updates the same Tour, while a new alias creates a new Tour and leaves the
+ * old one intact. Every Field State belonging to this Tour's Topics is reset;
+ * Sections of this Tour absent from the file are deleted with their Topics and
+ * verdicts; the file's Sections are upserted and their Topics, Fields and Sides
+ * replaced. Other Tours, Accounts, invite attempts, Quizzes and quiz progress
+ * are never touched, and no model or network is used.
  */
 export function persistContent(input: {
 	db: SusaninDatabase;
 	content: ContentFile;
 }): PersistReport {
-	requireGroups(input.db);
-	const previousFieldStateCount = countRows(input.db, fieldStates);
+	const { db, content } = input;
 
-	input.db.transaction((tx) => {
-		tx.delete(fieldStates).run();
+	const previousFieldStateCount = db.transaction((tx) => {
+		const tourId = upsertTour(tx, content);
+		const stateCount = tourFieldStateCounts(tx, tourId).total;
 
-		const fileNumbers = input.content.sections.map((section) => section.number);
+		tx.delete(fieldStates)
+			.where(
+				inArray(
+					fieldStates.topicId,
+					tx.select({ id: topics.id }).from(topics).where(eq(topics.tourId, tourId))
+				)
+			)
+			.run();
+
+		// Every retained Section of this Tour comes from the file, so its Topic
+		// set is rebuilt from scratch. Deleting Topics cascades their six Fields
+		// and any remaining verdicts; other Tours are untouched.
+		tx.delete(topics).where(eq(topics.tourId, tourId)).run();
+
+		const fileNumbers = content.sections.map((section) => section.number);
 		if (fileNumbers.length === 0) {
-			tx.delete(sections).run();
+			tx.delete(sections).where(eq(sections.tourId, tourId)).run();
 		} else {
-			tx.delete(sections).where(notInArray(sections.number, fileNumbers)).run();
+			tx.delete(sections)
+				.where(and(eq(sections.tourId, tourId), notInArray(sections.number, fileNumbers)))
+				.run();
 		}
 
-		// Every remaining Section comes from the file, so its Topic set is
-		// rebuilt from scratch. Deleting Topics cascades their six Fields and
-		// any verdicts; the Field States were already cleared above.
-		tx.delete(topics).run();
-
-		for (const section of input.content.sections) {
-			upsertSection(tx, section);
-			applyGroup(tx, section);
-			insertSectionTopics(tx, section);
+		for (const section of content.sections) {
+			upsertSection(tx, tourId, section);
+			insertSectionTopics(tx, tourId, section);
 		}
+
+		return stateCount;
 	});
 
-	return { ...contentReport(input.content), previousFieldStateCount };
-}
-
-function requireGroups(db: SusaninDatabase): void {
-	const missing = missingGroups(db);
-	if (missing.length > 0) {
-		throw new PersistGroupsMissingError(missing);
-	}
-}
-
-/** Applies the file's Group value: absent preserves, null clears, present replaces. */
-function applyGroup(tx: ContentWriter, section: ContentSection): void {
-	if (section.group === undefined) return;
-
-	tx.delete(groupSections).where(eq(groupSections.sectionNumber, section.number)).run();
-	if (section.group !== null) {
-		tx.insert(groupSections)
-			.values({ groupName: section.group, sectionNumber: section.number })
-			.run();
-	}
+	return {
+		...contentReport(content),
+		tourAlias: content.tour_alias,
+		tourName: content.name,
+		previousFieldStateCount
+	};
 }
 
 /** Human-readable summary of what one persist wrote and reset. */
 export function formatPersistReport(report: PersistReport): string {
 	return [
+		`Tour "${report.tourName}" (${report.tourAlias})`,
 		formatContentReport(report, 'Persisted'),
-		`Reset ${report.previousFieldStateCount} Field State(s); Accounts, Group memberships and invite attempts were kept.`
+		`Reset ${report.previousFieldStateCount} Field State(s); ${KEPT_DATA} were kept.`
 	].join('\n');
 }

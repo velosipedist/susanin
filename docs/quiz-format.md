@@ -16,8 +16,10 @@ directory and is never committed; the decision records are
 [ADR 0010](adr/0010-quiz-rating-blind-runs.md),
 [ADR 0011](adr/0011-quiz-persist-keeps-progress.md) for progress-preserving
 re-persists, [ADR 0012](adr/0012-quiz-dont-know-resolution.md) for Don't know,
-and [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) for the
-Admin-touched Quiz guard.
+[ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) for the
+Admin-touched Quiz guard, and
+[ADR 0014](adr/0014-tour-entity-and-group-removal.md) for the multi-Tour model;
+Quizzes remain global and independent of Tours and Tour visibility.
 
 ## Running the commands
 
@@ -31,8 +33,9 @@ pnpm quiz:persist --dev|--prod --file path/to/quiz.yaml
 
 `--file` is required and has no default. The parse step takes no instance flag
 and never opens a database; the persist step targets exactly one instance.
-`quiz:persist` requires an initialised database (`pnpm db:init --dev|--prod`)
-and ignores Groups: Quizzes are global, not scoped by Group.
+`quiz:persist` requires an initialised database (`pnpm db:init --dev|--prod`).
+Quizzes are global: they are independent of Tours and their Showable status,
+and every learner can open every Quiz.
 
 ## The YAML shape
 
@@ -157,8 +160,8 @@ their stable `number`:
    existing open run, including an empty Start-over run, is never seeded, merged
    or replaced. The completed result stays until the continuation's first
    reply.
-7. Other Quizzes' content and progress, Accounts, Group memberships and invite
-   attempts are never touched.
+7. Other Quizzes' content and progress, Accounts, invite attempts, and Tours
+   with their content and progress are never touched.
 
 A Question's number is its identity: renumbering a Question makes it new content
 at the new number rather than a content match. Text-only and Distractor-only

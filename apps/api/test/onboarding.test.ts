@@ -2,12 +2,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { HomeResponse } from '@susanin/shared';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db';
+import { accounts } from '../src/db/schema';
 import { provisionFixtureContent } from './cli-helpers';
 import {
 	BASE_NOW,
-	botGroup,
+	botHeaders,
 	botInvite,
 	botStart,
 	createTestApi,
@@ -45,7 +47,7 @@ describe('bot onboarding over HTTP', () => {
 		api.close();
 	});
 
-	it('creates an account on the configured code, then requires a group', async () => {
+	it('creates a ready account immediately on the configured code', async () => {
 		const api = createTestApi();
 
 		const joined = await botInvite(api, {
@@ -56,15 +58,61 @@ describe('bot onboarding over HTTP', () => {
 		expect(joined.status).toBe(200);
 		expect(await joined.json()).toEqual({ status: 'joined' });
 
-		const beforeGroup = await botStart(api, { telegramId: 5003, firstName: 'Mei' });
-		expect(await beforeGroup.json()).toEqual({ stage: 'choosing-group' });
+		const ready = await botStart(api, { telegramId: 5003, firstName: 'Mei' });
+		expect(ready.status).toBe(200);
+		expect(await ready.json()).toEqual({ stage: 'ready' });
 
-		const chosen = await botGroup(api, { telegramId: 5003, group: 'C' });
-		expect(chosen.status).toBe(200);
-		expect(await chosen.json()).toEqual({ status: 'ready', group: 'C' });
+		const { response: signedIn, cookie } = await signIn(api, {
+			telegramId: 5003,
+			firstName: 'Mei'
+		});
+		expect(signedIn.status).toBe(200);
 
-		const afterGroup = await botStart(api, { telegramId: 5003, firstName: 'Mei' });
-		expect(await afterGroup.json()).toEqual({ stage: 'ready', group: 'C' });
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(200);
+		expect(((await home.json()) as HomeResponse).account).toEqual({ firstName: 'Mei' });
+		api.close();
+	});
+
+	it('treats existing accounts as ready', async () => {
+		const api = createTestApi();
+		api.db
+			.insert(accounts)
+			.values([
+				{
+					telegramId: 5011,
+					displayName: 'Existing One',
+					createdAt: BASE_NOW
+				},
+				{
+					telegramId: 5012,
+					displayName: 'Existing Two',
+					createdAt: BASE_NOW
+				}
+			])
+			.run();
+
+		for (const input of [
+			{ telegramId: 5011, firstName: 'Existing One' },
+			{ telegramId: 5012, firstName: 'Existing Two' }
+		]) {
+			const response = await botStart(api, input);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ stage: 'ready' });
+		}
+		api.close();
+	});
+
+	it('has no group-choice bot endpoint', async () => {
+		const api = createTestApi();
+
+		const response = await api.app.request('/api/bot/group', {
+			method: 'POST',
+			headers: botHeaders(api.config),
+			body: JSON.stringify({ telegramId: 5003, group: 'C' })
+		});
+
+		expect(response.status).toBe(404);
 		api.close();
 	});
 
@@ -78,13 +126,8 @@ describe('bot onboarding over HTTP', () => {
 		const firstApp = createApp({ db: first.db, config });
 		await firstApp.request('/api/bot/invite', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': config.botSecret },
+			headers: botHeaders(config),
 			body: JSON.stringify({ telegramId: 5004, firstName: 'Mei', code: config.inviteCode })
-		});
-		await firstApp.request('/api/bot/group', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': config.botSecret },
-			body: JSON.stringify({ telegramId: 5004, group: 'A' })
 		});
 		first.close();
 
@@ -92,11 +135,11 @@ describe('bot onboarding over HTTP', () => {
 		const secondApp = createApp({ db: second.db, config });
 		const response = await secondApp.request('/api/bot/start', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': config.botSecret },
+			headers: botHeaders(config),
 			body: JSON.stringify({ telegramId: 5004, firstName: 'Mei' })
 		});
 
-		expect(await response.json()).toEqual({ stage: 'ready', group: 'A' });
+		expect(await response.json()).toEqual({ stage: 'ready' });
 		second.close();
 	});
 
@@ -146,29 +189,30 @@ describe('bot onboarding over HTTP', () => {
 		api.close();
 	});
 
-	it('completes Onboarding on a Groups-only database: empty Scope, no cards', async () => {
+	it('completes Onboarding on an empty database: empty Tour directory, no Tour to open', async () => {
 		const api = createTestApi({}, { content: null });
 
-		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei', group: 'A' });
+		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei' });
 		expect(joined.ok).toBe(true);
 
 		const { cookie } = await signIn(api, { telegramId: 5007, firstName: 'Mei' });
 
+		const directory = await api.app.request('/api/tours', { headers: { cookie } });
+		expect(directory.status).toBe(200);
+		expect(await directory.json()).toEqual({ tours: [] });
+
 		const home = await getHome(api, cookie);
-		expect(home.status).toBe(200);
-		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei', group: 'A' },
-			sections: [],
-			totalSections: 0
+		expect(home.status).toBe(404);
+
+		const list = await api.app.request('/api/tours/HARTCO-2026/sections', {
+			headers: { cookie }
 		});
+		expect(list.status).toBe(404);
 
-		const list = await api.app.request('/api/sections', { headers: { cookie } });
-		expect(list.status).toBe(200);
-		expect(((await list.json()) as { sections: unknown[] }).sections).toEqual([]);
-
-		const run = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
-		expect(run.status).toBe(200);
-		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+		const run = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new', {
+			headers: { cookie }
+		});
+		expect(run.status).toBe(404);
 		api.close();
 	});
 });

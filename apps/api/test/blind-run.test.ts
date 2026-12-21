@@ -23,13 +23,7 @@ import {
 } from '../src/db/schema';
 import { parseQuiz } from '../src/quiz/format';
 import { persistQuiz } from '../src/quiz/persist';
-import {
-	cookieForLearner,
-	createTestApi,
-	onboardLearner,
-	signIn,
-	type TestApi
-} from './helpers';
+import { cookieForLearner, createTestApi, signIn, type TestApi } from './helpers';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
 const QUIZ = 'sample-general-history';
@@ -830,7 +824,7 @@ describe('Blind Run over HTTP', () => {
 		api.close();
 	});
 
-	it('requires the grouped learner session on every Blind route', async () => {
+	it('requires a signed-in Account on every Blind route', async () => {
 		const api = createTestApi();
 		seedFixtureQuiz(api);
 
@@ -850,24 +844,16 @@ describe('Blind Run over HTTP', () => {
 			expect(await response.json()).toEqual({ error: 'unauthorized' });
 		}
 
-		const ungrouped = await signIn(api, { telegramId: 8409, firstName: 'Mei' });
-		expect(ungrouped.response.status).toBe(403);
-		expect(await ungrouped.response.json()).toEqual({ error: 'onboarding-required' });
+		const notOnboarded = await signIn(api, { telegramId: 8409, firstName: 'Mei' });
+		expect(notOnboarded.response.status).toBe(403);
+		expect(await notOnboarded.response.json()).toEqual({ error: 'onboarding-required' });
 
-		await onboardLearner(api, { telegramId: 8410, firstName: 'Mei', group: 'B' });
-		const { cookie } = await signIn(api, { telegramId: 8410, firstName: 'Mei' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8410))
-			.run();
-
-		const grouped = await api.app.request(`/api/quizzes/${QUIZ}/blind-run`, {
+		const cookie = await cookieForLearner(api, 8410);
+		const started = await api.app.request(`/api/quizzes/${QUIZ}/blind-run`, {
 			method: 'POST',
 			headers: { cookie }
 		});
-		expect(grouped.status).toBe(403);
-		expect(await grouped.json()).toEqual({ error: 'group-required' });
+		expect(started.status).toBe(200);
 		api.close();
 	});
 });

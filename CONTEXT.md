@@ -1,6 +1,6 @@
 # Susanin
 
-A study tool for a small group of candidate Hong Kong tour guides: each learner drills the facts of Tours until they can recall them, while the Tours' content itself is shared and corrected by admins.
+A study tool for a small number of candidate Hong Kong tour guides: each learner drills the facts of Tours until they can recall them, while the Tours' content itself is shared and corrected by admins.
 
 ## Language
 
@@ -9,7 +9,7 @@ A named itinerary under study, made of numbered Sections. More than one Tour may
 _Avoid_: route, program, course, curriculum
 
 **Tour Alias**:
-A stable, URL-safe alias unique across the instance, used as the Tour's identity at import, in API paths and in learner routes. The display name may change without changing identity.
+A stable, case-sensitive alias unique across the instance, used as the Tour's identity at import, in API paths and in learner routes. It is 2–64 ASCII letters, digits and single internal hyphens, starting and ending alphanumeric; `HARTCO-2026` and `hartco-2026` are distinct. The display name may change without changing identity.
 _Avoid_: id, code, slug, key
 
 **Showable Tour**:
@@ -29,12 +29,12 @@ The detailed commentary document: prose entries, one per heading, carrying the f
 _Avoid_: script, description, notes
 
 **Content file**:
-The single document that defines a Tour's sections, group assignments, topics, sides, and fields. It is the durable record of authored fields and the source from which a Tour's content is installed.
+The single document that defines one Tour's identity (`tour_alias` and `name`), Sections, Topics, Sides, and Fields. It is the durable record of authored Fields and the source from which a Tour's content is installed.
 _Avoid_: export, seed file, fixture
 
 **Section**:
-A numbered block of the tour with a name and an ordered list of topics. It is the unit a learner selects, trains, and sees progress for.
-_Avoid_: chapter, lesson, group, deck
+A numbered block of one Tour with a name and an ordered list of Topics. It is the unit a learner selects, trains, and sees progress for.
+_Avoid_: chapter, lesson, deck
 
 **Topic**:
 One item of a section's commentary, at a fixed position in the route's order — a place, building, monument, event, or person. It is the unit a learner sees as one card.
@@ -129,7 +129,7 @@ A Telegram identity known to the system. One account may be a learner, an admin,
 _Avoid_: user, member, person
 
 **Learner**:
-An account that has redeemed the invite code and owns its own scope, field states, and stats.
+An Account that has redeemed the Invite Code and owns its Field States and stats.
 _Avoid_: student, trainee
 
 **Admin**:

@@ -12,12 +12,16 @@ import {
 	type Verdicts
 } from '@susanin/shared';
 import { accounts, fieldStates, topicFields, topics } from '../src/db/schema';
+import { firstTourId } from './cli-helpers';
 import { cookieForLearner, createTestApi, getHome, type TestApi } from './helpers';
 
 async function cardsFor(api: TestApi, cookie: string, section = 2) {
-	const response = await api.app.request(`/api/sections/${section}/cards`, {
-		headers: { cookie }
-	});
+	const response = await api.app.request(
+		`/api/tours/HARTCO-2026/sections/${section}/cards`,
+		{
+			headers: { cookie }
+		}
+	);
 	expect(response.status).toBe(200);
 	return (await response.json()) as SectionRun;
 }
@@ -28,7 +32,7 @@ async function grade(
 	topicId: number,
 	verdicts: Verdicts
 ): Promise<Response> {
-	return api.app.request(`/api/topics/${topicId}/progress`, {
+	return api.app.request(`/api/tours/HARTCO-2026/topics/${topicId}/progress`, {
 		method: 'POST',
 		headers: { cookie, 'content-type': 'application/json' },
 		body: JSON.stringify({ verdicts })
@@ -80,7 +84,13 @@ describe('section cards over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
+			.values({
+				tourId: firstTourId(api.db),
+				sectionNumber: 2,
+				position: 3,
+				name: 'No facts yet',
+				side: null
+			})
 			.returning({ id: topics.id })
 			.get();
 		expect(empty).toBeDefined();
@@ -97,8 +107,8 @@ describe('section cards over HTTP', () => {
 	it('rejects readers without a session', async () => {
 		const api = createTestApi();
 
-		const read = await api.app.request('/api/sections/2/cards');
-		const write = await api.app.request('/api/topics/1/progress', {
+		const read = await api.app.request('/api/tours/HARTCO-2026/sections/2/cards');
+		const write = await api.app.request('/api/tours/HARTCO-2026/topics/1/progress', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ verdicts: {} })
@@ -205,7 +215,13 @@ describe('writing a whole topic over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
+			.values({
+				tourId: firstTourId(api.db),
+				sectionNumber: 2,
+				position: 3,
+				name: 'No facts yet',
+				side: null
+			})
 			.returning({ id: topics.id })
 			.get();
 

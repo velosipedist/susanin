@@ -85,8 +85,7 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
@@ -336,7 +335,7 @@ function rosterRow(detail: AdminQuizDetail, telegramId: number): AdminQuizLearne
  * writes one Feedback reply, exercising the real learner API endpoints.
  */
 async function seedLearnerActivity(api: TestApi): Promise<void> {
-	const cookie = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A', 'Mei');
+	const cookie = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'Mei');
 	const headers = { cookie, 'content-type': 'application/json' };
 
 	const started = await api.app.request(`/api/quizzes/${QUIZ_CODE}/blind-run`, {
@@ -542,17 +541,12 @@ describe('saving a Quiz display name', () => {
 });
 
 describe('admin Quiz detail learner roster', () => {
-	it('lists every grouped learner, including not-started learners, and excludes ungrouped accounts', async () => {
+	it('lists every account, including not-started and ungrouped accounts, without Group fields', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'B' });
-		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'C' });
-		await onboardLearner(api, { telegramId: 8604, firstName: 'Una', group: 'A' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8604))
-			.run();
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun' });
+		await onboardLearner(api, { telegramId: 8604, firstName: 'Una' });
 
 		const detail = await readDetail(api, cookie);
 
@@ -560,7 +554,6 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: 8603,
 				displayName: 'Arjun',
-				group: 'C',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
@@ -569,7 +562,6 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: LEARNER_TELEGRAM_ID,
 				displayName: 'Mei',
-				group: 'B',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
@@ -578,20 +570,37 @@ describe('admin Quiz detail learner roster', () => {
 			{
 				telegramId: ADMIN_TELEGRAM_ID,
 				displayName: 'Niko',
-				group: 'A',
+				rating: null,
+				blindResult: null,
+				openBlindRun: null,
+				feedbackRun: null
+			},
+			{
+				telegramId: 8604,
+				displayName: 'Una',
 				rating: null,
 				blindResult: null,
 				openBlindRun: null,
 				feedbackRun: null
 			}
 		]);
+		for (const row of detail.roster) {
+			expect(Object.keys(row).sort()).toEqual([
+				'blindResult',
+				'displayName',
+				'feedbackRun',
+				'openBlindRun',
+				'rating',
+				'telegramId'
+			]);
+		}
 		api.close();
 	});
 
 	it("counts the latest completed Blind Result right, wrong and Don't know, with Don't know failed in the Rating", async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -614,7 +623,7 @@ describe('admin Quiz detail learner roster', () => {
 	it('reports the current open Blind Run progress and counts Don\'t know as answered', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedOpenBlindRun(api, LEARNER_TELEGRAM_ID, { 1: 'right', 2: 'dontKnow' });
 
 		const detail = await readDetail(api, cookie);
@@ -632,8 +641,8 @@ describe('admin Quiz detail learner roster', () => {
 	it('reports Feedback Run right, wrong and total counters without changing Rating', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
-		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'B' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -666,7 +675,7 @@ describe('admin Quiz detail learner roster', () => {
 	it('counts reset and newly added Questions as unanswered in the Blind Result and Rating', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -695,12 +704,7 @@ describe('admin Quiz detail learner roster', () => {
 	it('returns only the latest runs and no attempt history', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerCookie = await cookieForLearner(
-			api,
-			LEARNER_TELEGRAM_ID,
-			'A',
-			'Mei'
-		);
+		const learnerCookie = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'Mei');
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -739,7 +743,6 @@ describe('admin Quiz detail learner roster', () => {
 			'blindResult',
 			'displayName',
 			'feedbackRun',
-			'group',
 			'openBlindRun',
 			'rating',
 			'telegramId'
@@ -774,7 +777,7 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 	it('returns the three blocks with per-Slot marks, timestamps and chosen and correct Option texts', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 
 		const q2 = storedQuestion(api, 2);
 		const q2WrongSlot1 = chooseOption(q2.slots[0].options, false).text;
@@ -815,9 +818,9 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 		});
 		expect(detail.learner).toEqual({
 			telegramId: LEARNER_TELEGRAM_ID,
-			displayName: 'Mei',
-			group: 'A'
+			displayName: 'Mei'
 		});
+		expect(Object.keys(detail.learner).sort()).toEqual(['displayName', 'telegramId']);
 		expect(Object.keys(detail).sort()).toEqual([
 			'blindResult',
 			'feedbackRun',
@@ -1018,7 +1021,7 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 	it('shows reset and added Questions as unanswered after content changes', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1091,12 +1094,7 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 	it('keeps Rating derived from the latest completed Blind Result when Feedback changes', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerCookie = await cookieForLearner(
-			api,
-			LEARNER_TELEGRAM_ID,
-			'A',
-			'Mei'
-		);
+		const learnerCookie = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'Mei');
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1142,22 +1140,18 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 		api.close();
 	});
 
-	it('returns 404 for a missing Quiz, missing learner or ungrouped account', async () => {
+	it('returns 404 for a missing Quiz, missing learner or invalid Telegram id, and still returns an ungrouped account', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
-		await onboardLearner(api, { telegramId: 8603, firstName: 'Una', group: 'A' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8603))
-			.run();
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Una' });
 
+		const ungrouped = await learnerDetail(api, cookie, 8603);
+		expect(ungrouped.learner).toEqual({ telegramId: 8603, displayName: 'Una' });
 		expect((await readLearnerDetail(api, cookie, LEARNER_TELEGRAM_ID, 'no-such-quiz')).status).toBe(
 			404
 		);
 		expect((await readLearnerDetail(api, cookie, 999999)).status).toBe(404);
-		expect((await readLearnerDetail(api, cookie, 8603)).status).toBe(404);
 		expect((await readLearnerDetail(api, cookie, 'not-a-number')).status).toBe(404);
 		api.close();
 	});
@@ -1318,7 +1312,7 @@ describe('saving Question answers and Distractors', () => {
 	it('sets admin_touched on a no-op save, reports zero reset replies and changes nothing', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1348,7 +1342,7 @@ describe('saving Question answers and Distractors', () => {
 	it('updates a Distractor Option row in place and keeps Option ids and every reply', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1412,7 +1406,7 @@ describe('saving Question answers and Distractors', () => {
 	it('rejects empty, duplicate or conflicting answers and Distractors and writes nothing', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1526,7 +1520,7 @@ describe('saving Question answers and Distractors', () => {
 	it('refuses payloads that try to edit read-only Question fields', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1587,8 +1581,8 @@ describe('resetting replies on a changed correct answer', () => {
 	it('resets only the changed Question, prunes Feedback snapshots and seeds continuations', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
-		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun', group: 'B' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun' });
 
 		const q2Before = storedQuestion(api, 2);
 		const q1IdsBefore = questionOptionIds(api, 1);
@@ -1782,7 +1776,7 @@ describe('resetting replies on a changed correct answer', () => {
 	it('removes a Feedback Run whose snapshot becomes empty on reset', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		seedCompletedBlindRun(api, LEARNER_TELEGRAM_ID, {
 			1: 'right',
 			2: 'right',
@@ -1846,7 +1840,7 @@ describe('resetting replies on a changed correct answer', () => {
 	it('resets a Slot-less Question whole-answer Options with fresh ids and counts its replies', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		const q4Before = storedQuestion(api, 4);
 		const q4OptionIdsBefore = q4Before.wholeOptions.map((option) => option.id);
 		const q1IdsBefore = questionOptionIds(api, 1);
@@ -1918,7 +1912,7 @@ describe('resetting replies on a changed correct answer', () => {
 describe('admin Quiz routes require an admin', () => {
 	it('returns 401 without a session and 403 for a non-admin', async () => {
 		const api = createAdminApi();
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const routes = [
 			{ method: 'GET', path: '/api/admin/quizzes' },
 			{ method: 'GET', path: `/api/admin/quizzes/${QUIZ_CODE}` },

@@ -1,17 +1,15 @@
 import { createHmac } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { expect } from 'vitest';
-import type { Group } from '@susanin/shared';
 import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { ensureGroups } from '../src/db/groups';
-import { topicFields, topics } from '../src/db/schema';
+import { topicFields, topics, tours } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
-import { expectGroupsOnly, fixtureText } from './cli-helpers';
+import { expectEmptySchema, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -47,7 +45,6 @@ export function createTestApi(
 	deps: { oidc?: OidcClient | null; content?: ContentFile | null } = {}
 ): TestApi {
 	const { db, close } = openDatabase(':memory:');
-	ensureGroups(db);
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
 		persistContent({ db, content });
@@ -107,29 +104,16 @@ export async function botInvite(
 	});
 }
 
-export async function botGroup(
-	api: TestApi,
-	body: { telegramId: number; group: Group }
-): Promise<Response> {
-	return api.app.request('/api/bot/group', {
-		method: 'POST',
-		headers: botHeaders(api.config),
-		body: JSON.stringify(body)
-	});
-}
-
-/** Onboards an account through the same HTTP routes the bot uses. */
+/** Onboards an Account through the bot's invite route. */
 export async function onboardLearner(
 	api: TestApi,
-	input: { telegramId: number; firstName: string; group: Group; code?: string }
+	input: { telegramId: number; firstName: string; code?: string }
 ): Promise<Response> {
-	const invite = await botInvite(api, {
+	return botInvite(api, {
 		telegramId: input.telegramId,
 		firstName: input.firstName,
 		code: input.code ?? api.config.inviteCode
 	});
-	if (!invite.ok) return invite;
-	return botGroup(api, { telegramId: input.telegramId, group: input.group });
 }
 
 export function extractSessionCookie(response: Response): string {
@@ -168,83 +152,110 @@ export async function signIn(
 	return { response, cookie: response.ok ? extractSessionCookie(response) : '' };
 }
 
-export async function getHome(api: TestApi, cookie: string): Promise<Response> {
-	return api.app.request('/api/home', { headers: { cookie } });
+export async function getHome(
+	api: TestApi,
+	cookie: string,
+	alias = 'HARTCO-2026'
+): Promise<Response> {
+	return api.app.request(`/api/tours/${encodeURIComponent(alias)}`, {
+		headers: { cookie }
+	});
+}
+
+/** The internal id of a stored Tour, resolved by its exact alias. */
+export function tourIdFor(api: TestApi, alias = 'HARTCO-2026'): number {
+	const tour = api.db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get();
+	if (!tour) throw new Error(`No Tour ${alias} exists.`);
+	return tour.id;
+}
+
+export type ApiRoute = {
+	method: string;
+	path: string;
+	body?: unknown;
+};
+
+/** Sends one test request with an optional session cookie and JSON body. */
+export async function callRoute(
+	api: TestApi,
+	route: ApiRoute,
+	cookie?: string
+): Promise<Response> {
+	const headers: Record<string, string> = {};
+	if (cookie !== undefined) headers.cookie = cookie;
+	if (route.body !== undefined) headers['content-type'] = 'application/json';
+
+	return api.app.request(route.path, {
+		method: route.method,
+		headers,
+		...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
+	});
 }
 
 /**
- * Asserts a Groups-only database is runnable through the real HTTP seam:
- * Onboarding completes, home returns an empty Scope and a run serves no cards.
+ * Asserts an empty migrated database is runnable through the real HTTP seam:
+ * Onboarding completes and the learner Tour directory is empty with no Tour to open.
  */
-export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<void> {
+export async function expectEmptySchemaStateIsRunnable(file: string): Promise<void> {
 	const { db, close } = openDatabase(file);
 	try {
-		expectGroupsOnly(db);
+		expectEmptySchema(db);
 		const config = testConfig({ databaseFile: file });
 		const app = createApp({ db, config });
 		const api = { app, db, config, close };
 
 		const joined = await onboardLearner(api, {
 			telegramId: 6201,
-			firstName: 'Mei',
-			group: 'A'
+			firstName: 'Mei'
 		});
 		expect(joined.ok).toBe(true);
 
 		const { cookie } = await signIn(api, { telegramId: 6201, firstName: 'Mei' });
-		const home = await getHome(api, cookie);
-		expect(home.ok).toBe(true);
-		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei', group: 'A' },
-			sections: [],
-			totalSections: 0
-		});
+		const directory = await app.request('/api/tours', { headers: { cookie } });
+		expect(directory.ok).toBe(true);
+		expect(await directory.json()).toEqual({ tours: [] });
 
-		const run = await app.request('/api/runs/learn-new', { headers: { cookie } });
-		expect(run.ok).toBe(true);
-		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(404);
 	} finally {
 		close();
 	}
 }
 
-/** Onboards one learner and returns their signed session cookie. */
+/** Onboards one learner and returns their session cookie. */
 export async function cookieForLearner(
 	api: TestApi,
 	telegramId: number,
-	group: Group = 'B',
 	firstName = 'Mei'
 ): Promise<string> {
-	await onboardLearner(api, { telegramId, firstName, group });
+	await onboardLearner(api, { telegramId, firstName });
 	const { cookie } = await signIn(api, { telegramId, firstName });
 	return cookie;
 }
 
 /** Finds the imported topic at one route position in a section. */
-export function topicIn(api: TestApi, sectionNumber: number, position: number) {
+export function topicIn(
+	api: TestApi,
+	sectionNumber: number,
+	position: number,
+	alias = 'HARTCO-2026'
+) {
 	const topic = api.db
 		.select()
 		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
+		.where(and(eq(topics.tourId, tourIdFor(api, alias)), eq(topics.sectionNumber, sectionNumber)))
 		.all()
 		.find((candidate) => candidate.position === position);
 
 	if (!topic) {
-		throw new Error(`No topic at section ${sectionNumber}, position ${position}.`);
+		throw new Error(`No topic in ${alias} at section ${sectionNumber}, position ${position}.`);
 	}
 
 	return topic;
 }
 
-/** Empties every field in one section, making it unfilled without deleting it. */
-export function clearSectionFields(api: TestApi, sectionNumber: number): void {
-	const topicIds = api.db
-		.select({ id: topics.id })
-		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
-		.all()
-		.map((topic) => topic.id);
-
+function clearTopicFields(api: TestApi, topicIds: number[]): void {
+	if (topicIds.length === 0) return;
 	api.db
 		.update(topicFields)
 		.set({ text: '', notApplicable: false })
@@ -252,7 +263,30 @@ export function clearSectionFields(api: TestApi, sectionNumber: number): void {
 		.run();
 }
 
-/** Empties every field in the fixture, making every section unfilled. */
-export function clearAllFields(api: TestApi): void {
-	api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
+/** Empties every field in one section, making it unfilled without deleting it. */
+export function clearSectionFields(
+	api: TestApi,
+	sectionNumber: number,
+	alias = 'HARTCO-2026'
+): void {
+	const topicIds = api.db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(eq(topics.tourId, tourIdFor(api, alias)), eq(topics.sectionNumber, sectionNumber)))
+		.all()
+		.map((topic) => topic.id);
+
+	clearTopicFields(api, topicIds);
+}
+
+/** Empties every field in one Tour, making every section unfilled. */
+export function clearAllFields(api: TestApi, alias = 'HARTCO-2026'): void {
+	const topicIds = api.db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(eq(topics.tourId, tourIdFor(api, alias)))
+		.all()
+		.map((topic) => topic.id);
+
+	clearTopicFields(api, topicIds);
 }

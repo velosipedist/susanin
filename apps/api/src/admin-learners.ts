@@ -8,19 +8,18 @@ import {
 	type AdminLearnerQuizStatus,
 	type AdminLearnerSummary
 } from '@susanin/shared';
-import { findGroupedAccount, loadGroupedAccounts } from './admin-accounts';
+import { findAdminAccount, loadAdminAccounts } from './admin-accounts';
 import type { SusaninDatabase } from './db';
 import { blindRuns, feedbackRuns, quizzes } from './db/schema';
 import { expectedRepliesByQuestion, loadDontKnowsByRun, loadStoredQuestions } from './quiz-runs';
 import { loadBlindReplyGroups, runStats } from './quiz-stats';
 
-/** Every account that has chosen a Group, ordered by display name then Telegram id. */
+/** Every account, ordered by display name then Telegram id. */
 export function loadAdminLearnerList(db: SusaninDatabase): AdminLearnerListResponse {
-	const learners = loadGroupedAccounts(db).map(
+	const learners = loadAdminAccounts(db).map(
 		(account): AdminLearnerListRow => ({
 			telegramId: account.telegramId,
-			displayName: account.displayName,
-			group: account.group
+			displayName: account.displayName
 		})
 	);
 
@@ -34,7 +33,7 @@ export type LoadAdminLearnerSummaryResult =
 type LearnerBlindRuns = { completed?: number; incomplete?: boolean };
 
 /**
- * One grouped learner's summary across every installed Quiz: Blind Run status,
+ * One learner's summary across every installed Quiz: Blind Run status,
  * Rating when a completed Blind Result exists, and Feedback Run status. Every
  * Quiz row is derived on read with no per-Question breakdown.
  */
@@ -42,13 +41,12 @@ export function loadAdminLearnerSummary(
 	db: SusaninDatabase,
 	telegramId: number
 ): LoadAdminLearnerSummaryResult {
-	const account = findGroupedAccount(db, telegramId);
+	const account = findAdminAccount(db, telegramId);
 	if (!account) return { status: 'not-found' };
 
 	const learner = {
 		telegramId: account.telegramId,
-		displayName: account.displayName,
-		group: account.group
+		displayName: account.displayName
 	};
 
 	const quizRows = db

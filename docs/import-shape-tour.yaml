@@ -1,7 +1,10 @@
+tour_alias: HARTCO-2026     # required, case-sensitive identity: 2–64 ASCII
+                            # letters/digits with single internal hyphens,
+                            # starting and ending alphanumeric
+name: Example Harbour Tour  # required display name, trimmed non-empty, max 200
 sections:
-  - number: 1                 # integer 1–999, unique within the file
+  - number: 1                 # integer 1–999, unique within this Tour
     name: Example Waterfront  # non-empty, at most 200 characters
-    group: A                  # A–E assigns, null clears, omitted preserves
     topics:                   # array order is the route order
       - name: Sample Ferry Pier
         side: left            # left | supplementary | right; null/omitted when

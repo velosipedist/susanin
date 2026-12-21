@@ -3,16 +3,8 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
 	return typeof value === 'string' && (values as readonly string[]).includes(value);
 }
 
-export const GROUPS = ['A', 'B', 'C', 'D', 'E'] as const;
-
-export type Group = (typeof GROUPS)[number];
-
-export function isGroup(value: unknown): value is Group {
-	return isOneOf(GROUPS, value);
-}
-
 /** Where an account stands in the bot's onboarding flow. */
-export const ONBOARDING_STAGES = ['awaiting-invite', 'choosing-group', 'ready'] as const;
+export const ONBOARDING_STAGES = ['awaiting-invite', 'ready'] as const;
 
 export type OnboardingStage = (typeof ONBOARDING_STAGES)[number];
 
@@ -96,14 +88,17 @@ export function isQuizRunStatus(value: unknown): value is QuizRunStatus {
 	return isOneOf(QUIZ_RUN_STATUSES, value);
 }
 
-/** How a run was started: a whole group, its gaps, or one section on its own. */
-export const RUN_KINDS = ['learn-new', 'repeat-gaps', 'section'] as const;
+export const TOUR_RUN_KINDS = ['learn-new', 'repeat-gaps'] as const;
+
+export type TourRunKind = (typeof TOUR_RUN_KINDS)[number];
+
+/** How a run was started: the whole Tour, its gaps, or one section on its own. */
+export const RUN_KINDS = [...TOUR_RUN_KINDS, 'section'] as const;
 
 export type RunKind = (typeof RUN_KINDS)[number];
-export type GroupRunKind = Exclude<RunKind, 'section'>;
 
-export function isGroupRunKind(value: unknown): value is GroupRunKind {
-	return isOneOf(RUN_KINDS, value) && value !== 'section';
+export function isTourRunKind(value: unknown): value is TourRunKind {
+	return isOneOf(TOUR_RUN_KINDS, value);
 }
 
 /** One card in a flat run, carrying the section it belongs to. */
@@ -450,11 +445,11 @@ export function buildRun(kind: RunKind, sections: readonly RunSectionInput[]): R
 }
 
 /**
- * The group sections a run walks, in ascending number order. Learn new takes
+ * The Tour sections a run walks, in ascending number order. Learn new takes
  * every section; Repeat takes only sections holding at least one Unlearned field.
  */
 export function selectedSectionNumbers(
-	kind: GroupRunKind,
+	kind: TourRunKind,
 	sections: readonly { number: number; unlearned: number }[]
 ): number[] {
 	return [...sections]
@@ -507,38 +502,35 @@ export type SectionProgress = {
 	untouched: number;
 };
 
-/** The learner home response: the signed-in account plus its filled in-scope sections. */
+/** One Tour as a learner-facing directory row. */
+export type TourSummary = {
+	alias: string;
+	name: string;
+};
+
+/** The learner Tours directory: Showable Tours in directory order. */
+export type TourListResponse = {
+	tours: TourSummary[];
+};
+
+/** The Tour study home: the signed-in account, Tour identity and its filled sections. */
 export type HomeResponse = {
 	account: {
 		firstName: string;
-		group: Group;
 	};
+	tour: TourSummary;
 	sections: SectionProgress[];
-	/** How many sections have at least one authored, applicable field, across every group. */
+	/** How many sections have at least one authored, applicable field. */
 	totalSections: number;
 };
 
-/** One row of the full section list, with whether it belongs to the learner's group. */
-export type SectionListItem = SectionProgress & {
-	inScope: boolean;
-};
-
-/** Every filled section in route order, scoped for one account. */
-export type SectionListResponse = {
-	account: {
-		firstName: string;
-		group: Group;
-	};
-	sections: SectionListItem[];
-	/** How many sections have at least one authored, applicable field, across every group. */
-	totalSections: number;
-};
+/** The all-sections list shares the Tour home response shape. */
+export type SectionListResponse = HomeResponse;
 
 /** An account as the admin app sees it. Admin rights may be granted by env or in-app. */
 export type AdminAccount = {
 	telegramId: number;
 	displayName: string;
-	group: Group | null;
 	isAdmin: boolean;
 };
 
@@ -569,34 +561,23 @@ export type AdminSectionSummary = {
 	status: AdminSectionStatus;
 };
 
-export type AdminDashboardResponse = {
+export type AdminTourSummary = TourSummary;
+
+export type AdminTourListResponse = {
+	tours: AdminTourSummary[];
+};
+
+/** One Tour's admin detail: its identity and installed Section summaries. */
+export type AdminTourDetailResponse = {
+	tour: AdminTourSummary;
 	sections: AdminSectionSummary[];
 	totalSections: number;
-};
-
-/** How many sections a group currently holds; the split is bootstrapped, not assumed. */
-export type AdminGroupSectionCount = {
-	group: Group;
-	sectionCount: number;
-};
-
-export type AdminCohortSection = {
-	number: number;
-	name: string;
-	group: Group | null;
-};
-
-/** The cohort map: every section's optional group, plus the per-group counts. */
-export type AdminCohortResponse = {
-	groups: AdminGroupSectionCount[];
-	sections: AdminCohortSection[];
 };
 
 /** An account in the admin people list. `isAdmin` includes `ADMIN_IDS` grants. */
 export type AdminPerson = {
 	telegramId: number;
 	displayName: string;
-	group: Group | null;
 	touchedSections: number;
 	isAdmin: boolean;
 };
@@ -734,7 +715,6 @@ export type AdminQuizFeedbackRun = {
 export type AdminQuizLearnerRow = {
 	telegramId: number;
 	displayName: string;
-	group: Group;
 	rating: number | null;
 	blindResult: AdminQuizBlindResult | null;
 	openBlindRun: AdminQuizOpenBlindRun | null;
@@ -871,21 +851,19 @@ export type AdminQuizLearnerDetail = {
 	learner: {
 		telegramId: number;
 		displayName: string;
-		group: Group;
 	};
 	blindResult: AdminQuizBlindResultBlock | null;
 	openBlindRun: AdminQuizOpenBlindRunBlock | null;
 	feedbackRun: AdminQuizFeedbackRunBlock | null;
 };
 
-/** One row of the admin home Learners table: display name and Group only. */
+/** One row of the admin home Learners table: Telegram id and display name only. */
 export type AdminLearnerListRow = {
 	telegramId: number;
 	displayName: string;
-	group: Group;
 };
 
-/** Every account with a Group, for the admin home directory. */
+/** Every account for the admin home directory. */
 export type AdminLearnerListResponse = {
 	learners: AdminLearnerListRow[];
 };
@@ -910,7 +888,6 @@ export type AdminLearnerSummary = {
 	learner: {
 		telegramId: number;
 		displayName: string;
-		group: Group;
 	};
 	quizzes: AdminLearnerQuizSummary[];
 };

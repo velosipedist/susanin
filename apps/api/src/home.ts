@@ -1,43 +1,32 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
-import type {
-	Group,
-	HomeResponse,
-	SectionListItem,
-	SectionListResponse,
-	SectionProgress
-} from '@susanin/shared';
+import { and, eq } from 'drizzle-orm';
+import type { HomeResponse, SectionListResponse, SectionProgress } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { fieldStates, groupSections, sections, topicFields, topics } from './db/schema';
+import { fieldStates, sections, topicFields, topics } from './db/schema';
+import { authoredFieldCondition, type StoredTour } from './tours';
 
 type ProgressRow = {
 	number: number;
 	name: string;
-	groupName: string | null;
 	value: string | null;
 };
 
-type SectionAccumulator = {
-	progress: SectionProgress;
-	groupName: string | null;
-};
-
-/** A field is learnable when it has authored text and is not marked not applicable. */
-function authoredFieldCondition() {
-	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
-}
-
-/** One row per authored, applicable field with the account's verdict, if any. */
-function loadProgressRows(db: SusaninDatabase, accountId: number, group?: Group): ProgressRow[] {
+/** One row per authored, applicable field in one Tour with the account's verdict, if any. */
+function loadProgressRows(
+	db: SusaninDatabase,
+	accountId: number,
+	tourId: number
+): ProgressRow[] {
 	return db
 		.select({
 			number: sections.number,
 			name: sections.name,
-			groupName: groupSections.groupName,
 			value: fieldStates.value
 		})
 		.from(sections)
-		.leftJoin(groupSections, eq(groupSections.sectionNumber, sections.number))
-		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
+			topics,
+			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+		)
 		.innerJoin(
 			topicFields,
 			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
@@ -50,95 +39,68 @@ function loadProgressRows(db: SusaninDatabase, accountId: number, group?: Group)
 				eq(fieldStates.fieldKey, topicFields.key)
 			)
 		)
-		.where(group ? eq(groupSections.groupName, group) : undefined)
+		.where(eq(sections.tourId, tourId))
 		.orderBy(sections.number)
 		.all();
 }
 
-function accumulateProgress(rows: ProgressRow[]): Map<number, SectionAccumulator> {
-	const bySection = new Map<number, SectionAccumulator>();
+function accumulateProgress(rows: ProgressRow[]): SectionProgress[] {
+	const bySection = new Map<number, SectionProgress>();
 
 	for (const row of rows) {
-		let section = bySection.get(row.number);
-		if (!section) {
-			section = {
-				progress: {
-					number: row.number,
-					name: row.name,
-					learned: 0,
-					unlearned: 0,
-					untouched: 0
-				},
-				groupName: row.groupName
+		let progress = bySection.get(row.number);
+		if (!progress) {
+			progress = {
+				number: row.number,
+				name: row.name,
+				learned: 0,
+				unlearned: 0,
+				untouched: 0
 			};
-			bySection.set(row.number, section);
+			bySection.set(row.number, progress);
 		}
 
-		if (row.value === 'learned') section.progress.learned += 1;
-		else if (row.value === 'unlearned') section.progress.unlearned += 1;
-		else section.progress.untouched += 1;
+		if (row.value === 'learned') progress.learned += 1;
+		else if (row.value === 'unlearned') progress.unlearned += 1;
+		else progress.untouched += 1;
 	}
 
-	return bySection;
+	return sortByNumber([...bySection.values()]);
 }
 
 function sortByNumber<T extends { number: number }>(items: readonly T[]): T[] {
 	return [...items].sort((left, right) => left.number - right.number);
 }
 
-/** The global filled-section count, independent of the learner's group. */
-function countFilledSections(db: SusaninDatabase): number {
-	const row = db
-		.select({ count: sql<number>`count(distinct ${sections.number})` })
-		.from(sections)
-		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
-		.innerJoin(
-			topicFields,
-			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
-		)
-		.get();
+/** One account's payload for a Tour, shared by the Tour home and all-sections routes. */
+function loadTourProgress(
+	db: SusaninDatabase,
+	account: { id: number; displayName: string },
+	tour: StoredTour
+): HomeResponse {
+	const sections = accumulateProgress(loadProgressRows(db, account.id, tour.id));
 
-	return row?.count ?? 0;
+	return {
+		account: { firstName: account.displayName },
+		tour: { alias: tour.alias, name: tour.name },
+		sections,
+		totalSections: sections.length
+	};
 }
 
 export function loadHome(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
-	group: Group
+	tour: StoredTour
 ): HomeResponse {
-	const progress = [...accumulateProgress(loadProgressRows(db, account.id, group)).values()].map(
-		(section) => section.progress
-	);
-
-	return {
-		account: {
-			firstName: account.displayName,
-			group
-		},
-		sections: sortByNumber(progress),
-		totalSections: countFilledSections(db)
-	};
+	return loadTourProgress(db, account, tour);
 }
 
-/** Every filled section in route order, with the learner's group marked in scope. */
+/** Every filled section in route order for one account and Tour. */
 export function loadSectionList(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
-	group: Group
+	tour: StoredTour
 ): SectionListResponse {
-	const items: SectionListItem[] = [
-		...accumulateProgress(loadProgressRows(db, account.id)).values()
-	].map(({ progress, groupName }) => ({
-		...progress,
-		inScope: groupName === group
-	}));
-
-	return {
-		account: {
-			firstName: account.displayName,
-			group
-		},
-		sections: sortByNumber(items),
-		totalSections: countFilledSections(db)
-	};
+	return loadTourProgress(db, account, tour);
 }
