@@ -118,8 +118,7 @@ const sectionSchema = z.strictObject({
 });
 
 const tourAliasSchema = z.string().refine(isValidTourAlias, {
-	message:
-		'must be 2–64 characters of ASCII letters, digits or single internal hyphens, starting and ending alphanumeric'
+	message: `must be ${TOUR_ALIAS_MIN_LENGTH}–${TOUR_ALIAS_MAX_LENGTH} characters of ASCII letters, digits or single internal hyphens, starting and ending alphanumeric`
 });
 
 const tourNameSchema = z.string().trim().min(1).max(TOUR_NAME_MAX_LENGTH);
@@ -131,8 +130,7 @@ const contentHeaderSchema = z.strictObject({
 
 const contentFileSchema = z
 	.strictObject({
-		tour_alias: tourAliasSchema,
-		name: tourNameSchema,
+		...contentHeaderSchema.shape,
 		sections: z.array(sectionSchema)
 	})
 	.superRefine((file, ctx) => {
@@ -169,16 +167,10 @@ export function parseLegacyContent(text: string): ContentFile {
 }
 
 /** Validates Tour header values supplied to `tour:parse:topics`. */
-export function validateContentHeader(input: {
-	tour_alias: string;
-	name: string;
-}): ContentHeader {
+export function validateContentHeader(input: ContentHeader): ContentHeader {
 	const result = contentHeaderSchema.safeParse(input);
 	if (!result.success) {
-		const lines = result.error.issues.map(
-			(issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`
-		);
-		throw new ContentHeaderError(lines.join('\n'));
+		throw new ContentHeaderError(formatIssues(result.error));
 	}
 	return { tour_alias: result.data.tour_alias, name: result.data.name };
 }
@@ -202,10 +194,7 @@ function parseYaml(text: string): unknown {
 function validateContent(raw: unknown): ContentFile {
 	const result = contentFileSchema.safeParse(raw);
 	if (!result.success) {
-		const lines = result.error.issues.map(
-			(issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`
-		);
-		throw new ContentFormatError(lines.join('\n'));
+		throw new ContentFormatError(formatIssues(result.error));
 	}
 
 	return {
@@ -213,6 +202,13 @@ function validateContent(raw: unknown): ContentFile {
 		name: result.data.name,
 		sections: result.data.sections.map(toContentSection)
 	};
+}
+
+/** Formats Zod issues as indented `path: message` lines. */
+function formatIssues(error: z.ZodError): string {
+	return error.issues
+		.map((issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+		.join('\n');
 }
 
 /** Removes legacy section-level `group:` keys while leaving everything else intact. */
@@ -231,11 +227,10 @@ function stripLegacySectionGroups(raw: unknown): unknown {
 /** Defaults each missing legacy header key to HARTCO-2026; present keys stay strict. */
 function withLegacyTourHeader(raw: unknown): unknown {
 	if (!isRecord(raw)) return raw;
-	return {
-		...raw,
-		...('tour_alias' in raw ? {} : { tour_alias: LEGACY_TOUR_ALIAS }),
-		...('name' in raw ? {} : { name: LEGACY_TOUR_NAME })
-	};
+	const migrated: Record<string, unknown> = { ...raw };
+	if (!('tour_alias' in raw)) migrated.tour_alias = LEGACY_TOUR_ALIAS;
+	if (!('name' in raw)) migrated.name = LEGACY_TOUR_NAME;
+	return migrated;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

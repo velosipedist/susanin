@@ -132,16 +132,15 @@ async function main(argv: string[]): Promise<void> {
 			process.exitCode = 1;
 			return;
 		}
-		if (error instanceof ContentHeaderError) {
-			console.error(error.message);
-			process.exitCode = 1;
-			return;
-		}
 		if (error instanceof ContentFormatError) {
 			reportInvalidContent(options.outPath, error);
 			return;
 		}
-		if (error instanceof DeepSeekError || error instanceof ExtractionError) {
+		if (
+			error instanceof ContentHeaderError ||
+			error instanceof DeepSeekError ||
+			error instanceof ExtractionError
+		) {
 			console.error(error.message);
 			process.exitCode = 1;
 			return;

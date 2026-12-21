@@ -55,8 +55,8 @@ export type ParseTopicsInput = {
  * Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
-	// Read the existing Content file before any model spend: an invalid file must
-	// fail without being overwritten, and its header must be checked first.
+	// Read the existing Content file and resolve the Tour header before the sides
+	// cache or any model spend, so an invalid file or header is never overwritten.
 	const existing = readExisting(input.outPath);
 	const header = resolveContentHeader(input, existing);
 	const sidesCache = readSidesCache(input.sidesPath);
@@ -181,12 +181,11 @@ function resolveContentHeader(
 ): ContentHeader {
 	if (!existing) {
 		if (input.alias === undefined || input.name === undefined) {
-			const missing = [
-				...(input.alias === undefined ? ['--alias <alias>'] : []),
-				...(input.name === undefined ? ['--name <name>'] : [])
-			].join(' and ');
+			const missing: string[] = [];
+			if (input.alias === undefined) missing.push('--alias <alias>');
+			if (input.name === undefined) missing.push('--name <name>');
 			throw new ContentHeaderError(
-				`A new Content file requires both --alias and --name; missing ${missing}.`
+				`A new Content file requires both --alias and --name; missing ${missing.join(' and ')}.`
 			);
 		}
 		return validateContentHeader({ tour_alias: input.alias, name: input.name });
