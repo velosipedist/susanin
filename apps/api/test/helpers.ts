@@ -156,6 +156,29 @@ export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 	return api.app.request('/api/home', { headers: { cookie } });
 }
 
+export type ApiRoute = {
+	method: string;
+	path: string;
+	body?: unknown;
+};
+
+/** Sends one test request with an optional session cookie and JSON body. */
+export async function callRoute(
+	api: TestApi,
+	route: ApiRoute,
+	cookie?: string
+): Promise<Response> {
+	const headers: Record<string, string> = {};
+	if (cookie !== undefined) headers.cookie = cookie;
+	if (route.body !== undefined) headers['content-type'] = 'application/json';
+
+	return api.app.request(route.path, {
+		method: route.method,
+		headers,
+		...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
+	});
+}
+
 /**
  * Asserts an empty migrated database is runnable through the real HTTP seam:
  * Onboarding completes, home is empty and a run serves no cards.

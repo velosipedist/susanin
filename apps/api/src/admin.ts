@@ -33,18 +33,21 @@ export function findTourByAlias(db: SusaninDatabase, alias: string): StoredTour 
 		.get();
 }
 
-/** Every installed Tour, including hidden ones, ordered by display name with alias tiebreak. */
+/** Orders Tours case-insensitively by display name, breaking ties by exact alias. */
+function compareTourSummaries(left: AdminTourSummary, right: AdminTourSummary): number {
+	const leftName = left.name.toLowerCase();
+	const rightName = right.name.toLowerCase();
+	if (leftName < rightName) return -1;
+	if (leftName > rightName) return 1;
+	if (left.alias < right.alias) return -1;
+	if (left.alias > right.alias) return 1;
+	return 0;
+}
+
+/** Every installed Tour, including hidden ones, in directory order. */
 export function loadTourList(db: SusaninDatabase): AdminTourListResponse {
 	const rows = db.select({ alias: tours.alias, name: tours.name }).from(tours).all();
-	rows.sort((left, right) => {
-		const leftName = left.name.toLowerCase();
-		const rightName = right.name.toLowerCase();
-		if (leftName < rightName) return -1;
-		if (leftName > rightName) return 1;
-		if (left.alias < right.alias) return -1;
-		if (left.alias > right.alias) return 1;
-		return 0;
-	});
+	rows.sort(compareTourSummaries);
 	return { tours: rows };
 }
 
@@ -93,7 +96,8 @@ function sectionStatus(row: {
 
 /**
  * Every account with the number of sections it has touched. A section counts
- * as touched when the account has at least one field state in it.
+ * as touched when the account has at least one field state in it; Section
+ * numbers are only unique within a Tour, so the Tour id is part of the count.
  */
 export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleResponse {
 	const rows = db

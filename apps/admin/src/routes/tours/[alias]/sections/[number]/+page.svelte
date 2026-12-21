@@ -28,19 +28,19 @@
 		void load(alias, sectionParam);
 	});
 
-	async function load(rawAlias: string, raw: string): Promise<void> {
+	async function load(alias: string, rawSection: string): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
 		notice = null;
 
-		const sectionNumber = parseRouteId(raw);
+		const sectionNumber = parseRouteId(rawSection);
 		if (sectionNumber === undefined) {
 			view = { status: 'not-found' };
 			return;
 		}
 
 		const draftResponse = await request(
-			`/api/admin/tours/${encodeURIComponent(rawAlias)}/sections/${sectionNumber}`
+			`/api/admin/tours/${encodeURIComponent(alias)}/sections/${sectionNumber}`
 		);
 		if (id !== loadId) return;
 
@@ -67,7 +67,7 @@
 
 		view = {
 			status: 'ready',
-			alias: rawAlias,
+			alias,
 			draft,
 			busy: false
 		};

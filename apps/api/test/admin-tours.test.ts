@@ -13,10 +13,12 @@ import { fieldStates, sections, topicFields, topics, tours } from '../src/db/sch
 import { persistContent } from '../src/persist/persist';
 import { fixtureText } from './cli-helpers';
 import {
+	callRoute,
 	cookieForLearner,
 	createTestApi,
 	onboardLearner,
 	signIn,
+	type ApiRoute,
 	type TestApi
 } from './helpers';
 
@@ -36,19 +38,25 @@ async function adminCookie(api: TestApi): Promise<string> {
 	return cookie;
 }
 
+function persistTourYaml(api: TestApi, yaml: string): void {
+	persistContent({ db: api.db, content: parseContent(yaml) });
+}
+
 /** Persists a clone of the fixture under another Tour alias and name. */
 function persistFixtureTour(api: TestApi, alias: string, name: string): void {
-	const content = parseContent(
+	persistTourYaml(
+		api,
 		fixtureText
 			.replace('tour_alias: HARTCO-2026', `tour_alias: ${alias}`)
 			.replace('name: HARTCO-2026', `name: ${name}`)
 	);
-	persistContent({ db: api.db, content });
 }
 
 /** Persists a Tour whose content has no authored, applicable field. */
 function persistHiddenTour(api: TestApi, alias: string, name: string): void {
-	const content = parseContent(`tour_alias: ${alias}
+	persistTourYaml(
+		api,
+		`tour_alias: ${alias}
 name: ${name}
 sections:
   - number: 1
@@ -56,13 +64,15 @@ sections:
     topics:
       - name: First Hidden Topic
       - name: Second Hidden Topic
-`);
-	persistContent({ db: api.db, content });
+`
+	);
 }
 
 /** Persists a small Tour with one filled Section and two Topics. */
 function persistSmallTour(api: TestApi, alias: string, name: string): void {
-	const content = parseContent(`tour_alias: ${alias}
+	persistTourYaml(
+		api,
+		`tour_alias: ${alias}
 name: ${name}
 sections:
   - number: 1
@@ -76,8 +86,8 @@ sections:
         fields:
           what:
             text: Other second fact.
-`);
-	persistContent({ db: api.db, content });
+`
+	);
 }
 
 describe('admin Tours directory', () => {
@@ -372,10 +382,10 @@ describe('admin Tour routes that do not exist', () => {
 	it('returns 404 for unknown aliases on every Tour-scoped route', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const routes = [
-			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1', body: undefined },
-			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/sections', body: undefined },
-			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/sections/1', body: undefined },
+		const routes: ApiRoute[] = [
+			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1' },
+			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/sections' },
+			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/sections/1' },
 			{
 				method: 'POST',
 				path: '/api/admin/tours/UNKNOWN-1/sections/1/review',
@@ -391,19 +401,12 @@ describe('admin Tour routes that do not exist', () => {
 				path: '/api/admin/tours/UNKNOWN-1/sections/1/order',
 				body: { topicIds: [] }
 			},
-			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/topics/1', body: undefined },
-			{ method: 'GET', path: '/api/admin/tours/hartco-2026/sections/1', body: undefined }
+			{ method: 'GET', path: '/api/admin/tours/UNKNOWN-1/topics/1' },
+			{ method: 'GET', path: '/api/admin/tours/hartco-2026/sections/1' }
 		];
 
 		for (const route of routes) {
-			const response = await api.app.request(route.path, {
-				method: route.method,
-				headers: {
-					cookie,
-					...(route.body === undefined ? {} : { 'content-type': 'application/json' })
-				},
-				...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
-			});
+			const response = await callRoute(api, route, cookie);
 			expect(response.status, `${route.method} ${route.path}`).toBe(404);
 		}
 		api.close();
@@ -413,7 +416,7 @@ describe('admin Tour routes that do not exist', () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const before = api.db.select().from(tours).orderBy(tours.id).all();
-		const attempts = [
+		const attempts: ApiRoute[] = [
 			{
 				method: 'POST',
 				path: '/api/admin/tours',
@@ -429,18 +432,11 @@ describe('admin Tour routes that do not exist', () => {
 				path: '/api/admin/tours/HARTCO-2026',
 				body: { alias: 'RENAMED-2026' }
 			},
-			{ method: 'DELETE', path: '/api/admin/tours/HARTCO-2026', body: undefined }
+			{ method: 'DELETE', path: '/api/admin/tours/HARTCO-2026' }
 		];
 
 		for (const attempt of attempts) {
-			const response = await api.app.request(attempt.path, {
-				method: attempt.method,
-				headers: {
-					cookie,
-					...(attempt.body === undefined ? {} : { 'content-type': 'application/json' })
-				},
-				...(attempt.body === undefined ? {} : { body: JSON.stringify(attempt.body) })
-			});
+			const response = await callRoute(api, attempt, cookie);
 			expect(response.status, `${attempt.method} ${attempt.path}`).toBe(404);
 		}
 
@@ -451,9 +447,9 @@ describe('admin Tour routes that do not exist', () => {
 	it('retires every old unkeyed admin content route', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const routes = [
-			{ method: 'GET', path: '/api/admin/dashboard', body: undefined },
-			{ method: 'GET', path: '/api/admin/sections/1', body: undefined },
+		const routes: ApiRoute[] = [
+			{ method: 'GET', path: '/api/admin/dashboard' },
+			{ method: 'GET', path: '/api/admin/sections/1' },
 			{
 				method: 'POST',
 				path: '/api/admin/sections/1/review',
@@ -469,20 +465,13 @@ describe('admin Tour routes that do not exist', () => {
 				path: '/api/admin/sections/1/order',
 				body: { topicIds: [] }
 			},
-			{ method: 'GET', path: '/api/admin/topics/1', body: undefined },
-			{ method: 'DELETE', path: '/api/admin/topics/1', body: undefined },
-			{ method: 'POST', path: '/api/admin/sections/1/topics', body: undefined }
+			{ method: 'GET', path: '/api/admin/topics/1' },
+			{ method: 'DELETE', path: '/api/admin/topics/1' },
+			{ method: 'POST', path: '/api/admin/sections/1/topics' }
 		];
 
 		for (const route of routes) {
-			const response = await api.app.request(route.path, {
-				method: route.method,
-				headers: {
-					cookie,
-					...(route.body === undefined ? {} : { 'content-type': 'application/json' })
-				},
-				...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
-			});
+			const response = await callRoute(api, route, cookie);
 			expect(response.status, `${route.method} ${route.path}`).toBe(404);
 		}
 		api.close();

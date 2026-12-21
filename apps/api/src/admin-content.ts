@@ -344,6 +344,15 @@ export function saveSectionDraft(
 	return { status: 'ok', draft: saved };
 }
 
+/** Locates one Topic within a Tour and Section, so updates cannot cross either. */
+function topicInSection(tourId: number, sectionNumber: number, topicId: number) {
+	return and(
+		eq(topics.tourId, tourId),
+		eq(topics.sectionNumber, sectionNumber),
+		eq(topics.id, topicId)
+	);
+}
+
 /**
  * Writes a whole section in one transaction. Positions move through negatives
  * first so the unique (section, position) index never sees two equal values
@@ -372,26 +381,14 @@ export function writeSectionDraft(
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
 				.set({ position: -(index + 1) })
-				.where(
-					and(
-						eq(topics.tourId, tourId),
-						eq(topics.id, topic.id),
-						eq(topics.sectionNumber, sectionNumber)
-					)
-				)
+				.where(topicInSection(tourId, sectionNumber, topic.id))
 				.run();
 		}
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
 				.set({ position: index + 1, name: topic.name, side: topic.side })
-				.where(
-					and(
-						eq(topics.tourId, tourId),
-						eq(topics.id, topic.id),
-						eq(topics.sectionNumber, sectionNumber)
-					)
-				)
+				.where(topicInSection(tourId, sectionNumber, topic.id))
 				.run();
 
 			for (const field of topic.fields) {

@@ -227,7 +227,8 @@ and `/api/admin/topics/*` routes are retired.
 - `GET /api/admin/tours` for every installed Tour, including hidden Tours, with
   display name and Tour Alias.
 - `GET /api/admin/tours/:alias` for one Tour's name, alias and Section
-  summaries.
+  summaries, and `GET /api/admin/tours/:alias/sections` for the Section
+  summaries alone.
 - `GET /api/admin/tours/:alias/sections/:number` and
   `GET /api/admin/tours/:alias/topics/:topicId` for the Section and Topic
   editors.

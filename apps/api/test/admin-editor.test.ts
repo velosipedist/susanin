@@ -124,7 +124,9 @@ describe('loading a section into the editor', () => {
 		const cookie = await adminCookie(api);
 		const learnerCookie = await cookieForLearner(api, LEARNER_ONE);
 
-		const missing = await api.app.request('/api/admin/tours/HARTCO-2026/sections/99', { headers: { cookie } });
+		const missing = await api.app.request('/api/admin/tours/HARTCO-2026/sections/99', {
+			headers: { cookie }
+		});
 		const forbidden = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
 			headers: { cookie: learnerCookie }
 		});

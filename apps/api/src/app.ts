@@ -501,35 +501,30 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/admin/tours/:alias', (c) => {
-		const denied = requireAdmin(c, db, config);
-		if (denied) return denied;
-
-		const tour = findTourByAlias(db, c.req.param('alias'));
-		if (!tour) {
-			return c.json({ error: 'tour-not-found' }, 404);
-		}
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		return c.json(loadTourDetail(db, tour));
 	});
 
 	app.get('/api/admin/tours/:alias/sections', (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
-		const detail = loadTourDetail(db, access.tour);
+		const detail = loadTourDetail(db, tour);
 		return c.json({ sections: detail.sections, totalSections: detail.totalSections });
 	});
 
 	app.get('/api/admin/tours/:alias/sections/:number', (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const draft = loadSectionDraft(db, access.tour.id, sectionNumber);
+		const draft = loadSectionDraft(db, tour.id, sectionNumber);
 		if (!draft) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -538,15 +533,15 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/admin/tours/:alias/topics/:topicId', (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const topicId = routeId(c.req.param('topicId'));
 		if (topicId === undefined) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
 
-		const draft = loadTopicSectionDraft(db, access.tour.id, topicId);
+		const draft = loadTopicSectionDraft(db, tour.id, topicId);
 		if (!draft) {
 			return c.json({ error: 'topic-not-found' }, 404);
 		}
@@ -555,8 +550,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/admin/tours/:alias/sections/:number/review', async (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -568,7 +563,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const stored = loadSectionDraft(db, access.tour.id, sectionNumber);
+		const stored = loadSectionDraft(db, tour.id, sectionNumber);
 		if (!stored) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -581,8 +576,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/admin/tours/:alias/sections/:number', async (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -594,7 +589,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-draft' }, 400);
 		}
 
-		const result = saveSectionDraft(db, access.tour.id, sectionNumber, parsed.data);
+		const result = saveSectionDraft(db, tour.id, sectionNumber, parsed.data);
 
 		switch (result.status) {
 			case 'ok':
@@ -617,8 +612,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/admin/tours/:alias/sections/:number/order', async (c) => {
-		const access = requireAdminTour(c, db, config);
-		if (access instanceof Response) return access;
+		const tour = requireAdminTour(c, db, config);
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
@@ -630,7 +625,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-order' }, 400);
 		}
 
-		const result = reorderSectionTopics(db, access.tour.id, sectionNumber, parsed.data.topicIds);
+		const result = reorderSectionTopics(db, tour.id, sectionNumber, parsed.data.topicIds);
 
 		switch (result.status) {
 			case 'ok':
@@ -895,7 +890,7 @@ function requireAdminTour(
 	c: Context,
 	db: SusaninDatabase,
 	config: ApiConfig
-): { tour: StoredTour } | Response {
+): StoredTour | Response {
 	const denied = requireAdmin(c, db, config);
 	if (denied) return denied;
 
@@ -904,7 +899,7 @@ function requireAdminTour(
 		return c.json({ error: 'tour-not-found' }, 404);
 	}
 
-	return { tour };
+	return tour;
 }
 
 /** The admin SPA's URL, with an optional login outcome the shell can explain. */

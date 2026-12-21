@@ -7,10 +7,12 @@ import type {
 } from '@susanin/shared';
 import { fieldStates, topics } from '../src/db/schema';
 import {
+	callRoute,
 	cookieForLearner,
 	createTestApi,
 	onboardLearner,
 	signIn,
+	type ApiRoute,
 	type TestApi
 } from './helpers';
 
@@ -51,24 +53,6 @@ async function reorder(
 	});
 }
 
-type ApiRoute = {
-	method: string;
-	path: string;
-	body?: unknown;
-};
-
-async function callRoute(api: TestApi, route: ApiRoute, cookie?: string): Promise<Response> {
-	const headers: Record<string, string> = {};
-	if (cookie !== undefined) headers.cookie = cookie;
-	if (route.body !== undefined) headers['content-type'] = 'application/json';
-
-	return api.app.request(route.path, {
-		method: route.method,
-		headers,
-		...(route.body === undefined ? {} : { body: JSON.stringify(route.body) })
-	});
-}
-
 async function sectionCards(api: TestApi, cookie: string, section = 1): Promise<SectionRun> {
 	const response = await api.app.request(`/api/sections/${section}/cards`, {
 		headers: { cookie }
@@ -93,7 +77,7 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 }
 
 describe('removed topic create and delete routes', () => {
-	it('does not create a topic through POST /api/admin/tours/HARTCO-2026/sections/:number/topics', async () => {
+	it('does not create a topic through POST /api/admin/tours/:alias/sections/:number/topics', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const before = await draftFor(api, cookie);
@@ -116,7 +100,7 @@ describe('removed topic create and delete routes', () => {
 		api.close();
 	});
 
-	it('does not delete a topic through DELETE /api/admin/tours/HARTCO-2026/topics/:topicId', async () => {
+	it('does not delete a topic through DELETE /api/admin/tours/:alias/topics/:topicId', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
@@ -124,19 +108,28 @@ describe('removed topic create and delete routes', () => {
 		const victim = draft.topics[0];
 		await gradeAll(api, learner, victim.id);
 
-		const adminResponse = await api.app.request(`/api/admin/tours/HARTCO-2026/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie }
-		});
-		const resetResponse = await api.app.request(`/api/admin/tours/HARTCO-2026/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ resetProgress: true })
-		});
-		const learnerResponse = await api.app.request(`/api/admin/tours/HARTCO-2026/topics/${victim.id}`, {
-			method: 'DELETE',
-			headers: { cookie: learner }
-		});
+		const adminResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie }
+			}
+		);
+		const resetResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ resetProgress: true })
+			}
+		);
+		const learnerResponse = await api.app.request(
+			`/api/admin/tours/HARTCO-2026/topics/${victim.id}`,
+			{
+				method: 'DELETE',
+				headers: { cookie: learner }
+			}
+		);
 
 		expect(adminResponse.status).toBe(404);
 		expect(resetResponse.status).toBe(404);
@@ -282,8 +275,16 @@ describe('admin routes still require admin', () => {
 			path: '/api/admin/tours/HARTCO-2026/sections/1/review',
 			body: { name: 'x', topics: [] }
 		},
-		{ method: 'PUT', path: '/api/admin/tours/HARTCO-2026/sections/1', body: { name: 'x', topics: [] } },
-		{ method: 'PUT', path: '/api/admin/tours/HARTCO-2026/sections/1/order', body: { topicIds: [] } },
+		{
+			method: 'PUT',
+			path: '/api/admin/tours/HARTCO-2026/sections/1',
+			body: { name: 'x', topics: [] }
+		},
+		{
+			method: 'PUT',
+			path: '/api/admin/tours/HARTCO-2026/sections/1/order',
+			body: { topicIds: [] }
+		},
 		{ method: 'GET', path: '/api/admin/people' },
 		{
 			method: 'PUT',

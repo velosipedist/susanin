@@ -44,19 +44,19 @@
 		void load(alias, topicParam);
 	});
 
-	async function load(rawAlias: string, raw: string): Promise<void> {
+	async function load(alias: string, rawTopic: string): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
 		notice = '';
 
-		const topicId = parseRouteId(raw);
+		const topicId = parseRouteId(rawTopic);
 		if (topicId === undefined) {
 			view = { status: 'not-found' };
 			return;
 		}
 
 		const response = await request(
-			`/api/admin/tours/${encodeURIComponent(rawAlias)}/topics/${topicId}`
+			`/api/admin/tours/${encodeURIComponent(alias)}/topics/${topicId}`
 		);
 		if (id !== loadId) return;
 
@@ -88,7 +88,7 @@
 
 		view = {
 			status: 'ready',
-			alias: rawAlias,
+			alias,
 			draft,
 			topic,
 			review: null,
