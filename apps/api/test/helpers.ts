@@ -1,12 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { expect } from 'vitest';
 import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { topicFields, topics } from '../src/db/schema';
+import { topicFields, topics, tours } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
 import { expectEmptySchema, fixtureText } from './cli-helpers';
@@ -152,8 +152,21 @@ export async function signIn(
 	return { response, cookie: response.ok ? extractSessionCookie(response) : '' };
 }
 
-export async function getHome(api: TestApi, cookie: string): Promise<Response> {
-	return api.app.request('/api/home', { headers: { cookie } });
+export async function getHome(
+	api: TestApi,
+	cookie: string,
+	alias = 'HARTCO-2026'
+): Promise<Response> {
+	return api.app.request(`/api/tours/${encodeURIComponent(alias)}`, {
+		headers: { cookie }
+	});
+}
+
+/** The internal id of a stored Tour, resolved by its exact alias. */
+export function tourIdFor(api: TestApi, alias = 'HARTCO-2026'): number {
+	const tour = api.db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get();
+	if (!tour) throw new Error(`No Tour ${alias} exists.`);
+	return tour.id;
 }
 
 export type ApiRoute = {
@@ -181,7 +194,7 @@ export async function callRoute(
 
 /**
  * Asserts an empty migrated database is runnable through the real HTTP seam:
- * Onboarding completes, home is empty and a run serves no cards.
+ * Onboarding completes and the learner Tour directory is empty with no Tour to open.
  */
 export async function expectEmptySchemaStateIsRunnable(file: string): Promise<void> {
 	const { db, close } = openDatabase(file);
@@ -198,17 +211,12 @@ export async function expectEmptySchemaStateIsRunnable(file: string): Promise<vo
 		expect(joined.ok).toBe(true);
 
 		const { cookie } = await signIn(api, { telegramId: 6201, firstName: 'Mei' });
-		const home = await getHome(api, cookie);
-		expect(home.ok).toBe(true);
-		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei' },
-			sections: [],
-			totalSections: 0
-		});
+		const directory = await app.request('/api/tours', { headers: { cookie } });
+		expect(directory.ok).toBe(true);
+		expect(await directory.json()).toEqual({ tours: [] });
 
-		const run = await app.request('/api/runs/learn-new', { headers: { cookie } });
-		expect(run.ok).toBe(true);
-		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(404);
 	} finally {
 		close();
 	}
@@ -226,30 +234,40 @@ export async function cookieForLearner(
 }
 
 /** Finds the imported topic at one route position in a section. */
-export function topicIn(api: TestApi, sectionNumber: number, position: number) {
+export function topicIn(
+	api: TestApi,
+	sectionNumber: number,
+	position: number,
+	alias = 'HARTCO-2026'
+) {
 	const topic = api.db
 		.select()
 		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
+		.where(and(eq(topics.tourId, tourIdFor(api, alias)), eq(topics.sectionNumber, sectionNumber)))
 		.all()
 		.find((candidate) => candidate.position === position);
 
 	if (!topic) {
-		throw new Error(`No topic at section ${sectionNumber}, position ${position}.`);
+		throw new Error(`No topic in ${alias} at section ${sectionNumber}, position ${position}.`);
 	}
 
 	return topic;
 }
 
 /** Empties every field in one section, making it unfilled without deleting it. */
-export function clearSectionFields(api: TestApi, sectionNumber: number): void {
+export function clearSectionFields(
+	api: TestApi,
+	sectionNumber: number,
+	alias = 'HARTCO-2026'
+): void {
 	const topicIds = api.db
 		.select({ id: topics.id })
 		.from(topics)
-		.where(eq(topics.sectionNumber, sectionNumber))
+		.where(and(eq(topics.tourId, tourIdFor(api, alias)), eq(topics.sectionNumber, sectionNumber)))
 		.all()
 		.map((topic) => topic.id);
 
+	if (topicIds.length === 0) return;
 	api.db
 		.update(topicFields)
 		.set({ text: '', notApplicable: false })
@@ -257,7 +275,19 @@ export function clearSectionFields(api: TestApi, sectionNumber: number): void {
 		.run();
 }
 
-/** Empties every field in the fixture, making every section unfilled. */
-export function clearAllFields(api: TestApi): void {
-	api.db.update(topicFields).set({ text: '', notApplicable: false }).run();
+/** Empties every field in one Tour, making every section unfilled. */
+export function clearAllFields(api: TestApi, alias = 'HARTCO-2026'): void {
+	const topicIds = api.db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(eq(topics.tourId, tourIdFor(api, alias)))
+		.all()
+		.map((topic) => topic.id);
+
+	if (topicIds.length === 0) return;
+	api.db
+		.update(topicFields)
+		.set({ text: '', notApplicable: false })
+		.where(inArray(topicFields.topicId, topicIds))
+		.run();
 }

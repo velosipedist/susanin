@@ -502,17 +502,29 @@ export type SectionProgress = {
 	untouched: number;
 };
 
-/** The learner home response: the signed-in account plus its filled sections. */
+/** One Tour as a learner-facing directory row. */
+export type TourSummary = {
+	alias: string;
+	name: string;
+};
+
+/** The learner Tours directory: Showable Tours in directory order. */
+export type TourListResponse = {
+	tours: TourSummary[];
+};
+
+/** The Tour study home: the signed-in account, Tour identity and its filled sections. */
 export type HomeResponse = {
 	account: {
 		firstName: string;
 	};
+	tour: TourSummary;
 	sections: SectionProgress[];
 	/** How many sections have at least one authored, applicable field. */
 	totalSections: number;
 };
 
-/** The all-sections list shares the home response shape. */
+/** The all-sections list shares the Tour home response shape. */
 export type SectionListResponse = HomeResponse;
 
 /** An account as the admin app sees it. Admin rights may be granted by env or in-app. */
@@ -549,10 +561,7 @@ export type AdminSectionSummary = {
 	status: AdminSectionStatus;
 };
 
-export type AdminTourSummary = {
-	alias: string;
-	name: string;
-};
+export type AdminTourSummary = TourSummary;
 
 export type AdminTourListResponse = {
 	tours: AdminTourSummary[];

@@ -54,7 +54,7 @@ async function reorder(
 }
 
 async function sectionCards(api: TestApi, cookie: string, section = 1): Promise<SectionRun> {
-	const response = await api.app.request(`/api/sections/${section}/cards`, {
+	const response = await api.app.request(`/api/tours/HARTCO-2026/sections/${section}/cards`, {
 		headers: { cookie }
 	});
 	expect(response.status).toBe(200);
@@ -68,11 +68,14 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 	expect(card).toBeDefined();
 
 	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
-		method: 'POST',
-		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-		body: JSON.stringify({ verdicts })
-	});
+	const response = await api.app.request(
+		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
+		{
+			method: 'POST',
+			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ verdicts })
+		}
+	);
 	expect(response.status).toBe(200);
 }
 
@@ -197,7 +200,9 @@ describe('reordering topics', () => {
 		const run = await sectionCards(api, cookie);
 		expect(run.cards.map((card) => card.id)).toEqual([third.id, first.id, second.id]);
 
-		const tourRun = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
+		const tourRun = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new', {
+			headers: { cookie }
+		});
 		const tourBody = (await tourRun.json()) as Run;
 		expect(
 			tourBody.cards

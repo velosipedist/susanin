@@ -78,12 +78,13 @@ function addTopicFieldRow(byTopic: Map<number, TopicInput>, row: TopicRow): void
 /** Reads one section's route and drops every topic that has no gradeable field. */
 export function loadSectionRun(
 	db: SusaninDatabase,
+	tourId: number,
 	sectionNumber: number
 ): SectionRun | undefined {
 	const section = db
 		.select({ number: sections.number, name: sections.name })
 		.from(sections)
-		.where(eq(sections.number, sectionNumber))
+		.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 		.get();
 	if (!section) return undefined;
 
@@ -91,7 +92,7 @@ export function loadSectionRun(
 		.select(topicFieldColumns)
 		.from(topics)
 		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
-		.where(eq(topics.sectionNumber, sectionNumber))
+		.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
 		.orderBy(topics.position)
 		.all();
 
@@ -107,14 +108,14 @@ type SectionAccumulator = {
 };
 
 /**
- * Reads every section in the current Tour, then flattens the selected ones into
+ * Reads every section in one Tour, then flattens the selected ones into
  * one run. Learn new takes every section; Repeat takes only sections where the
  * account still has an Unlearned field. Empty and not-applicable fields never
  * count as gaps.
  */
 export function loadTourRun(
 	db: SusaninDatabase,
-	input: { accountId: number; kind: TourRunKind }
+	input: { accountId: number; tourId: number; kind: TourRunKind }
 ): Run {
 	const rows = db
 		.select({
@@ -123,8 +124,12 @@ export function loadTourRun(
 			...topicFieldColumns
 		})
 		.from(sections)
-		.leftJoin(topics, eq(topics.sectionNumber, sections.number))
+		.leftJoin(
+			topics,
+			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+		)
 		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
+		.where(eq(sections.tourId, input.tourId))
 		.orderBy(sections.number, topics.position)
 		.all();
 
@@ -143,7 +148,7 @@ export function loadTourRun(
 		addTopicFieldRow(accumulator.topics, row);
 	}
 
-	const unlearnedByTopic = loadUnlearnedFields(db, input.accountId);
+	const unlearnedByTopic = loadUnlearnedFields(db, input.accountId, input.tourId);
 
 	const accumulators = [...bySection.values()];
 	const summaries = accumulators.map((accumulator) => ({
@@ -162,15 +167,23 @@ export function loadTourRun(
 	return buildRun(input.kind, runSections);
 }
 
-/** Unlearned verdicts for one account, grouped by topic. */
+/** Unlearned verdicts for one account in one Tour, grouped by topic. */
 function loadUnlearnedFields(
 	db: SusaninDatabase,
-	accountId: number
+	accountId: number,
+	tourId: number
 ): Map<number, Set<FieldKey>> {
 	const rows = db
 		.select({ topicId: fieldStates.topicId, fieldKey: fieldStates.fieldKey })
 		.from(fieldStates)
-		.where(and(eq(fieldStates.accountId, accountId), eq(fieldStates.value, 'unlearned')))
+		.innerJoin(topics, eq(topics.id, fieldStates.topicId))
+		.where(
+			and(
+				eq(fieldStates.accountId, accountId),
+				eq(fieldStates.value, 'unlearned'),
+				eq(topics.tourId, tourId)
+			)
+		)
 		.all();
 
 	const byTopic = new Map<number, Set<FieldKey>>();
@@ -221,6 +234,7 @@ export function gradeTopic(
 	db: SusaninDatabase,
 	input: {
 		accountId: number;
+		tourId: number;
 		topicId: number;
 		gradedAt: number;
 		verdicts: Verdicts;
@@ -229,7 +243,7 @@ export function gradeTopic(
 	const topic = db
 		.select({ id: topics.id })
 		.from(topics)
-		.where(eq(topics.id, input.topicId))
+		.where(and(eq(topics.id, input.topicId), eq(topics.tourId, input.tourId)))
 		.get();
 	if (!topic) return { status: 'not-found' };
 

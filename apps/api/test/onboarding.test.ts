@@ -189,7 +189,7 @@ describe('bot onboarding over HTTP', () => {
 		api.close();
 	});
 
-	it('completes Onboarding on an empty database: empty home, no cards', async () => {
+	it('completes Onboarding on an empty database: empty Tour directory, no Tour to open', async () => {
 		const api = createTestApi({}, { content: null });
 
 		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei' });
@@ -197,21 +197,22 @@ describe('bot onboarding over HTTP', () => {
 
 		const { cookie } = await signIn(api, { telegramId: 5007, firstName: 'Mei' });
 
+		const directory = await api.app.request('/api/tours', { headers: { cookie } });
+		expect(directory.status).toBe(200);
+		expect(await directory.json()).toEqual({ tours: [] });
+
 		const home = await getHome(api, cookie);
-		expect(home.status).toBe(200);
-		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei' },
-			sections: [],
-			totalSections: 0
+		expect(home.status).toBe(404);
+
+		const list = await api.app.request('/api/tours/HARTCO-2026/sections', {
+			headers: { cookie }
 		});
+		expect(list.status).toBe(404);
 
-		const list = await api.app.request('/api/sections', { headers: { cookie } });
-		expect(list.status).toBe(200);
-		expect(((await list.json()) as { sections: unknown[] }).sections).toEqual([]);
-
-		const run = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
-		expect(run.status).toBe(200);
-		expect(await run.json()).toEqual({ kind: 'learn-new', cards: [] });
+		const run = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new', {
+			headers: { cookie }
+		});
+		expect(run.status).toBe(404);
 		api.close();
 	});
 });

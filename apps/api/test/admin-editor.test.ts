@@ -79,7 +79,7 @@ async function save(
 
 /** Grades every gradeable field of one section-1 topic as a complete card, through the learner route. */
 async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number): Promise<void> {
-	const cards = await api.app.request('/api/sections/1/cards', {
+	const cards = await api.app.request('/api/tours/HARTCO-2026/sections/1/cards', {
 		headers: { cookie: learnerCookie }
 	});
 	expect(cards.status).toBe(200);
@@ -88,11 +88,14 @@ async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number):
 	expect(card).toBeDefined();
 
 	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(`/api/topics/${topicId}/progress`, {
-		method: 'POST',
-		headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-		body: JSON.stringify({ verdicts })
-	});
+	const response = await api.app.request(
+		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
+		{
+			method: 'POST',
+			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ verdicts })
+		}
+	);
 	expect(response.status).toBe(200);
 }
 
@@ -282,7 +285,9 @@ describe('saving a section draft', () => {
 		const response = await save(api, cookie, 1, draft);
 		expect(response.status).toBe(200);
 
-		const cards = await api.app.request('/api/sections/1/cards', { headers: { cookie } });
+		const cards = await api.app.request('/api/tours/HARTCO-2026/sections/1/cards', {
+			headers: { cookie }
+		});
 		const run = (await cards.json()) as SectionRun;
 		const firstCard = run.cards.find((card) => card.id === first.id);
 		expect(firstCard?.fields.map((field) => field.key)).toEqual(['when', 'where', 'how']);

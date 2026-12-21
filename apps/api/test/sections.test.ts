@@ -13,7 +13,9 @@ import {
 } from './helpers';
 
 async function listFor(api: TestApi, cookie: string): Promise<SectionListResponse> {
-	const response = await api.app.request('/api/sections', { headers: { cookie } });
+	const response = await api.app.request('/api/tours/HARTCO-2026/sections', {
+		headers: { cookie }
+	});
 	expect(response.status).toBe(200);
 	return (await response.json()) as SectionListResponse;
 }
@@ -26,6 +28,7 @@ describe('all sections list over HTTP', () => {
 		const list = await listFor(api, cookie);
 
 		expect(list.account).toEqual({ firstName: 'Mei' });
+		expect(list.tour).toEqual({ alias: 'HARTCO-2026', name: 'HARTCO-2026' });
 		expect('group' in list.account).toBe(false);
 		expect(list.totalSections).toBe(5);
 		expect(list.sections).toHaveLength(5);
@@ -70,7 +73,9 @@ describe('all sections list over HTTP', () => {
 		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 4]);
 		expect(list.totalSections).toBe(4);
 
-		const cards = await api.app.request('/api/sections/5/cards', { headers: { cookie } });
+		const cards = await api.app.request('/api/tours/HARTCO-2026/sections/5/cards', {
+			headers: { cookie }
+		});
 		expect(cards.status).toBe(200);
 		expect(((await cards.json()) as { cards: unknown[] }).cards).toEqual([]);
 		api.close();
@@ -100,15 +105,16 @@ describe('all sections list over HTTP', () => {
 		api.close();
 	});
 
-	it('reports a zero filled count when every section is empty', async () => {
+	it('returns 404 when every section is empty and the Tour is hidden', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8205);
 		clearAllFields(api);
 
-		const list = await listFor(api, cookie);
+		const response = await api.app.request('/api/tours/HARTCO-2026/sections', {
+			headers: { cookie }
+		});
 
-		expect(list.sections).toEqual([]);
-		expect(list.totalSections).toBe(0);
+		expect(response.status).toBe(404);
 		api.close();
 	});
 
@@ -116,7 +122,9 @@ describe('all sections list over HTTP', () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8204);
 
-		const response = await api.app.request('/api/sections/1/cards', { headers: { cookie } });
+		const response = await api.app.request('/api/tours/HARTCO-2026/sections/1/cards', {
+			headers: { cookie }
+		});
 
 		expect(response.status).toBe(200);
 		const run = (await response.json()) as { section: { number: number }; cards: unknown[] };
@@ -128,7 +136,7 @@ describe('all sections list over HTTP', () => {
 	it('rejects readers without a session', async () => {
 		const api = createTestApi();
 
-		const response = await api.app.request('/api/sections');
+		const response = await api.app.request('/api/tours/HARTCO-2026/sections');
 		expect(response.status).toBe(401);
 		api.close();
 	});

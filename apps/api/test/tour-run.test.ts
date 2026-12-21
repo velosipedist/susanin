@@ -12,7 +12,9 @@ import { writeTopicFieldStates } from '../src/store/field-states';
 import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
 
 async function runFor(api: TestApi, cookie: string, kind: TourRunKind): Promise<Run> {
-	const response = await api.app.request(`/api/runs/${kind}`, { headers: { cookie } });
+	const response = await api.app.request(`/api/tours/HARTCO-2026/runs/${kind}`, {
+		headers: { cookie }
+	});
 	expect(response.status).toBe(200);
 	return (await response.json()) as Run;
 }
@@ -86,11 +88,13 @@ describe('whole-Tour runs over HTTP', () => {
 	it('rejects readers without a session and unknown run kinds', async () => {
 		const api = createTestApi();
 
-		const anonymous = await api.app.request('/api/runs/learn-new');
+		const anonymous = await api.app.request('/api/tours/HARTCO-2026/runs/learn-new');
 		expect(anonymous.status).toBe(401);
 
 		const cookie = await cookieForLearner(api, 8104);
-		const unknown = await api.app.request('/api/runs/single-section', { headers: { cookie } });
+		const unknown = await api.app.request('/api/tours/HARTCO-2026/runs/single-section', {
+			headers: { cookie }
+		});
 		expect(unknown.status).toBe(404);
 		api.close();
 	});

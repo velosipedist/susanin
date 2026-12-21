@@ -1,7 +1,8 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { HomeResponse, SectionListResponse, SectionProgress } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import { fieldStates, sections, topicFields, topics } from './db/schema';
+import { authoredFieldCondition, type StoredTour } from './tours';
 
 type ProgressRow = {
 	number: number;
@@ -9,13 +10,12 @@ type ProgressRow = {
 	value: string | null;
 };
 
-/** A field is learnable when it has authored text and is not marked not applicable. */
-function authoredFieldCondition() {
-	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
-}
-
-/** One row per authored, applicable field with the account's verdict, if any. */
-function loadProgressRows(db: SusaninDatabase, accountId: number): ProgressRow[] {
+/** One row per authored, applicable field in one Tour with the account's verdict, if any. */
+function loadProgressRows(
+	db: SusaninDatabase,
+	accountId: number,
+	tourId: number
+): ProgressRow[] {
 	return db
 		.select({
 			number: sections.number,
@@ -23,7 +23,10 @@ function loadProgressRows(db: SusaninDatabase, accountId: number): ProgressRow[]
 			value: fieldStates.value
 		})
 		.from(sections)
-		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
+			topics,
+			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+		)
 		.innerJoin(
 			topicFields,
 			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
@@ -36,6 +39,7 @@ function loadProgressRows(db: SusaninDatabase, accountId: number): ProgressRow[]
 				eq(fieldStates.fieldKey, topicFields.key)
 			)
 		)
+		.where(eq(sections.tourId, tourId))
 		.orderBy(sections.number)
 		.all();
 }
@@ -68,44 +72,52 @@ function sortByNumber<T extends { number: number }>(items: readonly T[]): T[] {
 	return [...items].sort((left, right) => left.number - right.number);
 }
 
-/** How many sections have at least one authored, applicable field. */
-function countFilledSections(db: SusaninDatabase): number {
+/** How many sections of one Tour have at least one authored, applicable field. */
+function countFilledSections(db: SusaninDatabase, tourId: number): number {
 	const row = db
 		.select({ count: sql<number>`count(distinct ${sections.number})` })
 		.from(sections)
-		.innerJoin(topics, eq(topics.sectionNumber, sections.number))
+		.innerJoin(
+			topics,
+			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+		)
 		.innerJoin(
 			topicFields,
 			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
 		)
+		.where(eq(sections.tourId, tourId))
 		.get();
 
 	return row?.count ?? 0;
 }
 
-/** One account's payload shared by the home and all-sections routes. */
-function loadAccountProgress(
+/** One account's payload for a Tour, shared by the Tour home and all-sections routes. */
+function loadTourProgress(
 	db: SusaninDatabase,
-	account: { id: number; displayName: string }
+	account: { id: number; displayName: string },
+	tour: StoredTour
 ): HomeResponse {
 	return {
 		account: { firstName: account.displayName },
-		sections: accumulateProgress(loadProgressRows(db, account.id)),
-		totalSections: countFilledSections(db)
+		tour: { alias: tour.alias, name: tour.name },
+		sections: accumulateProgress(loadProgressRows(db, account.id, tour.id)),
+		totalSections: countFilledSections(db, tour.id)
 	};
 }
 
 export function loadHome(
 	db: SusaninDatabase,
-	account: { id: number; displayName: string }
+	account: { id: number; displayName: string },
+	tour: StoredTour
 ): HomeResponse {
-	return loadAccountProgress(db, account);
+	return loadTourProgress(db, account, tour);
 }
 
-/** Every filled section in route order for one account. */
+/** Every filled section in route order for one account and Tour. */
 export function loadSectionList(
 	db: SusaninDatabase,
-	account: { id: number; displayName: string }
+	account: { id: number; displayName: string },
+	tour: StoredTour
 ): SectionListResponse {
-	return loadAccountProgress(db, account);
+	return loadTourProgress(db, account, tour);
 }

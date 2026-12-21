@@ -74,6 +74,7 @@ describe('Telegram initData exchange and the session cookie', () => {
 		expect(home.status).toBe(200);
 		expect(await home.json()).toEqual({
 			account: { firstName: 'Mei' },
+			tour: { alias: 'HARTCO-2026', name: 'HARTCO-2026' },
 			sections: expect.any(Array),
 			totalSections: 5
 		});
@@ -96,12 +97,14 @@ describe('Telegram initData exchange and the session cookie', () => {
 		api.close();
 	});
 
-	it('refuses home without a session', async () => {
+	it('refuses the Tour directory and home without a session', async () => {
 		const api = createTestApi();
 
-		const response = await api.app.request('/api/home');
+		const directory = await api.app.request('/api/tours');
+		const home = await api.app.request('/api/tours/HARTCO-2026');
 
-		expect(response.status).toBe(401);
+		expect(directory.status).toBe(401);
+		expect(home.status).toBe(401);
 		api.close();
 	});
 

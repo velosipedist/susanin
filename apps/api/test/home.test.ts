@@ -28,6 +28,7 @@ describe('home over HTTP', () => {
 		const home = await homeFor(api, 7001);
 
 		expect(home.account).toEqual({ firstName: 'Mei' });
+		expect(home.tour).toEqual({ alias: 'HARTCO-2026', name: 'HARTCO-2026' });
 		expect(home.totalSections).toBe(5);
 		expect(home.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		expect(home.sections.every((section) => section.name.length > 0)).toBe(true);
@@ -45,18 +46,19 @@ describe('home over HTTP', () => {
 		api.close();
 	});
 
-	it('reports a zero filled count when no section has authored content', async () => {
+	it('returns 404 when no section has authored content and the Tour is hidden', async () => {
 		const api = createTestApi();
 		clearAllFields(api);
+		await onboardLearner(api, { telegramId: 7006, firstName: 'Mei' });
+		const { cookie } = await signIn(api, { telegramId: 7006, firstName: 'Mei' });
 
-		const home = await homeFor(api, 7006);
+		const response = await getHome(api, cookie);
 
-		expect(home.sections).toEqual([]);
-		expect(home.totalSections).toBe(0);
+		expect(response.status).toBe(404);
 		api.close();
 	});
 
-	it('serves every filled section to an account with no Group membership', async () => {
+	it('serves every filled section of the selected Tour', async () => {
 		const api = createTestApi();
 
 		const home = await homeFor(api, 7002);

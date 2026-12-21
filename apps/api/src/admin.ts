@@ -3,15 +3,12 @@ import type {
 	AdminPeopleResponse,
 	AdminSectionStatus,
 	AdminTourDetailResponse,
-	AdminTourListResponse,
-	AdminTourSummary
+	AdminTourListResponse
 } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import type { SusaninDatabase } from './db';
 import { accounts, fieldStates, sections, topicFields, topics, tours } from './db/schema';
-
-/** A stored Tour with its internal id, resolved by its case-sensitive alias. */
-export type StoredTour = AdminTourSummary & { id: number };
+import { compareTourSummaries, type StoredTour } from './tours';
 
 /**
  * Admin rights are granted by `ADMIN_IDS` or by the stored in-app flag. Both
@@ -22,26 +19,6 @@ export function isAdminAccount(
 	config: ApiConfig
 ): boolean {
 	return account.isAdmin || config.adminIds.includes(account.telegramId);
-}
-
-/** Finds one Tour by its exact, case-sensitive alias. */
-export function findTourByAlias(db: SusaninDatabase, alias: string): StoredTour | undefined {
-	return db
-		.select({ id: tours.id, alias: tours.alias, name: tours.name })
-		.from(tours)
-		.where(eq(tours.alias, alias))
-		.get();
-}
-
-/** Orders Tours case-insensitively by display name, breaking ties by exact alias. */
-function compareTourSummaries(left: AdminTourSummary, right: AdminTourSummary): number {
-	const leftName = left.name.toLowerCase();
-	const rightName = right.name.toLowerCase();
-	if (leftName < rightName) return -1;
-	if (leftName > rightName) return 1;
-	if (left.alias < right.alias) return -1;
-	if (left.alias > right.alias) return 1;
-	return 0;
 }
 
 /** Every installed Tour, including hidden ones, in directory order. */

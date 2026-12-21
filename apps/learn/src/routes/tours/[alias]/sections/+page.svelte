@@ -1,33 +1,46 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { loadSectionList, type SectionListResult } from '#lib/api';
 	import BackLink from '#lib/back-link.svelte';
 	import { sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
 
+	const alias = $derived(page.params.alias ?? '');
+
 	let result = $state<SectionListResult | null>(null);
 
 	onMount(async () => {
-		result = await loadSectionList();
+		const loaded = await loadSectionList(alias);
+		if (loaded.status === 'not-found') {
+			await goto(resolve('/tours'));
+			return;
+		}
+		result = loaded;
 	});
 
 	const list = $derived(result?.status === 'ready' ? result.list : null);
 	const rows = $derived(list ? list.sections.map(sectionStats) : []);
 
-	const message = $derived(statusMessage(result?.status ?? null, 'Loading all sections…'));
+	const message = $derived(
+		result === null || result.status === 'not-found'
+			? 'Loading all sections…'
+			: statusMessage(result.status, 'Loading all sections…')
+	);
 </script>
 
 <svelte:head>
-	<title>Susanin · All sections</title>
+	<title>Susanin · {list?.tour.name ?? 'All sections'}</title>
 </svelte:head>
 
 {#if list}
 <main class="sections">
 	<header class="sections-header">
-		<BackLink href={resolve('/tours')} label="Back to Tours" />
+		<BackLink href={resolve('/tours/[alias]', { alias })} label="Back to this Tour" />
 		<div class="sections-title">
-			<p class="eyebrow">Susanin · Tours</p>
+			<p class="eyebrow">{list.tour.name}</p>
 			<h1>
 				All {list.totalSections}
 				{list.totalSections === 1 ? 'section' : 'sections'}
@@ -41,7 +54,7 @@
 			<li class="section-item">
 				<a
 					class="section-row"
-					href={resolve(`/tours?section=${row.number}`)}
+					href={`${resolve('/tours/[alias]', { alias })}?section=${row.number}`}
 					aria-label="Train section {row.number}, {row.name}"
 				>
 					<span class="section-number">{row.number}</span>

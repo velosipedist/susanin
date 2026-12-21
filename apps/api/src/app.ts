@@ -4,13 +4,11 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { FIELD_STATE_VALUES, isTourRunKind } from '@susanin/shared';
 import {
-	findTourByAlias,
 	isAdminAccount,
 	loadPeople,
 	loadTourDetail,
 	loadTourList,
-	setAccountAdmin,
-	type StoredTour
+	setAccountAdmin
 } from './admin';
 import {
 	draftMatchesStoredTopics,
@@ -52,6 +50,12 @@ import { constantTimeEqual } from './constant-time';
 import type { SusaninDatabase } from './db';
 import { accounts } from './db/schema';
 import { loadHome, loadSectionList } from './home';
+import {
+	findTourByAlias,
+	loadShowableTourList,
+	resolveShowableTour,
+	type StoredTour
+} from './tours';
 import {
 	finishFeedbackRun,
 	loadFeedbackRun,
@@ -191,18 +195,31 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json({ ok: true });
 	});
 
-	app.get('/api/home', (c) => {
+	app.get('/api/tours', (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
 
-		return c.json(loadHome(db, account));
+		return c.json(loadShowableTourList(db));
 	});
 
-	app.get('/api/sections', (c) => {
+	app.get('/api/tours/:alias', (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
 
-		return c.json(loadSectionList(db, account));
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
+
+		return c.json(loadHome(db, account, tour));
+	});
+
+	app.get('/api/tours/:alias/sections', (c) => {
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
+
+		return c.json(loadSectionList(db, account, tour));
 	});
 
 	app.get('/api/quizzes', (c) => {
@@ -341,28 +358,34 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return finishRunResponse(c, result);
 	});
 
-	app.get('/api/runs/:kind', (c) => {
+	app.get('/api/tours/:alias/runs/:kind', (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const kind = c.req.param('kind');
 		if (!isTourRunKind(kind)) {
 			return c.json({ error: 'run-not-found' }, 404);
 		}
 
-		return c.json(loadTourRun(db, { accountId: account.id, kind }));
+		return c.json(loadTourRun(db, { accountId: account.id, tourId: tour.id, kind }));
 	});
 
-	app.get('/api/sections/:number/cards', (c) => {
+	app.get('/api/tours/:alias/sections/:number/cards', (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const sectionNumber = routeId(c.req.param('number'));
 		if (sectionNumber === undefined) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const run = loadSectionRun(db, sectionNumber);
+		const run = loadSectionRun(db, tour.id, sectionNumber);
 		if (!run) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -370,9 +393,12 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(run);
 	});
 
-	app.post('/api/topics/:topicId/progress', async (c) => {
+	app.post('/api/tours/:alias/topics/:topicId/progress', async (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
+
+		const tour = requireShowableTour(c, db, c.req.param('alias'));
+		if (tour instanceof Response) return tour;
 
 		const topicId = routeId(c.req.param('topicId'));
 		if (topicId === undefined) {
@@ -386,6 +412,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 
 		const result = gradeTopic(db, {
 			accountId: account.id,
+			tourId: tour.id,
 			topicId,
 			gradedAt: config.now(),
 			verdicts: parsed.data.verdicts
@@ -880,6 +907,24 @@ function requireAdmin(c: Context, db: SusaninDatabase, config: ApiConfig): Respo
 		return c.json({ error: 'forbidden' }, 403);
 	}
 	return null;
+}
+
+/**
+ * The learner content gate for a Tour-scoped route: resolve the URL's exact
+ * Tour Alias only while the Tour is Showable. Unknown, wrong-case and hidden
+ * aliases all get the same 404.
+ */
+function requireShowableTour(
+	c: Context,
+	db: SusaninDatabase,
+	alias: string | undefined
+): StoredTour | Response {
+	const tour = alias === undefined ? undefined : resolveShowableTour(db, alias);
+	if (!tour) {
+		return c.json({ error: 'tour-not-found' }, 404);
+	}
+
+	return tour;
 }
 
 /**

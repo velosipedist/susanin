@@ -1,5 +1,15 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { loadTourList, type TourListResult } from '#lib/api';
+
+	let tours = $state<TourListResult | null>(null);
+
+	onMount(async () => {
+		tours = await loadTourList();
+	});
+
+	const showTours = $derived(tours?.status === 'ready' && tours.list.tours.length > 0);
 </script>
 
 <svelte:head>
@@ -13,14 +23,16 @@
 	</header>
 
 	<div class="entries">
-		<a class="entry" href={resolve('/tours')}>
-			<span class="entry-mark entry-mark-tours" aria-hidden="true">↻</span>
-			<span class="entry-text">
-				<span class="entry-title">Tours</span>
-				<span class="entry-detail">Drill the Tour&rsquo;s Sections and facts.</span>
-			</span>
-			<span class="entry-chevron" aria-hidden="true">›</span>
-		</a>
+		{#if showTours}
+			<a class="entry" href={resolve('/tours')}>
+				<span class="entry-mark entry-mark-tours" aria-hidden="true">↻</span>
+				<span class="entry-text">
+					<span class="entry-title">Tours</span>
+					<span class="entry-detail">Choose a Tour and drill its Sections and facts.</span>
+				</span>
+				<span class="entry-chevron" aria-hidden="true">›</span>
+			</a>
+		{/if}
 
 		<a class="entry" href={resolve('/quizzes')}>
 			<span class="entry-mark entry-mark-quizzes" aria-hidden="true">?</span>

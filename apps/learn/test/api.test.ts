@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { loadQuizList, saveBlindDontKnow, saveBlindReply } from '../src/lib/api.ts';
+import {
+	loadQuizList,
+	loadSectionList,
+	loadSectionRun,
+	loadTourHome,
+	loadTourHomeForSession,
+	loadTourList,
+	loadTourRun,
+	saveBlindDontKnow,
+	saveBlindReply,
+	saveTopicProgress
+} from '../src/lib/api.ts';
 
 type Call = { path: string; init: RequestInit };
 
@@ -131,6 +142,113 @@ test('a rejected write retries with the same method and body', async () => {
 		assert.equal(attempt.init.method, 'PUT');
 		assert.deepEqual(JSON.parse(String(attempt.init.body)), { choices });
 	}
+});
+
+test('learner Tour calls use the Tour-keyed paths', async () => {
+	const tour = { alias: 'HARTCO-2026', name: 'HARTCO-2026' };
+	const home = {
+		account: { firstName: 'Mei' },
+		tour,
+		sections: [],
+		totalSections: 0
+	};
+	const sectionRun = {
+		section: { number: 2, name: 'Sample Old Town' },
+		topicCount: 1,
+		cards: []
+	};
+	const tourRun = { kind: 'repeat-gaps', cards: [] };
+
+	installFetch((call) => {
+		switch (call.path) {
+			case '/api/tours':
+				return json({ tours: [tour] });
+			case '/api/tours/HARTCO-2026':
+			case '/api/tours/HARTCO-2026/sections':
+				return json(home);
+			case '/api/tours/HARTCO-2026/sections/2/cards':
+				return json(sectionRun);
+			case '/api/tours/HARTCO-2026/runs/repeat-gaps':
+				return json(tourRun);
+			case '/api/tours/HARTCO-2026/topics/42/progress':
+				return json({ ok: true });
+			default:
+				return json({ error: 'unexpected' }, 500);
+		}
+	});
+
+	assert.deepEqual(await loadTourList(), { status: 'ready', list: { tours: [tour] } });
+	assert.deepEqual(await loadTourHome('HARTCO-2026'), { status: 'ready', home });
+	assert.deepEqual(await loadTourHomeForSession('HARTCO-2026'), { status: 'ready', home });
+	assert.deepEqual(await loadSectionList('HARTCO-2026'), {
+		status: 'ready',
+		list: home
+	});
+	assert.deepEqual(await loadSectionRun('HARTCO-2026', 2), {
+		status: 'empty'
+	});
+	assert.deepEqual(await loadTourRun('HARTCO-2026', 'repeat-gaps'), {
+		status: 'empty'
+	});
+	assert.equal(await saveTopicProgress('HARTCO-2026', 42, { what: 'learned' }), 'ok');
+
+	assert.deepEqual(
+		calls.map((call) => call.path),
+		[
+			'/api/tours',
+			'/api/tours/HARTCO-2026',
+			'/api/tours/HARTCO-2026',
+			'/api/tours/HARTCO-2026/sections',
+			'/api/tours/HARTCO-2026/sections/2/cards',
+			'/api/tours/HARTCO-2026/runs/repeat-gaps',
+			'/api/tours/HARTCO-2026/topics/42/progress'
+		]
+	);
+	const write = calls.at(-1);
+	assert.equal(write?.init.method, 'POST');
+	assert.deepEqual(JSON.parse(String(write?.init.body)), { verdicts: { what: 'learned' } });
+});
+
+test('Tour home and sections report hidden or unknown aliases as not found', async () => {
+	installFetch((call) => {
+		if (
+			call.path === '/api/tours/HIDDEN-1' ||
+			call.path === '/api/tours/HIDDEN-1/sections'
+		) {
+			return json({ error: 'tour-not-found' }, 404);
+		}
+		return json({ error: 'unexpected' }, 500);
+	});
+
+	assert.deepEqual(await loadTourHome('HIDDEN-1'), { status: 'not-found' });
+	assert.deepEqual(await loadSectionList('HIDDEN-1'), { status: 'not-found' });
+});
+
+test('a ready Tour run is returned with its cards', async () => {
+	const tourRun = {
+		kind: 'learn-new',
+		cards: [
+			{
+				id: 1,
+				position: 1,
+				name: 'Sample Ferry Pier',
+				side: 'left',
+				fields: [{ key: 'what', text: 'A fact' }],
+				section: { number: 1, name: 'Example Waterfront' },
+				topicCount: 1
+			}
+		]
+	};
+	installFetch((call) =>
+		call.path === '/api/tours/HARTCO-2026/runs/learn-new'
+			? json(tourRun)
+			: json({ error: 'unexpected' }, 500)
+	);
+
+	assert.deepEqual(await loadTourRun('HARTCO-2026', 'learn-new'), {
+		status: 'ready',
+		run: tourRun
+	});
 });
 
 test("a Don't know write sends only the marker", async () => {

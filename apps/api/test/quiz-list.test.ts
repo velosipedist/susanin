@@ -609,7 +609,7 @@ describe('Quiz list over HTTP', () => {
 		const api = createTestApi();
 
 		const anonymous = await api.app.request('/api/quizzes');
-		const anonymousHome = await api.app.request('/api/home');
+		const anonymousHome = await api.app.request('/api/tours/HARTCO-2026');
 		expect(anonymous.status).toBe(401);
 		expect(await anonymous.json()).toEqual({ error: 'unauthorized' });
 		expect(anonymousHome.status).toBe(401);
@@ -621,7 +621,9 @@ describe('Quiz list over HTTP', () => {
 
 		const cookie = await cookieForLearner(api, 8311);
 		const quizzesResponse = await api.app.request('/api/quizzes', { headers: { cookie } });
-		const homeResponse = await api.app.request('/api/home', { headers: { cookie } });
+		const homeResponse = await api.app.request('/api/tours/HARTCO-2026', {
+			headers: { cookie }
+		});
 		expect(quizzesResponse.status).toBe(200);
 		expect(homeResponse.status).toBe(200);
 		api.close();

@@ -319,11 +319,14 @@ describe('admin Tour detail and hidden Tours', () => {
 
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const otherFirstId = otherDraft.topics[0].id;
-		const gradeResponse = await api.app.request(`/api/topics/${otherFirstId}/progress`, {
-			method: 'POST',
-			headers: { cookie: learner, 'content-type': 'application/json' },
-			body: JSON.stringify({ verdicts: { what: 'learned' } })
-		});
+		const gradeResponse = await api.app.request(
+			`/api/tours/OTHER-2026/topics/${otherFirstId}/progress`,
+			{
+				method: 'POST',
+				headers: { cookie: learner, 'content-type': 'application/json' },
+				body: JSON.stringify({ verdicts: { what: 'learned' } })
+			}
+		);
 		expect(gradeResponse.status).toBe(200);
 
 		const editedOther: AdminSectionDraft = structuredClone(otherDraft);
