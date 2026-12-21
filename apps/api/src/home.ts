@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { HomeResponse, SectionListResponse, SectionProgress } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import { fieldStates, sections, topicFields, topics } from './db/schema';
@@ -72,36 +72,19 @@ function sortByNumber<T extends { number: number }>(items: readonly T[]): T[] {
 	return [...items].sort((left, right) => left.number - right.number);
 }
 
-/** How many sections of one Tour have at least one authored, applicable field. */
-function countFilledSections(db: SusaninDatabase, tourId: number): number {
-	const row = db
-		.select({ count: sql<number>`count(distinct ${sections.number})` })
-		.from(sections)
-		.innerJoin(
-			topics,
-			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
-		)
-		.innerJoin(
-			topicFields,
-			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
-		)
-		.where(eq(sections.tourId, tourId))
-		.get();
-
-	return row?.count ?? 0;
-}
-
 /** One account's payload for a Tour, shared by the Tour home and all-sections routes. */
 function loadTourProgress(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string },
 	tour: StoredTour
 ): HomeResponse {
+	const sections = accumulateProgress(loadProgressRows(db, account.id, tour.id));
+
 	return {
 		account: { firstName: account.displayName },
 		tour: { alias: tour.alias, name: tour.name },
-		sections: accumulateProgress(loadProgressRows(db, account.id, tour.id)),
-		totalSections: countFilledSections(db, tour.id)
+		sections,
+		totalSections: sections.length
 	};
 }
 

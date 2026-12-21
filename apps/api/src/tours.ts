@@ -32,41 +32,29 @@ export function authoredFieldCondition() {
 }
 
 /**
- * Showable Tours ordered by display name with alias tiebreak. A Tour is Showable
- * while it has at least one Section with a Topic holding an authored, applicable
- * Field; hidden Tours are omitted.
+ * The Showable Tours' stored rows: a Tour is Showable while it has at least one
+ * Section with a Topic holding an authored, applicable Field.
  */
-export function loadShowableTourList(db: SusaninDatabase): TourListResponse {
-	const rows = db
-		.select({ alias: tours.alias, name: tours.name })
+function selectShowableTours(db: SusaninDatabase) {
+	return db
+		.select({ id: tours.id, alias: tours.alias, name: tours.name })
 		.from(tours)
 		.innerJoin(sections, eq(sections.tourId, tours.id))
 		.innerJoin(
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
-		.innerJoin(topicFields, and(eq(topicFields.topicId, topics.id), authoredFieldCondition()))
-		.groupBy(tours.id, tours.alias, tours.name)
-		.all();
-	rows.sort(compareTourSummaries);
-	return { tours: rows };
+		.innerJoin(topicFields, and(eq(topicFields.topicId, topics.id), authoredFieldCondition()));
 }
 
-/** True when the Tour currently has at least one authored, applicable Field. */
-export function isShowableTour(db: SusaninDatabase, tourId: number): boolean {
-	const row = db
-		.select({ id: tours.id })
-		.from(tours)
-		.innerJoin(sections, eq(sections.tourId, tours.id))
-		.innerJoin(
-			topics,
-			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
-		)
-		.innerJoin(topicFields, and(eq(topicFields.topicId, topics.id), authoredFieldCondition()))
-		.where(eq(tours.id, tourId))
-		.limit(1)
-		.get();
-	return row !== undefined;
+/** Showable Tours ordered by display name with alias tiebreak; hidden Tours are omitted. */
+export function loadShowableTourList(db: SusaninDatabase): TourListResponse {
+	const rows = selectShowableTours(db)
+		.groupBy(tours.id, tours.alias, tours.name)
+		.all()
+		.map(({ alias, name }) => ({ alias, name }));
+	rows.sort(compareTourSummaries);
+	return { tours: rows };
 }
 
 /** Resolves a Tour only while it is Showable; hidden and unknown aliases return undefined. */
@@ -74,7 +62,5 @@ export function resolveShowableTour(
 	db: SusaninDatabase,
 	alias: string
 ): StoredTour | undefined {
-	const tour = findTourByAlias(db, alias);
-	if (!tour || !isShowableTour(db, tour.id)) return undefined;
-	return tour;
+	return selectShowableTours(db).where(eq(tours.alias, alias)).limit(1).get();
 }

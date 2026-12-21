@@ -254,6 +254,15 @@ export function topicIn(
 	return topic;
 }
 
+function clearTopicFields(api: TestApi, topicIds: number[]): void {
+	if (topicIds.length === 0) return;
+	api.db
+		.update(topicFields)
+		.set({ text: '', notApplicable: false })
+		.where(inArray(topicFields.topicId, topicIds))
+		.run();
+}
+
 /** Empties every field in one section, making it unfilled without deleting it. */
 export function clearSectionFields(
 	api: TestApi,
@@ -267,12 +276,7 @@ export function clearSectionFields(
 		.all()
 		.map((topic) => topic.id);
 
-	if (topicIds.length === 0) return;
-	api.db
-		.update(topicFields)
-		.set({ text: '', notApplicable: false })
-		.where(inArray(topicFields.topicId, topicIds))
-		.run();
+	clearTopicFields(api, topicIds);
 }
 
 /** Empties every field in one Tour, making every section unfilled. */
@@ -284,10 +288,5 @@ export function clearAllFields(api: TestApi, alias = 'HARTCO-2026'): void {
 		.all()
 		.map((topic) => topic.id);
 
-	if (topicIds.length === 0) return;
-	api.db
-		.update(topicFields)
-		.set({ text: '', notApplicable: false })
-		.where(inArray(topicFields.topicId, topicIds))
-		.run();
+	clearTopicFields(api, topicIds);
 }

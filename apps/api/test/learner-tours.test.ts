@@ -11,7 +11,14 @@ import { parseContent } from '../src/content';
 import { fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
 import { fixtureText } from './cli-helpers';
-import { cookieForLearner, createTestApi, type TestApi } from './helpers';
+import {
+	callRoute,
+	cookieForLearner,
+	createTestApi,
+	tourIdFor,
+	type ApiRoute,
+	type TestApi
+} from './helpers';
 
 function persistTourYaml(api: TestApi, yaml: string): void {
 	persistContent({ db: api.db, content: parseContent(yaml) });
@@ -82,12 +89,6 @@ sections:
 	);
 }
 
-function tourIdFor(api: TestApi, alias: string): number {
-	const tour = api.db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get();
-	if (!tour) throw new Error(`No Tour ${alias}.`);
-	return tour.id;
-}
-
 function topicsFor(api: TestApi, alias: string) {
 	const tourId = tourIdFor(api, alias);
 	return api.db
@@ -139,7 +140,7 @@ sections:
 	it('requires a signed-in Account on the directory and every Tour-scoped route', async () => {
 		const api = createTestApi();
 
-		const routes = [
+		const routes: ApiRoute[] = [
 			{ method: 'GET', path: '/api/tours' },
 			{ method: 'GET', path: '/api/tours/HARTCO-2026' },
 			{ method: 'GET', path: '/api/tours/HARTCO-2026/sections' },
@@ -153,11 +154,7 @@ sections:
 		];
 
 		for (const route of routes) {
-			const response = await api.app.request(route.path, {
-				method: route.method,
-				headers: route.body ? { 'content-type': 'application/json' } : {},
-				...(route.body ? { body: JSON.stringify(route.body) } : {})
-			});
+			const response = await callRoute(api, route);
 			expect(response.status, `${route.method} ${route.path}`).toBe(401);
 		}
 		api.close();
@@ -172,7 +169,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		const topicId = topicsFor(api, 'HARTCO-2026')[0].id;
 
 		for (const alias of ['UNKNOWN-1', 'HIDDEN-1', 'hartco-2026']) {
-			const routes = [
+			const routes: ApiRoute[] = [
 				{ method: 'GET', path: `/api/tours/${alias}` },
 				{ method: 'GET', path: `/api/tours/${alias}/sections` },
 				{ method: 'GET', path: `/api/tours/${alias}/runs/learn-new` },
@@ -186,14 +183,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 			];
 
 			for (const route of routes) {
-				const response = await api.app.request(route.path, {
-					method: route.method,
-					headers: {
-						cookie,
-						...(route.body ? { 'content-type': 'application/json' } : {})
-					},
-					...(route.body ? { body: JSON.stringify(route.body) } : {})
-				});
+				const response = await callRoute(api, route, cookie);
 				expect(response.status, `${route.method} ${route.path}`).toBe(404);
 				expect(await response.json()).toEqual({ error: 'tour-not-found' });
 			}
@@ -204,7 +194,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 	it('retires the old unkeyed learner content routes', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 9003);
-		const routes = [
+		const routes: ApiRoute[] = [
 			{ method: 'GET', path: '/api/home' },
 			{ method: 'GET', path: '/api/sections' },
 			{ method: 'GET', path: '/api/runs/learn-new' },
@@ -217,14 +207,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		];
 
 		for (const route of routes) {
-			const response = await api.app.request(route.path, {
-				method: route.method,
-				headers: {
-					cookie,
-					...(route.body ? { 'content-type': 'application/json' } : {})
-				},
-				...(route.body ? { body: JSON.stringify(route.body) } : {})
-			});
+			const response = await callRoute(api, route, cookie);
 			expect(response.status, `${route.method} ${route.path}`).toBe(404);
 		}
 		api.close();
