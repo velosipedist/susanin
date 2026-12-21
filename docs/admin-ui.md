@@ -3,9 +3,11 @@
 The admin app is a desktop web app for correcting Tour content, correcting Quiz
 content, and monitoring Quiz progress. This spec records the entity screens,
 edit rules, Quiz persist guard, and Quiz stats read model agreed in the December
-2026 design session. [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md)
-records the decisions; this file holds the concrete rules. The throwaway admin
-prototype is deferred to a separate session.
+2026 design session, plus the multi-Tour directory and Tour-scoped editor
+contracts from [ADR 0014](adr/0014-tour-entity-and-group-removal.md).
+[ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) records the
+entity-first and Quiz-guard decisions; this file holds the concrete rules. The
+throwaway admin prototype is deferred to a separate session.
 
 ## General rules
 
@@ -16,8 +18,9 @@ prototype is deferred to a separate session.
   only: no counts, no edit forms, and no inline detail panels.
 - Admin authorization is unchanged: every `/api/admin/*` capability stays
   enforced on the API, not by hiding a screen.
-- The admin app does not create or delete Tour content or Quiz content.
-  Installation owns lifecycle. Existing entities are read and edited only.
+- The admin app does not create, rename, change the alias of, or delete Tours,
+  Tour content, or Quiz content. Installation owns lifecycle. Existing
+  entities are read and edited only.
 - Interactive UI keeps using the existing native HTML controls and
   typed-confirmation pattern. No new component library is adopted by this spec;
   the throwaway prototype, layout styling, and visual design details stay
@@ -96,9 +99,9 @@ admin app.
 
 ### People
 
-The existing People screen and its API endpoints stay unchanged except for the
-removal of Group concepts: Telegram id, display name, sections touched, and
-admin grant/revoke. Every account is listed.
+The existing People screen and its API endpoints list every Account: Telegram
+id, display name, number of Sections touched (counting a Section in each Tour
+it belongs to), and admin grant/revoke.
 
 ## Quiz editing
 
@@ -219,10 +222,12 @@ stats detail. The summary shows no per-Question breakdown.
 ## Admin API surface
 
 Every route needs the usual `requireAdmin` gate. Tour-scoped content routes
-resolve the exact, case-sensitive Tour Alias and return 404 for unknown aliases;
-hidden Tours are editable like any other. There are no Tour create, update or
-delete routes, and the old unkeyed `/api/admin/dashboard`, `/api/admin/sections/*`
-and `/api/admin/topics/*` routes are retired.
+resolve the exact, case-sensitive Tour Alias and return 404 for unknown or
+wrong-case aliases; hidden Tours are editable like any other. There are no Tour
+create, update or delete routes, no cohort assignment or move routes, and the
+old unkeyed `/api/admin/dashboard`, `/api/admin/sections/*` and
+`/api/admin/topics/*` routes are retired. Admin session, people, learner and
+Quiz payloads carry no obsolete cohort fields.
 
 - `GET /api/admin/tours` for every installed Tour, including hidden Tours, with
   display name and Tour Alias.
@@ -250,6 +255,12 @@ and `/api/admin/topics/*` routes are retired.
 
 ## Data model changes
 
+- Add a `tours` table with a unique case-sensitive Tour Alias and display name;
+  Sections belong to one Tour with number uniqueness per Tour, and Topics,
+  Fields, and Field States are Tour-scoped through them. Hidden Tours stay
+  stored and editable.
+- Remove the obsolete cohort schema and fields; onboarding is invite-only and
+  every Account appears in admin rosters.
 - Add a boolean `admin_touched` flag to `quizzes`, default false. Any admin save
   sets it; a confirmed `quiz:persist` clears it in the same transaction.
 - No new stats or history tables. Stats derive from existing Blind Run,
@@ -259,7 +270,9 @@ and `/api/admin/topics/*` routes are retired.
 
 - The throwaway admin prototype and UI styling.
 - Adopting a UI component library; existing native controls stay.
-- Creating or deleting Sections, Topics, Fields, Quizzes, or Questions.
+- Creating, renaming, changing the alias of, or deleting Tours; creating or
+  deleting Sections, Topics, Fields, Quizzes, or Questions.
+- Picking specific Tour Sections before starting Learn new or Repeat gaps.
 - Editing Question text, markers, Slot structure, or Question numbers.
 - Attempt history or aggregate across-learner question counts.
-- Moving learners or granting admin rights outside the existing People screen.
+- Granting admin rights outside the existing People screen.

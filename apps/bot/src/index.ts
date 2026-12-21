@@ -29,7 +29,7 @@ const chats = new Map<number, ChatState>();
 
 const welcomeText = `Welcome to Susanin.
 
-Send the invite code you were given to join the tour.`;
+Send the invite code you were given to join Susanin.`;
 
 const wrongCodeText = 'That invite code is not right. Check it and try again.';
 

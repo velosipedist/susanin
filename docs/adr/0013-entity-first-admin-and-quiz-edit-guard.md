@@ -1,5 +1,16 @@
 # Admin UI is entity-first on routes; admin-edited Quizzes guard against plain YAML persist
 
+_Amended by [ADR 0014](0014-tour-entity-and-group-removal.md): the entity-first
+admin routes, Quiz editor and Admin-touched guard, Keep/Reset, no Topic
+create/delete and installation lifecycle ownership stand. Tours are now
+first-class: the admin home lists Tours, Quizzes and Learners; Section and
+Topic screens and APIs are nested under `/admin/tours/[alias]` and
+`/api/admin/tours/:alias`; every installed Tour including hidden ones is
+editable; there is no Tour create, rename, alias-edit or delete; and all Group
+UI, fields, cohort routes and Group moves are removed from admin screens, API
+payloads and Quiz rosters. The prior rejection of a Tour entity noted below is
+reversed, and the Group references below are superseded._
+
 The admin app was one page that mixed summary tables, an inline Section editor,
 the cohort map, and People into one screen. Quiz content had no admin surface at all. Admins could not correct a Quiz name, answer, or Distractor without editing YAML and re-running `quiz:persist`. This ADR makes the admin app an entity-first directory with a route per screen or modal transition, adds a narrow Quiz editor, and protects those edits from a plain `quiz:persist`. The admin app edits installed content only: it never creates or deletes Tour content or Quiz content. Content installation keeps lifecycle ownership. ADR 0009's rejection of a Tour entity stays; there is no Tour table or screen, and the home Sections table is the Tour. People stays unchanged, so ADR 0006 stays. ADR 0003's Topic save-time Keep/Reset choice stays. This ADR amends ADR 0010 and ADR 0011's file-is-truth rule for Quizzes after an admin edit.
 

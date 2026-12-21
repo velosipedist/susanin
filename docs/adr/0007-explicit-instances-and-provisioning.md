@@ -1,9 +1,18 @@
 # Named dev/prod instances, explicit provisioning, and no browser demo
 
-_Amended by ADR-0009: `db:reset` is replaced by `db:init` plus the tour
-installation pipeline; no content is imported at provisioning time. The
-instance rules, prod confirmation, no-startup-seeding and no-demo decisions
-below stand._
+_Amended by [ADR 0009](0009-four-step-tour-installation.md): `db:reset` is
+replaced by `db:init` plus the tour installation pipeline; no content is
+imported at provisioning time. The instance rules, prod confirmation,
+no-startup-seeding and no-demo decisions below stand._
+
+_Amended by [ADR 0014](0014-tour-entity-and-group-removal.md): Group
+provisioning and Groups are removed. `db:init` applies schema and migrations
+only with no seed rows, readiness checks the schema only, and `db:init --wipe`
+reports and destroys data without Groups. Content files carry required Tour
+identity (`tour_alias` and `name`), `tour:persist` replaces and resets one named
+Tour only, and legacy pre-Tour databases and legacy Content reads adopt
+`HARTCO-2026`. The instance, prod-confirmation, no-startup-seeding and no-demo
+decisions stand; the Group references below are superseded._
 
 Every entry point that opens a database — the full-stack runner, the standalone
 API, `db:init` and `tour:persist` — requires exactly one instance flag,

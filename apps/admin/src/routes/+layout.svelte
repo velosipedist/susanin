@@ -64,7 +64,7 @@
 	function loginErrorMessage(code: string | null): string {
 		switch (code) {
 			case 'not-invited':
-				return 'This Telegram account has not joined the tour yet. Use the invite code in the bot first.';
+				return 'This Telegram account has not joined Susanin yet. Use the invite code in the bot first.';
 			case 'login-failed':
 				return 'Telegram sign-in did not complete. Try again.';
 			case 'login-unavailable':
@@ -105,7 +105,7 @@
 		<p class="muted">Checking your session…</p>
 	{:else if view.status === 'signed-out'}
 		<section class="panel sign-in">
-			<h2>Sign in to correct the tour</h2>
+			<h2>Sign in to correct Tours</h2>
 			<p>
 				Admins sign in with their Telegram account. Editing happens here on a desktop browser;
 				learning stays in the Mini App.

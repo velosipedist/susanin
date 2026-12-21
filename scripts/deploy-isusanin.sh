@@ -201,7 +201,7 @@ cmd_provision() {
 			chown piku:piku '$DATA_DIR/content.yaml.new' &&
 			mv '$DATA_DIR/content.yaml.new' '$DATA_DIR/content.yaml'"
 	else
-		say "warning: $file not found; provisioning only the structure (onboarding works, no cards)"
+		say "warning: $file not found; provisioning only an empty schema (onboarding works, no Tours or cards)"
 	fi
 	say "running db:init --prod on the VPS"
 	piku_ssh run "$APP" -- pnpm db:init --prod

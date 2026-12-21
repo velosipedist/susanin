@@ -1,5 +1,18 @@
 # Tour installation is a four-step pipeline over uploaded files, with the content file as its field cache
 
+_Amended by [ADR 0014](0014-tour-entity-and-group-removal.md): the four-step
+pipeline, file-only parse steps, inspectable field cache, atomic writes and
+deterministic persist stand, but the rejection of a Tour entity is reversed.
+Tours exist with case-sensitive Tour Alias identity; Content files require
+top-level `tour_alias` and `name`; `tour:parse:topics` requires `--alias` and
+`--name` for a new file, preserves an existing header, rejects mismatched
+flags, and rewrites legacy headerless files with `HARTCO-2026` defaults while
+dropping legacy `group:` keys; `tour:persist` is strict about the header and
+`group:`, replaces and resets only the named Tour, and leaves other Tours,
+Accounts, invite attempts, Quizzes and quiz progress intact. Group bootstrap,
+group keys and Group→Section assignments are removed. The Group references
+below are superseded._
+
 Tour content is installed from two uploaded documents, the Brief PDF and the
 Syllabus PDF, through four commands: `db:init`, `tour:parse:sides`,
 `tour:parse:topics`, and `tour:persist`. `db:init` provisions only the
