@@ -2,6 +2,8 @@
 # Every name and fact here is invented; none of it is verified Tour material.
 # Real content lives in gitignored _local/content.yaml and is never committed.
 # The shape is specified in docs/content-format.md.
+tour_alias: HARTCO-2026
+name: HARTCO-2026
 sections:
   - number: 1
     name: Example Waterfront

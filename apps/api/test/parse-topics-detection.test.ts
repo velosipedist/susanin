@@ -29,9 +29,23 @@ async function runFixture(name: string, replies: FakeReply[]) {
 	const sides = join(cwd, 'sides-cache.json');
 	writeFileSync(sides, '{}');
 	const out = join(cwd, 'content.yaml');
-	const result = await runCliAsync(CLI, cwd, ['--brief', fixture(name), '--sides', sides, '--out', out], {
-		env: deepSeekEnv(fake.apiBase)
-	});
+	const result = await runCliAsync(
+		CLI,
+		cwd,
+		[
+			'--brief',
+			fixture(name),
+			'--sides',
+			sides,
+			'--out',
+			out,
+			'--alias',
+			'HARTCO-2026',
+			'--name',
+			'HARTCO-2026'
+		],
+		{ env: deepSeekEnv(fake.apiBase) }
+	);
 	return { ...result, out };
 }
 

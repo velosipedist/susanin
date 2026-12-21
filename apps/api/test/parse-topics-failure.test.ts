@@ -43,10 +43,23 @@ const overLength: FakeReply = {
 function runParse(cwd: string, out: string, env: NodeJS.ProcessEnv, timeoutMs?: number) {
 	const sides = join(cwd, 'sides-cache.json');
 	writeFileSync(sides, '{}');
-	return runCliAsync(CLI, cwd, ['--brief', BRIEF, '--sides', sides, '--out', out], {
-		env,
-		timeoutMs
-	});
+	return runCliAsync(
+		CLI,
+		cwd,
+		[
+			'--brief',
+			BRIEF,
+			'--sides',
+			sides,
+			'--out',
+			out,
+			'--alias',
+			'HARTCO-2026',
+			'--name',
+			'HARTCO-2026'
+		],
+		{ env, timeoutMs }
+	);
 }
 
 describe('tour:parse:topics transport failure budget', () => {

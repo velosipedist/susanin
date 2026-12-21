@@ -20,15 +20,51 @@ export type ContentSection = {
 	topics: ContentTopic[];
 };
 
-export type ContentFile = {
+/** The Tour identity a Content file declares at its top level. */
+export type ContentHeader = {
+	tour_alias: string;
+	name: string;
+};
+
+export type ContentFile = ContentHeader & {
 	sections: ContentSection[];
 };
+
+/** The fixed Tour that legacy Content files and pre-Tour databases adopt. */
+export const LEGACY_TOUR_ALIAS = 'HARTCO-2026';
+export const LEGACY_TOUR_NAME = 'HARTCO-2026';
+
+export const TOUR_ALIAS_MIN_LENGTH = 2;
+export const TOUR_ALIAS_MAX_LENGTH = 64;
+export const TOUR_NAME_MAX_LENGTH = 200;
+
+const TOUR_ALIAS_PATTERN = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+
+/**
+ * Case-sensitive Tour Alias rules: ASCII letters, digits and single internal
+ * hyphens, 2–64 characters, starting and ending alphanumeric.
+ */
+export function isValidTourAlias(value: string): boolean {
+	return (
+		value.length >= TOUR_ALIAS_MIN_LENGTH &&
+		value.length <= TOUR_ALIAS_MAX_LENGTH &&
+		TOUR_ALIAS_PATTERN.test(value)
+	);
+}
 
 /** The file is not valid content; nothing may be written when this is thrown. */
 export class ContentFormatError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = 'ContentFormatError';
+	}
+}
+
+/** A Tour header flag is missing, invalid or mismatched; nothing may be written. */
+export class ContentHeaderError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'ContentHeaderError';
 	}
 }
 
@@ -81,8 +117,22 @@ const sectionSchema = z.strictObject({
 	topics: z.array(topicSchema).max(500).optional()
 });
 
+const tourAliasSchema = z.string().refine(isValidTourAlias, {
+	message:
+		'must be 2–64 characters of ASCII letters, digits or single internal hyphens, starting and ending alphanumeric'
+});
+
+const tourNameSchema = z.string().trim().min(1).max(TOUR_NAME_MAX_LENGTH);
+
+const contentHeaderSchema = z.strictObject({
+	tour_alias: tourAliasSchema,
+	name: tourNameSchema
+});
+
 const contentFileSchema = z
 	.strictObject({
+		tour_alias: tourAliasSchema,
+		name: tourNameSchema,
 		sections: z.array(sectionSchema)
 	})
 	.superRefine((file, ctx) => {
@@ -110,12 +160,27 @@ export function parseContent(text: string): ContentFile {
 
 /**
  * Reads an existing Content file for `tour:parse:topics`. Legacy files may
- * still carry section-level `group:` keys; those are dropped before strict
- * validation so rewriting the file removes them. Every other unknown key stays
- * an error.
+ * still carry section-level `group:` keys and lack a Tour header; groups are
+ * dropped and a missing header defaults to HARTCO-2026 before strict validation
+ * so rewriting the file migrates it. Every other unknown key stays an error.
  */
 export function parseLegacyContent(text: string): ContentFile {
-	return validateContent(stripLegacySectionGroups(parseYaml(text)));
+	return validateContent(withLegacyTourHeader(stripLegacySectionGroups(parseYaml(text))));
+}
+
+/** Validates Tour header values supplied to `tour:parse:topics`. */
+export function validateContentHeader(input: {
+	tour_alias: string;
+	name: string;
+}): ContentHeader {
+	const result = contentHeaderSchema.safeParse(input);
+	if (!result.success) {
+		const lines = result.error.issues.map(
+			(issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`
+		);
+		throw new ContentHeaderError(lines.join('\n'));
+	}
+	return { tour_alias: result.data.tour_alias, name: result.data.name };
 }
 
 /** Decodes YAML syntax errors into the Content format error type. */
@@ -143,7 +208,11 @@ function validateContent(raw: unknown): ContentFile {
 		throw new ContentFormatError(lines.join('\n'));
 	}
 
-	return { sections: result.data.sections.map(toContentSection) };
+	return {
+		tour_alias: result.data.tour_alias,
+		name: result.data.name,
+		sections: result.data.sections.map(toContentSection)
+	};
 }
 
 /** Removes legacy section-level `group:` keys while leaving everything else intact. */
@@ -156,6 +225,16 @@ function stripLegacySectionGroups(raw: unknown): unknown {
 			const { group: _legacyGroup, ...withoutGroup } = section;
 			return withoutGroup;
 		})
+	};
+}
+
+/** Defaults each missing legacy header key to HARTCO-2026; present keys stay strict. */
+function withLegacyTourHeader(raw: unknown): unknown {
+	if (!isRecord(raw)) return raw;
+	return {
+		...raw,
+		...('tour_alias' in raw ? {} : { tour_alias: LEGACY_TOUR_ALIAS }),
+		...('name' in raw ? {} : { name: LEGACY_TOUR_NAME })
 	};
 }
 

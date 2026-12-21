@@ -54,6 +54,8 @@ function runTopics(
 	return runCliAsync(CLI, cwd, args, { env });
 }
 
+const NEW_TOUR_FLAGS = ['--alias', 'HARTCO-2026', '--name', 'HARTCO-2026'];
+
 describe('tour:parse:topics at the CLI process boundary', () => {
 	it('--help prints usage and exits zero', async () => {
 		const { status, stdout } = await runTopics(tempDir('susanin-parse-topics-'), ['--help']);
@@ -62,6 +64,8 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(stdout).toContain(
 			'Usage: pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>'
 		);
+		expect(stdout).toContain('--alias <alias>');
+		expect(stdout).toContain('--name <name>');
 		expect(stdout).toContain('--force-regenerate-fields');
 	});
 
@@ -83,6 +87,219 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(noOut.stderr).toContain('An output path is required.');
 
 		expect(existsSync(out)).toBe(false);
+	});
+
+	it('a new output requires both --alias and --name with no defaults', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		const out = join(cwd, 'content.yaml');
+		fake = await startFakeDeepSeek(firstRunReplies());
+
+		const neither = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', out],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(neither.status).toBe(1);
+		expect(neither.stderr).toContain('--alias');
+		expect(neither.stderr).toContain('--name');
+		expect(existsSync(out)).toBe(false);
+
+		const noAlias = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', out, '--name', 'HARTCO-2026'],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(noAlias.status).toBe(1);
+		expect(noAlias.stderr).toContain('--alias');
+		expect(existsSync(out)).toBe(false);
+
+		const noName = await runTopics(
+			cwd,
+			['--brief', BRIEF, '--sides', cache, '--out', out, '--alias', 'HARTCO-2026'],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(noName.status).toBe(1);
+		expect(noName.stderr).toContain('--name');
+		expect(existsSync(out)).toBe(false);
+
+		const badAlias = await runTopics(
+			cwd,
+			[
+				'--brief',
+				BRIEF,
+				'--sides',
+				cache,
+				'--out',
+				out,
+				'--alias',
+				'bad--alias',
+				'--name',
+				'HARTCO-2026'
+			],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(badAlias.status).toBe(1);
+		expect(badAlias.stderr).toContain('tour_alias');
+		expect(existsSync(out)).toBe(false);
+
+		const badName = await runTopics(
+			cwd,
+			[
+				'--brief',
+				BRIEF,
+				'--sides',
+				cache,
+				'--out',
+				out,
+				'--alias',
+				'HARTCO-2026',
+				'--name',
+				'   '
+			],
+			deepSeekEnv(fake.apiBase)
+		);
+		expect(badName.status).toBe(1);
+		expect(badName.stderr).toContain('name');
+		expect(existsSync(out)).toBe(false);
+		expect(fake.requests).toHaveLength(0);
+	});
+
+	it('writes a new file with the supplied alias and trimmed display name', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd, {});
+		const out = join(cwd, 'content.yaml');
+
+		const { status } = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--alias',
+			'hartco-2026',
+			'--name',
+			'  Hong Kong Tour  '
+		]);
+
+		expect(status).toBe(0);
+		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.tour_alias).toBe('hartco-2026');
+		expect(content.name).toBe('Hong Kong Tour');
+	});
+
+	it('an existing file preserves its header and rejects mismatched flags', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd, {});
+		const out = join(cwd, 'content.yaml');
+		const existing = [
+			'tour_alias: custom-alias',
+			'name: Custom Tour',
+			'sections:',
+			'  - number: 1',
+			'    name: One',
+			'    topics: []',
+			''
+		].join('\n');
+		writeFileSync(out, existing);
+
+		const wrongAlias = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--alias',
+			'custom-alias-2'
+		]);
+		expect(wrongAlias.status).toBe(1);
+		expect(wrongAlias.stderr).toContain('--alias');
+		expect(wrongAlias.stderr).toContain('custom-alias');
+		expect(readFileSync(out, 'utf8')).toBe(existing);
+
+		const wrongCase = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--alias',
+			'CUSTOM-ALIAS'
+		]);
+		expect(wrongCase.status).toBe(1);
+		expect(wrongCase.stderr).toContain('--alias');
+		expect(readFileSync(out, 'utf8')).toBe(existing);
+
+		const wrongName = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--name',
+			'Other Tour'
+		]);
+		expect(wrongName.status).toBe(1);
+		expect(wrongName.stderr).toContain('--name');
+		expect(readFileSync(out, 'utf8')).toBe(existing);
+
+		const matching = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--alias',
+			'custom-alias',
+			'--name',
+			'Custom Tour'
+		]);
+		expect(matching.status).toBe(0);
+		const matchedContent = parseContent(readFileSync(out, 'utf8'));
+		expect(matchedContent.tour_alias).toBe('custom-alias');
+		expect(matchedContent.name).toBe('Custom Tour');
+
+		const preserved = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out
+		]);
+		expect(preserved.status).toBe(0);
+		const preservedContent = parseContent(readFileSync(out, 'utf8'));
+		expect(preservedContent.tour_alias).toBe('custom-alias');
+		expect(preservedContent.name).toBe('Custom Tour');
+	});
+
+	it('rejects mismatched flags against a legacy header defaulted to HARTCO-2026', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd, {});
+		const out = join(cwd, 'content.yaml');
+		const existing = 'sections: []\n';
+		writeFileSync(out, existing);
+
+		const mismatch = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out,
+			'--alias',
+			'other-alias'
+		]);
+
+		expect(mismatch.status).toBe(1);
+		expect(mismatch.stderr).toContain('--alias');
+		expect(mismatch.stderr).toContain('HARTCO-2026');
+		expect(readFileSync(out, 'utf8')).toBe(existing);
 	});
 
 	it('rejects an instance flag and unknown arguments with usage', async () => {
@@ -114,7 +331,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status, stderr } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', join(cwd, 'missing.json'), '--out', out],
+			['--brief', BRIEF, '--sides', join(cwd, 'missing.json'), '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 
@@ -133,7 +350,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status, stderr } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 
@@ -152,7 +369,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status, stdout } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			{ ...deepSeekEnv(fake.apiBase), DATABASE_FILE: prodDatabase }
 		);
 
@@ -163,6 +380,8 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(existsSync(join(cwd, 'data', 'susanin-dev.db'))).toBe(false);
 
 		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.tour_alias).toBe('HARTCO-2026');
+		expect(content.name).toBe('HARTCO-2026');
 		expect(content.sections.map((section) => [section.number, section.name])).toEqual([
 			[1, 'Example Waterfront'],
 			[2, 'Sample Old Town']
@@ -185,7 +404,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', join(cwd, 'content.yaml')],
+			['--brief', BRIEF, '--sides', cache, '--out', join(cwd, 'content.yaml'), ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 		expect(status).toBe(0);
@@ -237,7 +456,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 		expect(status).toBe(0);
@@ -254,7 +473,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		fake = await startFakeDeepSeek(firstRunReplies());
 		const first = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 		expect(first.status).toBe(0);
@@ -287,6 +506,8 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(second.status).toBe(0);
 		expect(fake.requests).toHaveLength(0);
 		const content = parseContent(readFileSync(out, 'utf8'));
+		expect(content.tour_alias).toBe('HARTCO-2026');
+		expect(content.name).toBe('HARTCO-2026');
 		const rerunPier = content.sections[0].topics[0];
 		expect(rerunPier.fields.what.text).toBe('Admin-corrected pier fact.');
 		expect(rerunPier.fields.when.text).toBe('');
@@ -344,6 +565,8 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		const raw = readFileSync(out, 'utf8');
 		expect(raw).not.toMatch(/\bgroup:/);
 		const content = parseContent(raw);
+		expect(content.tour_alias).toBe('HARTCO-2026');
+		expect(content.name).toBe('HARTCO-2026');
 		expect(content.sections.map((section) => section.number)).toEqual([1, 9]);
 		expect(content.sections[0].name).toBe('Example Waterfront');
 		expect(content.sections[0].topics[0]).toMatchObject({
@@ -370,7 +593,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		const cwd = tempDir('susanin-parse-topics-');
 		const cache = writeCache(cwd);
 		const out = join(cwd, 'content.yaml');
-		const args = ['--brief', BRIEF, '--sides', cache, '--out', out];
+		const args = ['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS];
 		fake = await startFakeDeepSeek(firstRunReplies());
 		expect((await runTopics(cwd, args, deepSeekEnv(fake.apiBase))).status).toBe(0);
 		await fake.close();
@@ -504,7 +727,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status, stderr } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 
@@ -527,7 +750,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 
 		const { status, stderr } = await runTopics(
 			cwd,
-			['--brief', BRIEF, '--sides', cache, '--out', out],
+			['--brief', BRIEF, '--sides', cache, '--out', out, ...NEW_TOUR_FLAGS],
 			deepSeekEnv(fake.apiBase)
 		);
 

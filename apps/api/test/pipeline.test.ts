@@ -33,7 +33,9 @@ describe('the four-step pipeline checklist', () => {
 		expect(stdout).toContain('Tour installation checklist:');
 		expect(stdout).toMatch(/\[x\] 1\. pnpm db:init/);
 		expect(stdout).toContain('pnpm tour:parse:sides --syllabus <pdf> --out <json>');
-		expect(stdout).toContain('pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>');
+		expect(stdout).toContain(
+			'pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>'
+		);
 		expect(stdout).toContain('pnpm tour:persist --dev|--prod --file <yaml>');
 		expect(stdout).toContain('Next: pnpm tour:parse:sides');
 	});
@@ -66,7 +68,11 @@ describe('the four-step pipeline checklist', () => {
 				'--sides',
 				cache,
 				'--out',
-				out
+				out,
+				'--alias',
+				'HARTCO-2026',
+				'--name',
+				'HARTCO-2026'
 			]);
 
 			expect(status, label).toBe(1);

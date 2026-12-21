@@ -1,6 +1,13 @@
 import { writeFileAtomically } from '../atomic-file';
 import { contentReport, type ContentReport } from '../content-report';
-import type { ContentSection, ContentTopic } from '../content';
+import {
+	ContentHeaderError,
+	validateContentHeader,
+	type ContentFile,
+	type ContentHeader,
+	type ContentSection,
+	type ContentTopic
+} from '../content';
 import { parseBriefPdf, type ExtractedSection } from '../extract/brief-pdf';
 import type { DeepSeekConfig } from '../extract/deepseek';
 import {
@@ -22,6 +29,10 @@ export type ParseTopicsInput = {
 	briefPath: string;
 	sidesPath: string;
 	outPath: string;
+	/** Tour Alias for a new Content file; on an existing file it must match or be omitted. */
+	alias?: string;
+	/** Tour display name for a new Content file; on an existing file it must match or be omitted. */
+	name?: string;
 	/** Called only when a Topic needs authoring, so an all-skipped rerun needs no API key. */
 	config: () => DeepSeekConfig;
 	/** Re-authors the Fields of existing Topics matched by the Brief instead of keeping them. */
@@ -31,22 +42,24 @@ export type ParseTopicsInput = {
 };
 
 /**
- * Authors the Content file from the Brief and the Sides cache. Existing Topics
- * under the same Section number and name keep their authored Fields unless
- * forceRegenerateFields is set. Every Topic's Side is re-derived from the cache
- * on every run. Legacy section-level `group:` keys in an existing file are
- * dropped. New Topics get all six Fields authored by the model. The file is
+ * Authors the Content file from the Brief and the Sides cache. A new output
+ * requires --alias and --name; an existing file keeps its header and supplied
+ * flags must match it exactly. Existing Topics under the same Section number
+ * and name keep their authored Fields unless forceRegenerateFields is set.
+ * Every Topic's Side is re-derived from the cache on every run. Legacy
+ * section-level `group:` keys and a missing legacy header are migrated on
+ * rewrite. New Topics get all six Fields authored by the model. The file is
  * validated and written through a temp file and atomic rename after each
  * completed Topic, so a crash keeps every finished Topic and loses at most the
  * in-flight one. Sections and Topics the Brief does not detect are preserved.
  * Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
-	const sidesCache = readSidesCache(input.sidesPath);
-
 	// Read the existing Content file before any model spend: an invalid file must
-	// fail without being overwritten.
+	// fail without being overwritten, and its header must be checked first.
 	const existing = readExisting(input.outPath);
+	const header = resolveContentHeader(input, existing);
+	const sidesCache = readSidesCache(input.sidesPath);
 	const storedSections = new Map(
 		(existing?.sections ?? []).map((section) => [section.number, section])
 	);
@@ -101,7 +114,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 					...(match.side ? { side: match.side } : {}),
 					fields: fieldEntries(fields)
 				});
-				writeCompleted(input.outPath, sections, storedSections, completed);
+				writeCompleted(input.outPath, header, sections, storedSections, completed);
 			}
 		}
 	} catch (error) {
@@ -114,7 +127,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 		);
 	}
 
-	const output = serializeContent(sections, storedSections, completed, {
+	const output = serializeContent(header, sections, storedSections, completed, {
 		onWarning: input.onWarning
 	});
 
@@ -157,13 +170,53 @@ function readSidesCache(path: string): SyllabusCache {
 	return cache;
 }
 
+/**
+ * Resolves the Tour header for this run. A new output requires both flags with
+ * no defaults; an existing file keeps its stored (or legacy-defaulted) header
+ * and any supplied flag must match it.
+ */
+function resolveContentHeader(
+	input: Pick<ParseTopicsInput, 'alias' | 'name'>,
+	existing: ContentFile | null
+): ContentHeader {
+	if (!existing) {
+		if (input.alias === undefined || input.name === undefined) {
+			const missing = [
+				...(input.alias === undefined ? ['--alias <alias>'] : []),
+				...(input.name === undefined ? ['--name <name>'] : [])
+			].join(' and ');
+			throw new ContentHeaderError(
+				`A new Content file requires both --alias and --name; missing ${missing}.`
+			);
+		}
+		return validateContentHeader({ tour_alias: input.alias, name: input.name });
+	}
+
+	const supplied = validateContentHeader({
+		tour_alias: input.alias ?? existing.tour_alias,
+		name: input.name ?? existing.name
+	});
+	if (input.alias !== undefined && supplied.tour_alias !== existing.tour_alias) {
+		throw new ContentHeaderError(
+			`--alias "${input.alias}" does not match the existing Content file's tour_alias "${existing.tour_alias}".`
+		);
+	}
+	if (input.name !== undefined && supplied.name !== existing.name) {
+		throw new ContentHeaderError(
+			`--name "${input.name}" does not match the existing Content file's name "${existing.name}".`
+		);
+	}
+	return { tour_alias: existing.tour_alias, name: existing.name };
+}
+
 /** Writes the current merged Content file atomically after one completed Topic. */
 function writeCompleted(
 	outPath: string,
+	header: ContentHeader,
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>
 ): void {
-	const { text } = serializeContent(sections, storedSections, completed);
+	const { text } = serializeContent(header, sections, storedSections, completed);
 	writeFileAtomically(outPath, text);
 }

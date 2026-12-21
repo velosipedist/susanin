@@ -6,6 +6,7 @@ import {
 	parseLegacyContent,
 	type ContentField,
 	type ContentFile,
+	type ContentHeader,
 	type ContentSection,
 	type ContentTopic
 } from '../content';
@@ -130,14 +131,19 @@ function buildOutput(
 	return out;
 }
 
-/** Serialises the merged Sections and validates them through the Content schema. */
+/** Serialises the Tour header and merged Sections, then validates through the Content schema. */
 export function serializeContent(
+	header: ContentHeader,
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
 	completed: Map<number, Map<string, TopicEntry>>,
 	options: ContentWriteOptions = {}
 ): { text: string; content: ContentFile } {
-	const text = stringify({ sections: buildOutput(sections, storedSections, completed, options) });
+	const text = stringify({
+		tour_alias: header.tour_alias,
+		name: header.name,
+		sections: buildOutput(sections, storedSections, completed, options)
+	});
 	return { text, content: parseContent(text) };
 }
 

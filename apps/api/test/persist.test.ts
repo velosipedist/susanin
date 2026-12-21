@@ -41,10 +41,10 @@ function runPersist(
 	return runCli(CLI, cwd, args, options);
 }
 
-/** Writes a Content file into the temp directory and returns its path. */
-function writeContent(cwd: string, content: unknown): string {
+/** Writes a Content file into the temp directory with a valid Tour header. */
+function writeContent(cwd: string, content: Record<string, unknown>): string {
 	const path = join(cwd, 'content.yaml');
-	writeFileSync(path, stringify(content));
+	writeFileSync(path, stringify({ tour_alias: 'HARTCO-2026', name: 'HARTCO-2026', ...content }));
 	return path;
 }
 
@@ -371,7 +371,10 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
 		const file = join(cwd, 'invalid.yaml');
-		writeFileSync(file, 'sections:\n  - number: 1\n    name: One\n  - number: 1\n    name: Two\n');
+		writeFileSync(
+			file,
+			'tour_alias: HARTCO-2026\nname: HARTCO-2026\nsections:\n  - number: 1\n    name: One\n  - number: 1\n    name: Two\n'
+		);
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 
@@ -395,6 +398,23 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toMatch(/group/);
+		expect(stderr).toContain('tour:parse:topics');
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('rejects a Content file missing its Tour header and leaves the database untouched', () => {
+		const cwd = tempDir();
+		provisionFixture(cwd);
+		const before = snapshotOf(devFile(cwd));
+		const file = join(cwd, 'legacy.yaml');
+		writeFileSync(file, 'sections: [{ number: 1, name: One }]\n');
+
+		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(1);
+		expect(stderr).toContain('Invalid content file');
+		expect(stderr).toContain('tour_alias');
+		expect(stderr).toContain('name');
 		expect(stderr).toContain('tour:parse:topics');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});

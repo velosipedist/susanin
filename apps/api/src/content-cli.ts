@@ -103,11 +103,16 @@ export function readContentFile(filePath: string): ContentLoadResult {
 	}
 }
 
-/** The value following a path flag; a missing value or another flag is an error. */
-export function nextValue(argv: string[], index: number, flag: string): string {
+/** The value following a flag; a missing value or another flag is an error. */
+export function nextValue(
+	argv: string[],
+	index: number,
+	flag: string,
+	noun = 'path'
+): string {
 	const value = argv[index];
 	if (!value || value.startsWith('--')) {
-		throw new Error(`${flag} needs a path.`);
+		throw new Error(`${flag} needs a ${noun}.`);
 	}
 	return value;
 }

@@ -9,37 +9,43 @@ import {
 import { formatContentReport } from '../content-report';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
-import { ContentFormatError } from '../content';
+import { ContentFormatError, ContentHeaderError } from '../content';
 import { formatPipelineChecklist, PipelinePrerequisiteError } from '../pipeline/checklist';
 import { parseTopics } from './parse-topics';
 
-const USAGE = `Usage: pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml>
+const USAGE = `Usage: pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>
 
 Options:
   --brief <pdf>               Brief PDF to detect Sections and Topics from
   --sides <json>              Sides cache from tour:parse:sides; every Side is re-derived from it
   --out <yaml>                Content file to create or update
+  --alias <alias>             Tour Alias for a new file; must match an existing file's tour_alias
+  --name <name>               Tour display name for a new file; must match an existing file's name
   --force-regenerate-fields   Re-author the Fields of Topics already in the file
   --help                      Show this message
 
 Parses the Brief into the Content file, authors every new Topic's six Fields with
 DeepSeek, and takes every Side from the Sides cache (unmatched Topics stay unset
-with a warning). Existing Topics under the same Section number and name keep
-their Fields, and legacy group: keys in an existing Content file are dropped. A
-rerun therefore spends no model calls unless --force-regenerate-fields is
-passed. The file is written through an atomic rename after each completed Topic.
-No path has a default and the command never opens a database, so it needs no
---dev/--prod flag. Set DEEPSEEK_API_KEY (and optionally DEEPSEEK_API_BASE) in
-the root .env.`;
+with a warning). A new output requires both --alias and --name with no defaults;
+an existing file preserves its header and supplied flags must match it exactly.
+Legacy files without a header default both to HARTCO-2026, and legacy group:
+keys are dropped. Existing Topics under the same Section number and name keep
+their Fields, so a rerun spends no model calls unless --force-regenerate-fields
+is passed. The file is written through an atomic rename after each completed
+Topic. No path has a default and the command never opens a database, so it
+needs no --dev/--prod flag. Set DEEPSEEK_API_KEY (and optionally
+DEEPSEEK_API_BASE) in the root .env.`;
 
 type Options = {
 	briefPath: string;
 	sidesPath: string;
 	outPath: string;
+	alias?: string;
+	name?: string;
 	forceRegenerateFields: boolean;
 };
 
-/** Hand-rolled flags: --brief, --sides, --out, --force-regenerate-fields, --help. */
+/** Hand-rolled flags: --brief, --sides, --out, --alias, --name, --force-regenerate-fields, --help. */
 function parseArgs(argv: string[]): Options | null {
 	exitOnHelp(argv, USAGE);
 
@@ -47,6 +53,8 @@ function parseArgs(argv: string[]): Options | null {
 		let briefPath: string | null = null;
 		let sidesPath: string | null = null;
 		let outPath: string | null = null;
+		let alias: string | null = null;
+		let name: string | null = null;
 		let forceRegenerateFields = false;
 		for (let index = 0; index < argv.length; index += 1) {
 			const argument = argv[index];
@@ -62,6 +70,14 @@ function parseArgs(argv: string[]): Options | null {
 				outPath = nextValue(argv, ++index, '--out');
 				continue;
 			}
+			if (argument === '--alias') {
+				alias = nextValue(argv, ++index, '--alias', 'value');
+				continue;
+			}
+			if (argument === '--name') {
+				name = nextValue(argv, ++index, '--name', 'value');
+				continue;
+			}
 			if (argument === '--force-regenerate-fields') {
 				forceRegenerateFields = true;
 				continue;
@@ -75,6 +91,8 @@ function parseArgs(argv: string[]): Options | null {
 			briefPath: resolve(briefPath),
 			sidesPath: resolve(sidesPath),
 			outPath: resolve(outPath),
+			...(alias === null ? {} : { alias }),
+			...(name === null ? {} : { name }),
 			forceRegenerateFields
 		};
 	} catch (error) {
@@ -111,6 +129,11 @@ async function main(argv: string[]): Promise<void> {
 					missing: { step: error.pipelineStep, detail: error.message }
 				})
 			);
+			process.exitCode = 1;
+			return;
+		}
+		if (error instanceof ContentHeaderError) {
+			console.error(error.message);
 			process.exitCode = 1;
 			return;
 		}
