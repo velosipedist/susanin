@@ -7,13 +7,14 @@ import {
 	type AccountCounts,
 	type FieldStateCounts
 } from '../db/counts';
-import { inviteAttempts, sections, topicFields, topics } from '../db/schema';
+import { inviteAttempts, sections, topicFields, topics, tours } from '../db/schema';
 
 /** Everything an explicit wipe destroys, for the prod confirmation prompt. */
 export type WipeCounts = {
 	accounts: AccountCounts;
 	fieldStates: FieldStateCounts;
 	inviteAttempts: number;
+	tours: number;
 	sections: number;
 	topics: number;
 	fields: number;
@@ -24,6 +25,7 @@ export const EMPTY_WIPE_COUNTS: WipeCounts = {
 	accounts: { total: 0, learners: 0, admins: 0 },
 	fieldStates: { total: 0, learned: 0, unlearned: 0 },
 	inviteAttempts: 0,
+	tours: 0,
 	sections: 0,
 	topics: 0,
 	fields: 0
@@ -35,6 +37,7 @@ export function wipeCounts(db: SusaninDatabase): WipeCounts {
 		accounts: accountCounts(db),
 		fieldStates: fieldStateCounts(db),
 		inviteAttempts: countRows(db, inviteAttempts),
+		tours: countRows(db, tours),
 		sections: countRows(db, sections),
 		topics: countRows(db, topics),
 		fields: countRows(db, topicFields)
@@ -49,6 +52,7 @@ export function formatWipeSummary(counts: WipeCounts): string {
 		`  Accounts: ${counts.accounts.total} (${plural(counts.accounts.learners, 'learner')}, ${plural(counts.accounts.admins, 'admin')})`,
 		`  Field States: ${counts.fieldStates.total} (${counts.fieldStates.learned} learned, ${counts.fieldStates.unlearned} unlearned)`,
 		`  Invite attempts: ${counts.inviteAttempts}`,
+		`  Tours: ${counts.tours}`,
 		`  Sections: ${counts.sections}, Topics: ${counts.topics}, Fields: ${counts.fields}`,
 		'The database will then contain only the migrated schema; no rows remain.'
 	].join('\n');

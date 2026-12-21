@@ -5,21 +5,31 @@ import { eq } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { FIELD_KEYS } from '@susanin/shared';
+import { parseContent } from '../src/content';
 import { openDatabase, type SusaninDatabase } from '../src/db';
 import {
 	accounts,
+	blindReplyChoices,
+	blindRuns,
 	fieldStates,
 	inviteAttempts,
+	quizOptions,
+	quizQuestions,
+	quizzes,
 	sections,
 	topicFields,
-	topics
+	topics,
+	tours
 } from '../src/db/schema';
+import { persistContent } from '../src/persist/persist';
+import { writeTopicFieldStates } from '../src/store/field-states';
 import {
 	devFile,
 	FIXTURE,
 	prodEnv,
 	prodFile,
 	provisionFixture,
+	provisionSchema,
 	provisionWalkedState,
 	runCli,
 	snapshotOf,
@@ -42,10 +52,71 @@ function runPersist(
 }
 
 /** Writes a Content file into the temp directory with a valid Tour header. */
-function writeContent(cwd: string, content: Record<string, unknown>): string {
-	const path = join(cwd, 'content.yaml');
+function writeContent(
+	cwd: string,
+	content: Record<string, unknown>,
+	name = 'content.yaml'
+): string {
+	const path = join(cwd, name);
 	writeFileSync(path, stringify({ tour_alias: 'HARTCO-2026', name: 'HARTCO-2026', ...content }));
 	return path;
+}
+
+/** Persists a Content file in-process, for multi-Tour database setup. */
+function persistFileContent(file: string, contentPath: string): void {
+	const { db, close } = openDatabase(file);
+	try {
+		persistContent({ db, content: parseContent(readFileSync(contentPath, 'utf8')) });
+	} finally {
+		close();
+	}
+}
+
+/** Adds one Quiz with a completed Blind Run reply for an Account. */
+function addQuizProgress(db: SusaninDatabase, accountId: number): void {
+	const quiz = db
+		.insert(quizzes)
+		.values({ code: 'sample-history', name: 'Sample History' })
+		.returning({ id: quizzes.id })
+		.get();
+	const question = db
+		.insert(quizQuestions)
+		.values({ quizId: quiz!.id, number: 1, text: 'Sample question?' })
+		.returning({ id: quizQuestions.id })
+		.get();
+	const options = [0, 1, 2, 3].map(
+		(index) =>
+			db
+				.insert(quizOptions)
+				.values({
+					questionId: question!.id,
+					slotId: null,
+					position: index + 1,
+					text: `Option ${index + 1}`,
+					isCorrect: index === 0
+				})
+				.returning({ id: quizOptions.id })
+				.get()!
+	);
+	const run = db
+		.insert(blindRuns)
+		.values({
+			quizId: quiz!.id,
+			accountId,
+			status: 'completed',
+			startedAt: 1,
+			completedAt: 2
+		})
+		.returning({ id: blindRuns.id })
+		.get();
+	db.insert(blindReplyChoices)
+		.values({
+			runId: run!.id,
+			questionId: question!.id,
+			slotId: null,
+			optionId: options[0].id
+		})
+		.run();
 }
 
 function fieldsOf(db: SusaninDatabase, topicId: number) {
@@ -138,9 +209,9 @@ describe('tour:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).orderBy(sections.number).all()).toEqual([
-			{ number: 1, name: 'Replacement Waterfront' },
-			{ number: 2, name: 'Second Town' },
-			{ number: 3, name: 'Third Hillside' }
+			{ tourId: 1, number: 1, name: 'Replacement Waterfront' },
+			{ tourId: 1, number: 2, name: 'Second Town' },
+			{ tourId: 1, number: 3, name: 'Third Hillside' }
 		]);
 
 		const replacementTopics = db
@@ -198,10 +269,15 @@ describe('tour:persist at the CLI process boundary', () => {
 
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).all()).toEqual([
-			{ number: 4, name: 'Only Imaginary Bay' }
+			{ tourId: 1, number: 4, name: 'Only Imaginary Bay' }
 		]);
 		expect(db.select().from(topics).all()).toEqual([
-			expect.objectContaining({ sectionNumber: 4, position: 1, name: 'Only Sample Beach' })
+			expect.objectContaining({
+				tourId: 1,
+				sectionNumber: 4,
+				position: 1,
+				name: 'Only Sample Beach'
+			})
 		]);
 		close();
 	});
@@ -239,6 +315,358 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(db.select().from(accounts).all()).toEqual(before.accounts);
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
 		close();
+	});
+
+	it('upserts a Tour by alias and renames it in place when only the display name changes', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const first = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-ALPHA',
+				name: 'Alpha Tour',
+				sections: [
+					{
+						number: 1,
+						name: 'Alpha One',
+						topics: [
+							{
+								name: 'Alpha Topic',
+								side: 'left',
+								fields: { what: { text: 'Alpha fact.' } }
+							}
+						]
+					}
+				]
+			},
+			'first.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', first]).status).toBe(0);
+
+		const setup = openDatabase(devFile(cwd));
+		const tour = setup.db.select().from(tours).get()!;
+		const topic = setup.db.select().from(topics).get()!;
+		const account = setup.db
+			.insert(accounts)
+			.values({ telegramId: 7501, displayName: 'Alpha learner', createdAt: 1 })
+			.returning({ id: accounts.id })
+			.get()!;
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topic.id,
+			gradedAt: 1,
+			states: { what: 'learned' }
+		});
+		setup.close();
+
+		const second = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-ALPHA',
+				name: 'Alpha Renamed',
+				sections: [
+					{
+						number: 1,
+						name: 'Alpha Renamed Section',
+						topics: [{ name: 'Renamed Topic' }]
+					}
+				]
+			},
+			'second.yaml'
+		);
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', second]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Tour "Alpha Renamed" (TOUR-ALPHA)');
+		const after = openDatabase(devFile(cwd));
+		expect(after.db.select().from(tours).all()).toEqual([
+			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed' }
+		]);
+		expect(after.db.select().from(sections).all()).toEqual([
+			{ tourId: tour.id, number: 1, name: 'Alpha Renamed Section' }
+		]);
+		expect(after.db.select().from(topics).all()).toEqual([
+			expect.objectContaining({
+				tourId: tour.id,
+				sectionNumber: 1,
+				name: 'Renamed Topic'
+			})
+		]);
+		expect(after.db.select().from(fieldStates).all()).toEqual([]);
+		expect(after.db.select().from(accounts).all()).toHaveLength(1);
+		after.close();
+	});
+
+	it('creates a new Tour when the alias changes, leaving the old Tour and unrelated data intact', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const fileA = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Tour A',
+				sections: [
+					{
+						number: 1,
+						name: 'A Section',
+						topics: [
+							{
+								name: 'A Topic',
+								side: 'left',
+								fields: { what: { text: 'A fact.' } }
+							}
+						]
+					}
+				]
+			},
+			'tour-a.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', fileA]).status).toBe(0);
+
+		const setup = openDatabase(devFile(cwd));
+		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
+		const topicA = setup.db.select().from(topics).where(eq(topics.tourId, tourA.id)).get()!;
+		const account = setup.db
+			.insert(accounts)
+			.values({ telegramId: 7601, displayName: 'Tour A learner', createdAt: 1 })
+			.returning({ id: accounts.id })
+			.get()!;
+		setup.db.insert(inviteAttempts).values({ telegramId: 7699, attemptedAt: 1 }).run();
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicA.id,
+			gradedAt: 5,
+			states: { what: 'learned', when: 'unlearned' }
+		});
+		addQuizProgress(setup.db, account.id);
+		setup.close();
+		const before = snapshotOf(devFile(cwd));
+
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Tour B',
+				sections: [
+					{
+						number: 1,
+						name: 'B Section',
+						topics: [{ name: 'B Topic', side: 'right' }]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
+
+		const after = openDatabase(devFile(cwd));
+		const tourB = after.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
+		expect(tourB.id).not.toBe(tourA.id);
+		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+		]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual(
+			before.sections.filter((section) => section.tourId === tourA.id)
+		);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourA.id)
+		);
+		expect(
+			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicA.id)).all()
+		).toEqual(before.fields.filter((field) => field.topicId === topicA.id));
+		expect(
+			after.db.select().from(fieldStates).where(eq(fieldStates.topicId, topicA.id)).all()
+		).toEqual(before.states);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual([
+			{ tourId: tourB.id, number: 1, name: 'B Section' }
+		]);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual([
+			expect.objectContaining({
+				tourId: tourB.id,
+				sectionNumber: 1,
+				name: 'B Topic',
+				side: 'right'
+			})
+		]);
+		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
+		expect(after.db.select().from(inviteAttempts).all()).toEqual(before.attempts);
+		expect(after.db.select().from(quizzes).all()).toEqual(before.quizzes);
+		expect(after.db.select().from(quizQuestions).all()).toEqual(before.quizQuestions);
+		expect(after.db.select().from(quizOptions).all()).toEqual(before.quizOptions);
+		expect(after.db.select().from(blindRuns).all()).toEqual(before.blindRuns);
+		expect(after.db.select().from(blindReplyChoices).all()).toEqual(before.blindReplies);
+		after.close();
+	});
+
+	it('re-persisting one Tour resets only its progress and leaves another Tour intact', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const fileA = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Tour A',
+				sections: [
+					{
+						number: 1,
+						name: 'A Section',
+						topics: [{ name: 'A Topic', fields: { what: { text: 'A fact.' } } }]
+					}
+				]
+			},
+			'tour-a.yaml'
+		);
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Tour B',
+				sections: [
+					{
+						number: 1,
+						name: 'B Section',
+						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', fileA]).status).toBe(0);
+		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
+
+		const setup = openDatabase(devFile(cwd));
+		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
+		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
+		const topicA = setup.db.select().from(topics).where(eq(topics.tourId, tourA.id)).get()!;
+		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
+		const account = setup.db
+			.insert(accounts)
+			.values({ telegramId: 7701, displayName: 'Both tours', createdAt: 1 })
+			.returning({ id: accounts.id })
+			.get()!;
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicA.id,
+			gradedAt: 1,
+			states: { what: 'learned', when: 'learned' }
+		});
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicB.id,
+			gradedAt: 2,
+			states: { what: 'unlearned', when: 'unlearned' }
+		});
+		setup.close();
+		const before = snapshotOf(devFile(cwd));
+
+		const replacement = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Tour A',
+				sections: [{ number: 2, name: 'A Replaced', topics: [{ name: 'A New Topic' }] }]
+			},
+			'tour-a-replacement.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', replacement]).status).toBe(0);
+
+		const after = openDatabase(devFile(cwd));
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual([
+			{ tourId: tourA.id, number: 2, name: 'A Replaced' }
+		]);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual([
+			expect.objectContaining({ tourId: tourA.id, sectionNumber: 2, name: 'A New Topic' })
+		]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+			before.sections.filter((section) => section.tourId === tourB.id)
+		);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourB.id)
+		);
+		expect(
+			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicB.id)).all()
+		).toEqual(before.fields.filter((field) => field.topicId === topicB.id));
+		expect(after.db.select().from(fieldStates).all()).toEqual(
+			before.states.filter((state) => state.topicId === topicB.id)
+		);
+		after.close();
+	});
+
+	it('an empty Content file clears only the named Tour and leaves other Tours intact', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const fileA = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Tour A',
+				sections: [{ number: 1, name: 'A Section', topics: [{ name: 'A Topic' }] }]
+			},
+			'tour-a.yaml'
+		);
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Tour B',
+				sections: [
+					{
+						number: 1,
+						name: 'B Section',
+						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', fileA]).status).toBe(0);
+		expect(runPersist(cwd, ['--dev', '--file', fileB]).status).toBe(0);
+
+		const setup = openDatabase(devFile(cwd));
+		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
+		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
+		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
+		const account = setup.db
+			.insert(accounts)
+			.values({ telegramId: 7801, displayName: 'Keep B progress', createdAt: 1 })
+			.returning({ id: accounts.id })
+			.get()!;
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicB.id,
+			gradedAt: 1,
+			states: { what: 'learned' }
+		});
+		setup.close();
+		const before = snapshotOf(devFile(cwd));
+
+		const emptyA = writeContent(
+			cwd,
+			{ tour_alias: 'TOUR-A', name: 'Tour A', sections: [] },
+			'tour-a-empty.yaml'
+		);
+		expect(runPersist(cwd, ['--dev', '--file', emptyA]).status).toBe(0);
+
+		const after = openDatabase(devFile(cwd));
+		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+		]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual(
+			[]
+		);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourA.id)).all()).toEqual([]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+			before.sections.filter((section) => section.tourId === tourB.id)
+		);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourB.id)
+		);
+		expect(after.db.select().from(fieldStates).all()).toEqual(
+			before.states.filter((state) => state.topicId === topicB.id)
+		);
+		after.close();
 	});
 });
 
@@ -278,6 +706,7 @@ describe('tour:persist prod safety', () => {
 		});
 
 		expect(status).toBe(0);
+		expect(stdout).toMatch(/Tour "HARTCO-2026" \(HARTCO-2026\)/);
 		expect(stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 8/);
@@ -290,7 +719,7 @@ describe('tour:persist prod safety', () => {
 
 		const { db, close } = openDatabase(prodFile(cwd));
 		expect(db.select().from(sections).all()).toEqual([
-			{ number: 1, name: 'Only Imaginary Bay' }
+			{ tourId: 1, number: 1, name: 'Only Imaginary Bay' }
 		]);
 		expect(db.select().from(topics).all()).toHaveLength(2);
 		expect(db.select().from(fieldStates).all()).toEqual([]);
@@ -345,6 +774,116 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).not.toContain('Field States to destroy');
 		expect(snapshotOf(devFile(cwd)).states).toEqual([]);
 		expect(snapshotOf(devFile(cwd)).accounts).toEqual(before.accounts);
+	});
+
+	it('names the target Tour and reports destruction counts scoped to that Tour only', () => {
+		const cwd = tempDir();
+		const fileA = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Alpha Tour',
+				sections: [
+					{
+						number: 1,
+						name: 'A One',
+						topics: [{ name: 'A Topic 1' }, { name: 'A Topic 2' }]
+					},
+					{ number: 2, name: 'A Two', topics: [{ name: 'A Topic 3' }] }
+				]
+			},
+			'tour-a.yaml'
+		);
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Beta Tour',
+				sections: [
+					{
+						number: 1,
+						name: 'B One',
+						topics: [{ name: 'B Topic', fields: { what: { text: 'Beta fact.' } } }]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		persistFileContent(prodFile(cwd), fileA);
+		persistFileContent(prodFile(cwd), fileB);
+
+		const setup = openDatabase(prodFile(cwd));
+		const tourA = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-A')).get()!;
+		const tourB = setup.db.select().from(tours).where(eq(tours.alias, 'TOUR-B')).get()!;
+		const topicsA = setup.db
+			.select()
+			.from(topics)
+			.where(eq(topics.tourId, tourA.id))
+			.orderBy(topics.id)
+			.all();
+		const topicB = setup.db.select().from(topics).where(eq(topics.tourId, tourB.id)).get()!;
+		const account = setup.db
+			.insert(accounts)
+			.values({ telegramId: 7901, displayName: 'Scoped learner', createdAt: 1 })
+			.returning({ id: accounts.id })
+			.get()!;
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicsA[0].id,
+			gradedAt: 1,
+			states: { what: 'learned', when: 'unlearned' }
+		});
+		writeTopicFieldStates(setup.db, {
+			accountId: account.id,
+			topicId: topicB.id,
+			gradedAt: 2,
+			states: { what: 'learned', when: 'learned', where: 'unlearned', why: 'unlearned' }
+		});
+		setup.close();
+		const before = snapshotOf(prodFile(cwd));
+
+		const replacement = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-A',
+				name: 'Alpha Renamed',
+				sections: [{ number: 1, name: 'Alpha New', topics: [{ name: 'New Topic' }] }]
+			},
+			'tour-a-replacement.yaml'
+		);
+		const { status, stdout } = runPersist(cwd, ['--prod', '--file', replacement], {
+			stdin: 'prod\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(0);
+		expect(stdout).toMatch(/Tour "Alpha Renamed" \(TOUR-A\)/);
+		expect(stdout).toMatch(/Field States to destroy: 2 \(1 learned, 1 unlearned\)/);
+		expect(stdout).toMatch(/Sections stored: 2; 1 absent from the Content file and deleted/);
+		expect(stdout).toMatch(/Topics stored and replaced: 3/);
+		expect(stdout).toMatch(/Fields stored and replaced: 18/);
+		expect(stdout).not.toContain('TOUR-B');
+		expect(stdout).not.toContain('Beta Tour');
+
+		const after = openDatabase(prodFile(cwd));
+		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed' },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour' }
+		]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourA.id)).all()).toEqual([
+			{ tourId: tourA.id, number: 1, name: 'Alpha New' }
+		]);
+		expect(after.db.select().from(sections).where(eq(sections.tourId, tourB.id)).all()).toEqual(
+			before.sections.filter((section) => section.tourId === tourB.id)
+		);
+		expect(after.db.select().from(topics).where(eq(topics.tourId, tourB.id)).all()).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourB.id)
+		);
+		expect(after.db.select().from(fieldStates).all()).toEqual(
+			before.states.filter((state) => state.topicId === topicB.id)
+		);
+		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
+		after.close();
 	});
 });
 
@@ -428,7 +967,12 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 
 		expect(status).toBe(0);
 		const opened = openDatabase(devFile(cwd));
-		expect(opened.db.select().from(sections).all()).toEqual([{ number: 1, name: 'One' }]);
+		expect(opened.db.select().from(tours).all()).toEqual([
+			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+		]);
+		expect(opened.db.select().from(sections).all()).toEqual([
+			{ tourId: 1, number: 1, name: 'One' }
+		]);
 		opened.close();
 	});
 

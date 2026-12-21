@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db';
-import { accounts, inviteAttempts } from '../src/db/schema';
+import { accounts, inviteAttempts, tours } from '../src/db/schema';
 import {
 	addLearnerWithStates,
 	devFile,
@@ -127,6 +127,8 @@ describe('a first dev init', () => {
 		expect(existsSync(devFile(cwd))).toBe(true);
 
 		const { db, close } = openDatabase(devFile(cwd));
+		expect(tableNames(db)).toContain('tours');
+		expect(db.select().from(tours).all()).toEqual([]);
 		expectEmptySchema(db);
 		close();
 	});
@@ -180,6 +182,28 @@ describe('rerunning init over an installed database', () => {
 
 		expect(status).toBe(0);
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('leaves existing Tours untouched without duplicating or resetting HARTCO-2026', () => {
+		const cwd = tempDir();
+		provisionFixture(cwd);
+		const installed = openDatabase(devFile(cwd));
+		installed.db
+			.update(tours)
+			.set({ name: 'Renamed HARTCO Tour' })
+			.where(sql`${tours.alias} = 'HARTCO-2026'`)
+			.run();
+		installed.close();
+		const before = snapshotOf(devFile(cwd));
+
+		const { status } = runInit(cwd, ['--dev']);
+
+		expect(status).toBe(0);
+		const after = snapshotOf(devFile(cwd));
+		expect(after).toEqual(before);
+		expect(after.tours).toEqual([
+			{ id: 1, alias: 'HARTCO-2026', name: 'Renamed HARTCO Tour' }
+		]);
 	});
 });
 
@@ -254,6 +278,7 @@ describe('db:init --wipe on prod', () => {
 		expect(stdout).toMatch(/Accounts: 4 \(3 learners, 1 admin\)/);
 		expect(stdout).toMatch(/Field States: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Invite attempts: 1/);
+		expect(stdout).toMatch(/Tours: 1/);
 		expect(stdout).toMatch(/Sections: 5, Topics: 8, Fields: 48/);
 		expect(stdout).not.toMatch(/group/i);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
@@ -331,6 +356,7 @@ describe('db:init --wipe on prod', () => {
 
 		expect(status).toBe(0);
 		expect(stdout).toMatch(/Accounts: 0 \(0 learners, 0 admins\)/);
+		expect(stdout).toMatch(/Tours: 0/);
 		expect(stdout).toMatch(/Sections: 0, Topics: 0, Fields: 0/);
 		expect(stdout).not.toMatch(/group/i);
 

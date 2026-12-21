@@ -22,7 +22,8 @@ import {
 	quizzes,
 	sections,
 	topicFields,
-	topics
+	topics,
+	tours
 } from '../src/db/schema';
 import { parseContent } from '../src/content';
 import { INSTANCE_ENV } from '../src/instance';
@@ -188,6 +189,13 @@ export function provisionFixture(cwd: string, file: string = devFile(cwd)): void
 	close();
 }
 
+/** Returns the id of the first stored Tour, for tests inserting raw content rows. */
+export function firstTourId(db: SusaninDatabase): number {
+	const tour = db.select({ id: tours.id }).from(tours).orderBy(tours.id).get();
+	if (!tour) throw new Error('No Tour exists.');
+	return tour.id;
+}
+
 /** Adds one onboarded account and grades its first topic's what/when fields. */
 export function addLearnerWithStates(
 	db: SusaninDatabase,
@@ -269,7 +277,12 @@ export function expectEmptySchema(db: SusaninDatabase): void {
 /** Every content and identity row, for asserting a database is untouched. */
 export function snapshot(db: SusaninDatabase) {
 	return {
-		sections: db.select().from(sections).orderBy(sections.number).all(),
+		tours: db.select().from(tours).orderBy(tours.id).all(),
+		sections: db
+			.select()
+			.from(sections)
+			.orderBy(sections.tourId, sections.number)
+			.all(),
 		topics: db.select().from(topics).orderBy(topics.id).all(),
 		fields: db.select().from(topicFields).orderBy(topicFields.topicId, topicFields.key).all(),
 		states: db.select().from(fieldStates).all(),

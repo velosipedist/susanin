@@ -12,6 +12,7 @@ import {
 	type Verdicts
 } from '@susanin/shared';
 import { accounts, fieldStates, topicFields, topics } from '../src/db/schema';
+import { firstTourId } from './cli-helpers';
 import { cookieForLearner, createTestApi, getHome, type TestApi } from './helpers';
 
 async function cardsFor(api: TestApi, cookie: string, section = 2) {
@@ -80,7 +81,13 @@ describe('section cards over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
+			.values({
+				tourId: firstTourId(api.db),
+				sectionNumber: 2,
+				position: 3,
+				name: 'No facts yet',
+				side: null
+			})
 			.returning({ id: topics.id })
 			.get();
 		expect(empty).toBeDefined();
@@ -205,7 +212,13 @@ describe('writing a whole topic over HTTP', () => {
 
 		const empty = api.db
 			.insert(topics)
-			.values({ sectionNumber: 2, position: 3, name: 'No facts yet', side: null })
+			.values({
+				tourId: firstTourId(api.db),
+				sectionNumber: 2,
+				position: 3,
+				name: 'No facts yet',
+				side: null
+			})
 			.returning({ id: topics.id })
 			.get();
 

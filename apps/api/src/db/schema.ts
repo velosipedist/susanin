@@ -13,11 +13,28 @@ import { FIELD_KEYS, QUIZ_RUN_STATUSES, SIDES } from '@susanin/shared';
 
 const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(', '));
 
-/** A numbered block of the tour. The number is the route order. */
-export const sections = sqliteTable('sections', {
-	number: integer('number').primaryKey(),
+/**
+ * A named itinerary under study. The alias is its stable, case-sensitive
+ * identity; the display name may change without changing identity.
+ */
+export const tours = sqliteTable('tours', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	alias: text('alias').notNull().unique(),
 	name: text('name').notNull()
 });
+
+/** A numbered block of one Tour. The number is the route order within its Tour. */
+export const sections = sqliteTable(
+	'sections',
+	{
+		tourId: integer('tour_id')
+			.notNull()
+			.references(() => tours.id, { onDelete: 'cascade' }),
+		number: integer('number').notNull(),
+		name: text('name').notNull()
+	},
+	(table) => [primaryKey({ columns: [table.tourId, table.number] })]
+);
 
 export const accounts = sqliteTable('accounts', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
@@ -32,15 +49,22 @@ export const topics = sqliteTable(
 	'topics',
 	{
 		id: integer('id').primaryKey({ autoIncrement: true }),
-		sectionNumber: integer('section_number')
-			.notNull()
-			.references(() => sections.number, { onDelete: 'cascade' }),
+		tourId: integer('tour_id').notNull(),
+		sectionNumber: integer('section_number').notNull(),
 		position: integer('position').notNull(),
 		name: text('name').notNull(),
 		side: text('side')
 	},
 	(table) => [
-		uniqueIndex('topics_section_position_unique').on(table.sectionNumber, table.position),
+		foreignKey({
+			columns: [table.tourId, table.sectionNumber],
+			foreignColumns: [sections.tourId, sections.number]
+		}).onDelete('cascade'),
+		uniqueIndex('topics_tour_section_position_unique').on(
+			table.tourId,
+			table.sectionNumber,
+			table.position
+		),
 		check('topics_side_check', sql`${table.side} IS NULL OR ${table.side} IN (${list(SIDES)})`)
 	]
 );
