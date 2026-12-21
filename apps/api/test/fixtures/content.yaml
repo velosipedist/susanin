@@ -5,7 +5,6 @@
 sections:
   - number: 1
     name: Example Waterfront
-    group: A
     topics:
       - name: Sample Ferry Pier
         side: left
@@ -48,7 +47,6 @@ sections:
           how: {}
   - number: 2
     name: Sample Old Town
-    group: B
     topics:
       - name: Invented Temple
         side: supplementary
@@ -81,7 +79,6 @@ sections:
             text: Enter through the example arcade on the left.
   - number: 3
     name: Made-up Hillside
-    group: C
     topics:
       - name: Fictional Lookout
         side: right
@@ -96,7 +93,6 @@ sections:
           how: {}
   - number: 4
     name: Imaginary Bay
-    group: D
     topics:
       - name: Sample Beach
         side: left
@@ -115,7 +111,6 @@ sections:
             notApplicable: true
   - number: 5
     name: Pretend Village
-    group: E
     topics:
       - name: Example Heritage House
         side: supplementary

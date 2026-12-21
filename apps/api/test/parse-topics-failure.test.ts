@@ -238,13 +238,13 @@ describe('tour:parse:topics crash-safe output', () => {
 		const { status } = await runParse(cwd, out, deepSeekEnv(fake.apiBase));
 
 		expect(status).toBe(1);
-		const content = parseContent(readFileSync(out, 'utf8'));
+		const raw = readFileSync(out, 'utf8');
+		expect(raw).not.toMatch(/\bgroup:/);
+		const content = parseContent(raw);
 		expect(content.sections.map((s) => s.number)).toEqual([1, 2, 5]);
-		expect(content.sections[0].group).toBe('B');
 		expect(content.sections[0].topics[0].fields.what.text).toBe('Stored pier fact.');
 		// Every Side is re-derived from the (empty) Sides cache on every run.
 		expect(content.sections[0].topics[0].side).toBeNull();
-		expect(content.sections[2].group).toBe('C');
 		expect(content.sections[2].topics[0].fields.what.text).toBe('A fact from another Brief.');
 	});
 });

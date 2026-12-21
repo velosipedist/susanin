@@ -9,8 +9,6 @@ import { openDatabase, type SusaninDatabase } from '../src/db';
 import {
 	accounts,
 	fieldStates,
-	groupSections,
-	groups,
 	inviteAttempts,
 	sections,
 	topicFields,
@@ -59,14 +57,6 @@ function fieldsOf(db: SusaninDatabase, topicId: number) {
 		.all();
 }
 
-function assignmentOf(db: SusaninDatabase, sectionNumber: number) {
-	return db
-		.select()
-		.from(groupSections)
-		.where(eq(groupSections.sectionNumber, sectionNumber))
-		.all();
-}
-
 describe('tour:persist at the CLI process boundary', () => {
 	it('--help prints usage and exits zero', () => {
 		const { status, stdout } = runPersist(tempDir(), ['--help']);
@@ -102,7 +92,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(existsSync(devFile(cwd))).toBe(false);
 	});
 
-	it('replaces content, resets progress and keeps accounts, memberships and attempts', () => {
+	it('replaces content, resets progress and keeps accounts and attempts', () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -113,7 +103,6 @@ describe('tour:persist at the CLI process boundary', () => {
 				{
 					number: 1,
 					name: 'Replacement Waterfront',
-					group: 'E',
 					topics: [
 						{
 							name: 'Fresh Pier',
@@ -136,8 +125,8 @@ describe('tour:persist at the CLI process boundary', () => {
 						}
 					]
 				},
-				{ number: 2, name: 'Preserved Assignment Town', topics: [] },
-				{ number: 3, name: 'Cleared Assignment Hillside', group: null, topics: [] }
+				{ number: 2, name: 'Second Town', topics: [] },
+				{ number: 3, name: 'Third Hillside', topics: [] }
 			]
 		});
 
@@ -150,8 +139,8 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).orderBy(sections.number).all()).toEqual([
 			{ number: 1, name: 'Replacement Waterfront' },
-			{ number: 2, name: 'Preserved Assignment Town' },
-			{ number: 3, name: 'Cleared Assignment Hillside' }
+			{ number: 2, name: 'Second Town' },
+			{ number: 3, name: 'Third Hillside' }
 		]);
 
 		const replacementTopics = db
@@ -185,15 +174,9 @@ describe('tour:persist at the CLI process boundary', () => {
 		);
 		expect(towerFields.filter((field) => field.text === '')).toHaveLength(5);
 
-		// Present replaces, absent preserves, explicit null clears.
-		expect(assignmentOf(db, 1)).toEqual([{ groupName: 'E', sectionNumber: 1 }]);
-		expect(assignmentOf(db, 2)).toEqual([{ groupName: 'B', sectionNumber: 2 }]);
-		expect(assignmentOf(db, 3)).toEqual([]);
-
 		expect(db.select().from(fieldStates).all()).toEqual([]);
 		expect(db.select().from(accounts).all()).toEqual(before.accounts);
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
-		expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(before.groups);
 		close();
 	});
 
@@ -220,15 +203,10 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(db.select().from(topics).all()).toEqual([
 			expect.objectContaining({ sectionNumber: 4, position: 1, name: 'Only Sample Beach' })
 		]);
-		// Absent group: the stored D assignment survives the partial replacement.
-		expect(assignmentOf(db, 4)).toEqual([{ groupName: 'D', sectionNumber: 4 }]);
-		expect(db.select().from(groupSections).all()).toEqual([
-			{ groupName: 'D', sectionNumber: 4 }
-		]);
 		close();
 	});
 
-	it('an empty Content file removes every Section, Topic, Field and assignment', () => {
+	it('an empty Content file removes every Section, Topic and Field', () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -242,15 +220,13 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(db.select().from(sections).all()).toEqual([]);
 		expect(db.select().from(topics).all()).toEqual([]);
 		expect(db.select().from(topicFields).all()).toEqual([]);
-		expect(db.select().from(groupSections).all()).toEqual([]);
 		expect(db.select().from(fieldStates).all()).toEqual([]);
 		expect(db.select().from(accounts).all()).toEqual(before.accounts);
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
-		expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(before.groups);
 		close();
 	});
 
-	it('resets every Field State while keeping accounts and memberships', () => {
+	it('resets every Field State while keeping accounts and invite attempts', () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -264,31 +240,6 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
 		close();
 	});
-
-	it('applies present, absent and null Group values without deleting other assignments', () => {
-		const cwd = tempDir();
-		provisionFixture(cwd);
-		const file = writeContent(cwd, {
-			sections: [
-				{ number: 1, name: 'One', group: 'E', topics: [] },
-				{ number: 2, name: 'Two', topics: [] },
-				{ number: 3, name: 'Three', group: null, topics: [] },
-				{ number: 4, name: 'Four', topics: [] },
-				{ number: 5, name: 'Five', group: 'A', topics: [] }
-			]
-		});
-
-		expect(runPersist(cwd, ['--dev', '--file', file]).status).toBe(0);
-
-		const { db, close } = openDatabase(devFile(cwd));
-		expect(db.select().from(groupSections).orderBy(groupSections.sectionNumber).all()).toEqual([
-			{ groupName: 'E', sectionNumber: 1 },
-			{ groupName: 'B', sectionNumber: 2 },
-			{ groupName: 'D', sectionNumber: 4 },
-			{ groupName: 'A', sectionNumber: 5 }
-		]);
-		close();
-	});
 });
 
 describe('tour:persist prod safety', () => {
@@ -299,7 +250,6 @@ describe('tour:persist prod safety', () => {
 				{
 					number: 1,
 					name: 'Only Imaginary Bay',
-					group: 'E',
 					topics: [
 						{
 							name: 'Only Sample Beach',
@@ -332,10 +282,10 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 8/);
 		expect(stdout).toMatch(/Fields stored and replaced: 48/);
-		expect(stdout).toMatch(/Group→section assignments stored: 5/);
 		expect(stdout).toMatch(
 			/Content file: Sections 1, Topics 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
 		);
+		expect(stdout).not.toMatch(/group/i);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
 
 		const { db, close } = openDatabase(prodFile(cwd));
@@ -432,24 +382,40 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('missing Groups fail nonzero and point at db:init', () => {
+	it('rejects a Content file carrying a legacy group key and leaves the database untouched', () => {
 		const cwd = tempDir();
-		const { close } = openDatabase(devFile(cwd));
-		close();
+		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
-		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One', group: 'A' }] });
+		const file = writeContent(cwd, {
+			sections: [{ number: 1, name: 'One', group: 'A', topics: [] }]
+		});
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 
 		expect(status).toBe(1);
-		expect(stderr).toContain('Groups A, B, C, D, E are missing');
-		expect(stderr).toContain('db:init');
+		expect(stderr).toContain('Invalid content file');
+		expect(stderr).toMatch(/group/);
+		expect(stderr).toContain('tour:parse:topics');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('does not require Group rows in a migrated database', () => {
+		const cwd = tempDir();
+		const { db, close } = openDatabase(devFile(cwd));
+		close();
+		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One' }] });
+
+		const { status } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(0);
+		const opened = openDatabase(devFile(cwd));
+		expect(opened.db.select().from(sections).all()).toEqual([{ number: 1, name: 'One' }]);
+		opened.close();
 	});
 
 	it('an uninitialized database fails without creating a file and points at db:init', () => {
 		const cwd = tempDir();
-		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One', group: 'A' }] });
+		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One' }] });
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 
@@ -463,7 +429,7 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		mkdirSync(join(cwd, 'data'), { recursive: true });
 		writeFileSync(devFile(cwd), '');
 		const before = readFileSync(devFile(cwd));
-		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One', group: 'A' }] });
+		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One' }] });
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 

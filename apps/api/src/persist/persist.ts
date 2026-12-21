@@ -1,22 +1,10 @@
-import { eq, notInArray } from 'drizzle-orm';
-import type { Group } from '@susanin/shared';
+import { notInArray } from 'drizzle-orm';
 import { contentReport, formatContentReport, type ContentReport } from '../content-report';
 import type { SusaninDatabase } from '../db';
-import { insertSectionTopics, upsertSection, type ContentWriter } from '../db/content-writer';
+import { insertSectionTopics, upsertSection } from '../db/content-writer';
 import { countRows, fieldStateCounts, type FieldStateCounts } from '../db/counts';
-import { missingGroups } from '../db/groups';
-import { fieldStates, groupSections, sections, topicFields, topics } from '../db/schema';
-import type { ContentFile, ContentSection } from '../content';
-
-export class PersistGroupsMissingError extends Error {
-	constructor(missing: readonly Group[]) {
-		super(
-			`Groups ${missing.join(', ')} are missing. Structure is provisioned separately; ` +
-				'run pnpm db:init --dev|--prod first.'
-		);
-		this.name = 'PersistGroupsMissingError';
-	}
-}
+import { fieldStates, sections, topicFields, topics } from '../db/schema';
+import type { ContentFile } from '../content';
 
 export type PersistReport = ContentReport & {
 	previousFieldStateCount: number;
@@ -29,7 +17,6 @@ export type PersistCounts = {
 	absentSections: number;
 	topics: number;
 	fields: number;
-	assignments: number;
 };
 
 /** Reads the exact stored counts and compares the file's Sections to them. */
@@ -46,8 +33,7 @@ export function persistCounts(db: SusaninDatabase, content: ContentFile): Persis
 		sections: storedSectionNumbers.length,
 		absentSections: storedSectionNumbers.filter((number) => !fileNumbers.has(number)).length,
 		topics: countRows(db, topics),
-		fields: countRows(db, topicFields),
-		assignments: countRows(db, groupSections)
+		fields: countRows(db, topicFields)
 	};
 }
 
@@ -60,26 +46,22 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
 		`  Sections stored: ${counts.sections}; ${counts.absentSections} absent from the Content file and deleted`,
 		`  Topics stored and replaced: ${counts.topics}`,
 		`  Fields stored and replaced: ${counts.fields}`,
-		`  Group→section assignments stored: ${counts.assignments} (present Group values replace, absent preserve, null clears)`,
 		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
-		'  Accounts, Group memberships and invite attempts are kept.'
+		'  Accounts and invite attempts are kept.'
 	].join('\n');
 }
 
 /**
  * Replaces the database's Tour content with the Content file in one
  * transaction. Every Field State is reset; Sections absent from the file are
- * deleted with their Topics, assignments and verdicts; the file's Sections are
- * upserted and their Topics, Fields and Sides replaced. An absent `group` key
- * preserves the stored assignment, an explicit null clears it and a present
- * Group replaces it. Accounts, Group memberships and invite attempts are never
- * touched. Groups A–E must already exist, and no model or network is used.
+ * deleted with their Topics and verdicts; the file's Sections are upserted and
+ * their Topics, Fields and Sides replaced. Accounts, invite attempts, Quizzes
+ * and quiz progress are never touched, and no model or network is used.
  */
 export function persistContent(input: {
 	db: SusaninDatabase;
 	content: ContentFile;
 }): PersistReport {
-	requireGroups(input.db);
 	const previousFieldStateCount = countRows(input.db, fieldStates);
 
 	input.db.transaction((tx) => {
@@ -99,7 +81,6 @@ export function persistContent(input: {
 
 		for (const section of input.content.sections) {
 			upsertSection(tx, section);
-			applyGroup(tx, section);
 			insertSectionTopics(tx, section);
 		}
 	});
@@ -107,29 +88,10 @@ export function persistContent(input: {
 	return { ...contentReport(input.content), previousFieldStateCount };
 }
 
-function requireGroups(db: SusaninDatabase): void {
-	const missing = missingGroups(db);
-	if (missing.length > 0) {
-		throw new PersistGroupsMissingError(missing);
-	}
-}
-
-/** Applies the file's Group value: absent preserves, null clears, present replaces. */
-function applyGroup(tx: ContentWriter, section: ContentSection): void {
-	if (section.group === undefined) return;
-
-	tx.delete(groupSections).where(eq(groupSections.sectionNumber, section.number)).run();
-	if (section.group !== null) {
-		tx.insert(groupSections)
-			.values({ groupName: section.group, sectionNumber: section.number })
-			.run();
-	}
-}
-
 /** Human-readable summary of what one persist wrote and reset. */
 export function formatPersistReport(report: PersistReport): string {
 	return [
 		formatContentReport(report, 'Persisted'),
-		`Reset ${report.previousFieldStateCount} Field State(s); Accounts, Group memberships and invite attempts were kept.`
+		`Reset ${report.previousFieldStateCount} Field State(s); Accounts and invite attempts were kept.`
 	].join('\n');
 }

@@ -15,6 +15,9 @@ import {
 
 const CLI = fileURLToPath(new URL('../src/topics/cli.ts', import.meta.url));
 const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
+const NO_SECTIONS_BRIEF = fileURLToPath(
+	new URL('./fixtures/pdf/brief-no-sections.pdf', import.meta.url)
+);
 
 /** The three forged Brief Topics, matched by the forged Syllabus cache keys. */
 const SIDES_CACHE = {
@@ -172,7 +175,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(content.sections[0].topics[0].fields.what.text).toBe('First-run pier fact.');
 		expect(content.sections[0].topics[1].fields.what.text).toBe('First-run clock fact.');
 		expect(content.sections[1].topics[0].fields.what.text).toBe('First-run market fact.');
-		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
+		expect(readFileSync(out, 'utf8')).not.toMatch(/\bgroup:/);
 	});
 
 	it('makes one sequential DeepSeek call per new Topic with the documented wire contract', async () => {
@@ -244,7 +247,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		);
 	});
 
-	it('reruns skip existing Topics, preserve their Fields and group, and refresh their Sides', async () => {
+	it('reruns skip existing Topics, preserve their Fields, and refresh their Sides', async () => {
 		const cwd = tempDir('susanin-parse-topics-');
 		const cache = writeCache(cwd);
 		const out = join(cwd, 'content.yaml');
@@ -257,10 +260,9 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(first.status).toBe(0);
 		await fake.close();
 
-		// An admin remap and authored correction the reparse must not undo; the
-		// other Field states (unwritten and not applicable) must survive too.
+		// An authored correction the reparse must not undo; the other Field
+		// states (unwritten and not applicable) must survive too.
 		const stored = parseContent(readFileSync(out, 'utf8'));
-		stored.sections[0].group = 'D';
 		const pier = stored.sections[0].topics[0];
 		pier.fields.what.text = 'Admin-corrected pier fact.';
 		pier.fields.when = { text: '', notApplicable: false };
@@ -285,7 +287,6 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(second.status).toBe(0);
 		expect(fake.requests).toHaveLength(0);
 		const content = parseContent(readFileSync(out, 'utf8'));
-		expect(content.sections.map((section) => section.group)).toEqual(['D', 'B']);
 		const rerunPier = content.sections[0].topics[0];
 		expect(rerunPier.fields.what.text).toBe('Admin-corrected pier fact.');
 		expect(rerunPier.fields.when.text).toBe('');
@@ -297,6 +298,74 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		]);
 	});
 
+	it('rewrites a legacy Content file dropping group keys while preserving Sections, Topics, Sides and Fields', async () => {
+		const cwd = tempDir('susanin-parse-topics-');
+		const cache = writeCache(cwd);
+		const out = join(cwd, 'content.yaml');
+		writeFileSync(
+			out,
+			[
+				'sections:',
+				'  - number: 1',
+				'    name: Example Waterfront',
+				'    group: D',
+				'    topics:',
+				'      - name: Sample Ferry Pier',
+				'        side: left',
+				'        fields:',
+				'          what:',
+				'            text: Stored pier fact.',
+				'          when:',
+				'            notApplicable: true',
+				'  - number: 9',
+				'    name: Legacy Hillside',
+				'    group: null',
+				'    topics:',
+				'      - name: Legacy Topic',
+				'        side: right',
+				'        fields:',
+				'          where:',
+				'            text: Stored where fact.',
+				''
+			].join('\n')
+		);
+
+		const { status, stderr } = await runTopics(cwd, [
+			'--brief',
+			NO_SECTIONS_BRIEF,
+			'--sides',
+			cache,
+			'--out',
+			out
+		]);
+
+		expect(status).toBe(0);
+		expect(stderr).toContain('No Sections were detected in the Brief.');
+		const raw = readFileSync(out, 'utf8');
+		expect(raw).not.toMatch(/\bgroup:/);
+		const content = parseContent(raw);
+		expect(content.sections.map((section) => section.number)).toEqual([1, 9]);
+		expect(content.sections[0].name).toBe('Example Waterfront');
+		expect(content.sections[0].topics[0]).toMatchObject({
+			name: 'Sample Ferry Pier',
+			side: 'left'
+		});
+		expect(content.sections[0].topics[0].fields.what).toEqual({
+			text: 'Stored pier fact.',
+			notApplicable: false
+		});
+		expect(content.sections[0].topics[0].fields.when).toEqual({
+			text: '',
+			notApplicable: true
+		});
+		expect(content.sections[1].name).toBe('Legacy Hillside');
+		expect(content.sections[1].topics[0]).toMatchObject({
+			name: 'Legacy Topic',
+			side: 'right'
+		});
+		expect(content.sections[1].topics[0].fields.where.text).toBe('Stored where fact.');
+	});
+
 	it('--force-regenerate-fields re-authors matched Topics and preserves everything else', async () => {
 		const cwd = tempDir('susanin-parse-topics-');
 		const cache = writeCache(cwd);
@@ -306,10 +375,9 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect((await runTopics(cwd, args, deepSeekEnv(fake.apiBase))).status).toBe(0);
 		await fake.close();
 
-		// An admin remap, a hand-authored Section and Topic the Brief does not
-		// detect, and a corrected Field that a forced run must replace.
+		// A hand-authored Section and Topic the Brief does not detect, and a
+		// corrected Field that a forced run must replace.
 		const edited = parseContent(readFileSync(out, 'utf8'));
-		edited.sections[0].group = 'D';
 		edited.sections[0].topics[0].fields.what.text = 'Admin-corrected pier fact.';
 		edited.sections[0].topics.push({
 			name: 'Admin-added Fact',
@@ -326,7 +394,6 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		edited.sections.push({
 			number: 9,
 			name: 'Hand-authored Section',
-			group: 'C',
 			topics: [
 				{
 					name: 'Hand-authored Topic',
@@ -373,10 +440,10 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(fake.requests).toHaveLength(3);
 		expect(readFileSync(out, 'utf8')).not.toBe(beforeForce);
 		const content = parseContent(readFileSync(out, 'utf8'));
-		expect(content.sections.map((section) => [section.number, section.name, section.group])).toEqual([
-			[1, 'Example Waterfront', 'D'],
-			[2, 'Sample Old Town', 'B'],
-			[9, 'Hand-authored Section', 'C']
+		expect(content.sections.map((section) => [section.number, section.name])).toEqual([
+			[1, 'Example Waterfront'],
+			[2, 'Sample Old Town'],
+			[9, 'Hand-authored Section']
 		]);
 		expect(content.sections.flatMap((section) => section.topics).map((topic) => topic.name)).toEqual([
 			'Sample Ferry Pier',
@@ -470,7 +537,7 @@ describe('tour:parse:topics at the CLI process boundary', () => {
 		expect(existsSync(out)).toBe(true);
 		const content = parseContent(readFileSync(out, 'utf8'));
 		expect(content.sections.map((section) => section.number)).toEqual([1, 2]);
-		expect(content.sections.map((section) => section.group)).toEqual(['A', 'B']);
+		expect(readFileSync(out, 'utf8')).not.toMatch(/\bgroup:/);
 		expect(content.sections[0].topics.map((topic) => topic.name)).toEqual(['Sample Ferry Pier']);
 		expect(content.sections[0].topics[0].fields.what.text).toBe('Completed pier fact.');
 		expect(content.sections[1].topics).toHaveLength(0);

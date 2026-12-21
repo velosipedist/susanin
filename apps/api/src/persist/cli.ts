@@ -11,8 +11,7 @@ import {
 	formatPersistReport,
 	formatPersistSummary,
 	persistContent,
-	persistCounts,
-	PersistGroupsMissingError
+	persistCounts
 } from './persist';
 
 const USAGE = `Usage: pnpm tour:persist --dev|--prod --file <yaml>
@@ -24,16 +23,14 @@ Options:
   --help            Show this message
 
 Replaces the Tour's content with the file in one transaction: resets every
-Field State, deletes Sections the file does not name with their Topics,
-assignments and verdicts, upserts the file's Sections, and replaces their
-Topics, Fields and Sides. An absent group key preserves the stored assignment,
-an explicit group: null clears it and a present Group replaces it. Accounts,
-Group memberships and invite attempts are kept. Groups A–E must already exist.
-The command is deterministic: it calls no model and needs no network. Dev never
-prompts. On prod it shows the exact progress and content counts it will destroy
-or replace and requires typing "prod"; any other answer or EOF aborts nonzero
-with nothing written. Real content stays in gitignored _local/; the YAML shape
-is specified in docs/content-format.md.`;
+Field State, deletes Sections the file does not name with their Topics and
+verdicts, upserts the file's Sections, and replaces their Topics, Fields and
+Sides. Accounts and invite attempts are kept. The command is deterministic: it
+calls no model and needs no network. Dev never prompts. On prod it shows the
+exact progress and content counts it will destroy or replace and requires typing
+"prod"; any other answer or EOF aborts nonzero with nothing written. Real content
+stays in gitignored _local/; the YAML shape is specified in
+docs/content-format.md.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Content');
@@ -92,12 +89,6 @@ async function main(argv: string[]): Promise<void> {
 		console.log(
 			formatPipelineChecklist({ completed: ['db-init', 'parse-topics', 'persist'] })
 		);
-	} catch (error) {
-		if (error instanceof PersistGroupsMissingError) {
-			reportDbInitRequired(options.instance, error.message);
-			return;
-		}
-		throw error;
 	} finally {
 		close();
 	}

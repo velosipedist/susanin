@@ -182,12 +182,31 @@ export function provisionGroups(cwd: string, file: string = devFile(cwd)): void 
 }
 
 /**
- * Provisions a fresh database the way the four-step pipeline does: ensure the
- * five Groups, then persist the committed YAML fixture through the real write path.
+ * Seeds the obsolete fixture Group→Section map directly for specs that still
+ * exercise Group behavior; Content persistence itself no longer assigns Groups.
+ */
+export function seedFixtureGroupAssignments(db: SusaninDatabase): void {
+	const assignments: ReadonlyArray<{ groupName: Group; sectionNumber: number }> = [
+		{ groupName: 'A', sectionNumber: 1 },
+		{ groupName: 'B', sectionNumber: 2 },
+		{ groupName: 'C', sectionNumber: 3 },
+		{ groupName: 'D', sectionNumber: 4 },
+		{ groupName: 'E', sectionNumber: 5 }
+	];
+	for (const assignment of assignments) {
+		db.insert(groupSections).values(assignment).onConflictDoNothing().run();
+	}
+}
+
+/**
+ * Provisions a fresh database: ensure the five Groups, persist the committed
+ * YAML fixture through the real write path, then seed the legacy test-only
+ * Group→Section fixture map.
  */
 export function provisionFixtureContent(db: SusaninDatabase): void {
 	ensureGroups(db);
 	persistContent({ db, content: parseContent(fixtureText) });
+	seedFixtureGroupAssignments(db);
 }
 
 /** Provisions Groups plus the committed fixture through the real persist path. */

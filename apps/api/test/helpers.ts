@@ -11,7 +11,7 @@ import { ensureGroups } from '../src/db/groups';
 import { topicFields, topics } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
-import { expectGroupsOnly, fixtureText } from './cli-helpers';
+import { expectGroupsOnly, fixtureText, seedFixtureGroupAssignments } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -51,6 +51,7 @@ export function createTestApi(
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
 		persistContent({ db, content });
+		seedFixtureGroupAssignments(db);
 	}
 	const config = testConfig(overrides);
 	const app = createApp({ db, config, oidc: deps.oidc });

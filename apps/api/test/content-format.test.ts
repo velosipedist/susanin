@@ -26,6 +26,14 @@ describe('the Content-file schema', () => {
 		expect(fields.where).toEqual({ text: '', notApplicable: false });
 	});
 
+	it('refuses a legacy group key on a Section', () => {
+		for (const value of ['A', 'null']) {
+			expect(() =>
+				parse(['  - number: 1', '    name: One', `    group: ${value}`, ''].join('\n'))
+			).toThrow(/group/);
+		}
+	});
+
 	it('refuses invalid sides, field keys and notApplicable values', () => {
 		expect(() =>
 			parse(['  - number: 1', '    name: One', '    topics:', '      - name: T', '        side: north', ''].join('\n'))

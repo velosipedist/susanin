@@ -1,6 +1,6 @@
 import { parse, YAMLParseError } from 'yaml';
 import { z } from 'zod';
-import { GROUPS, SIDES, type FieldKey, type Group, type Side } from '@susanin/shared';
+import { SIDES, type FieldKey, type Side } from '@susanin/shared';
 
 /** One field answer: authored text, or marked not applicable, or still unwritten. */
 export type ContentField = {
@@ -17,8 +17,6 @@ export type ContentTopic = {
 export type ContentSection = {
 	number: number;
 	name: string;
-	/** Absent when the file has no group key; null when it explicitly clears it. */
-	group?: Group | null;
 	topics: ContentTopic[];
 };
 
@@ -80,7 +78,6 @@ export function parseSectionNumber(token: string): number | null {
 const sectionSchema = z.strictObject({
 	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),
 	name: z.string().trim().min(1).max(200),
-	group: z.enum(GROUPS).nullable().optional(),
 	topics: z.array(topicSchema).max(500).optional()
 });
 
@@ -108,9 +105,23 @@ const contentFileSchema = z
  * topic leaves with all six fields materialised so persist writes each one.
  */
 export function parseContent(text: string): ContentFile {
-	let raw: unknown;
+	return validateContent(parseYaml(text));
+}
+
+/**
+ * Reads an existing Content file for `tour:parse:topics`. Legacy files may
+ * still carry section-level `group:` keys; those are dropped before strict
+ * validation so rewriting the file removes them. Every other unknown key stays
+ * an error.
+ */
+export function parseLegacyContent(text: string): ContentFile {
+	return validateContent(stripLegacySectionGroups(parseYaml(text)));
+}
+
+/** Decodes YAML syntax errors into the Content format error type. */
+function parseYaml(text: string): unknown {
 	try {
-		raw = parse(text);
+		return parse(text);
 	} catch (error) {
 		if (error instanceof YAMLParseError) {
 			const line = error.linePos?.[0]?.line;
@@ -120,7 +131,10 @@ export function parseContent(text: string): ContentFile {
 		}
 		throw error;
 	}
+}
 
+/** Validates the decoded YAML against the strict Content schema. */
+function validateContent(raw: unknown): ContentFile {
 	const result = contentFileSchema.safeParse(raw);
 	if (!result.success) {
 		const lines = result.error.issues.map(
@@ -132,12 +146,28 @@ export function parseContent(text: string): ContentFile {
 	return { sections: result.data.sections.map(toContentSection) };
 }
 
-/** Normalises one validated section; an absent group stays absent, not null. */
+/** Removes legacy section-level `group:` keys while leaving everything else intact. */
+function stripLegacySectionGroups(raw: unknown): unknown {
+	if (!isRecord(raw) || !Array.isArray(raw.sections)) return raw;
+	return {
+		...raw,
+		sections: raw.sections.map((section) => {
+			if (!isRecord(section) || !('group' in section)) return section;
+			const { group: _legacyGroup, ...withoutGroup } = section;
+			return withoutGroup;
+		})
+	};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Normalises one validated section. */
 function toContentSection(section: z.infer<typeof sectionSchema>): ContentSection {
 	return {
 		number: section.number,
 		name: section.name,
-		...(section.group === undefined ? {} : { group: section.group }),
 		topics: (section.topics ?? []).map(toContentTopic)
 	};
 }

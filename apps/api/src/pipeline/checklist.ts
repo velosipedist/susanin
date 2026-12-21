@@ -11,7 +11,7 @@ export const PIPELINE_STEPS: readonly StepDefinition[] = [
 	{
 		id: 'db-init',
 		command: 'pnpm db:init --dev|--prod',
-		summary: 'database schema and Groups A–E'
+		summary: 'database schema'
 	},
 	{
 		id: 'parse-sides',

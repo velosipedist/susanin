@@ -1,4 +1,3 @@
-import type { Group } from '@susanin/shared';
 import { writeFileAtomically } from '../atomic-file';
 import { contentReport, type ContentReport } from '../content-report';
 import type { ContentSection, ContentTopic } from '../content';
@@ -18,7 +17,6 @@ import { readPdfFile } from '../extract/pdf-text';
 import { matchSide, readSyllabusCache } from '../extract/syllabus';
 import type { SyllabusCache } from '../extract/syllabus-pdf';
 import { PipelinePrerequisiteError } from '../pipeline/checklist';
-import { bootstrapGroupMap } from './groups';
 
 export type ParseTopicsInput = {
 	briefPath: string;
@@ -36,12 +34,12 @@ export type ParseTopicsInput = {
  * Authors the Content file from the Brief and the Sides cache. Existing Topics
  * under the same Section number and name keep their authored Fields unless
  * forceRegenerateFields is set. Every Topic's Side is re-derived from the cache
- * on every run. Existing group assignments survive, including an explicit null;
- * newly detected Sections receive the bootstrap A–E split. New Topics get all
- * six Fields authored by the model. The file is validated and written through a
- * temp file and atomic rename after each completed Topic, so a crash keeps every
- * finished Topic and loses at most the in-flight one. Sections and Topics the
- * Brief does not detect are preserved. Never opens the database.
+ * on every run. Legacy section-level `group:` keys in an existing file are
+ * dropped. New Topics get all six Fields authored by the model. The file is
+ * validated and written through a temp file and atomic rename after each
+ * completed Topic, so a crash keeps every finished Topic and loses at most the
+ * in-flight one. Sections and Topics the Brief does not detect are preserved.
+ * Never opens the database.
  */
 export async function parseTopics(input: ParseTopicsInput): Promise<ContentReport> {
 	const sidesCache = readSidesCache(input.sidesPath);
@@ -57,9 +55,6 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 	if (sections.length === 0) {
 		input.onWarning?.('No Sections were detected in the Brief.');
 	}
-	// The split spans every detected Section before any authoring starts, so a
-	// crash or a Topic failure never leaves a later Section without its Group.
-	const bootstrapGroups = bootstrapGroupMap(sections);
 	const forceRegenerateFields = input.forceRegenerateFields === true;
 
 	const totalToProcess = sections.reduce((count, section) => {
@@ -106,7 +101,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 					...(match.side ? { side: match.side } : {}),
 					fields: fieldEntries(fields)
 				});
-				writeCompleted(input.outPath, sections, storedSections, completed, bootstrapGroups);
+				writeCompleted(input.outPath, sections, storedSections, completed);
 			}
 		}
 	} catch (error) {
@@ -120,8 +115,7 @@ export async function parseTopics(input: ParseTopicsInput): Promise<ContentRepor
 	}
 
 	const output = serializeContent(sections, storedSections, completed, {
-		onWarning: input.onWarning,
-		bootstrapGroups
+		onWarning: input.onWarning
 	});
 
 	if (crash) {
@@ -168,9 +162,8 @@ function writeCompleted(
 	outPath: string,
 	sections: ExtractedSection[],
 	storedSections: Map<number, ContentSection>,
-	completed: Map<number, Map<string, TopicEntry>>,
-	bootstrapGroups: ReadonlyMap<number, Group>
+	completed: Map<number, Map<string, TopicEntry>>
 ): void {
-	const { text } = serializeContent(sections, storedSections, completed, { bootstrapGroups });
+	const { text } = serializeContent(sections, storedSections, completed);
 	writeFileAtomically(outPath, text);
 }

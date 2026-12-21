@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { stringify } from 'yaml';
-import { FIELD_KEYS, type FieldKey, type Group, type Side } from '@susanin/shared';
+import { FIELD_KEYS, type FieldKey, type Side } from '@susanin/shared';
 import {
 	parseContent,
+	parseLegacyContent,
 	type ContentField,
 	type ContentFile,
 	type ContentSection,
@@ -27,8 +28,8 @@ type FieldEntry = { text?: string; notApplicable?: true };
 /** One Topic as written to YAML; an absent Side stays omitted, never invented. */
 export type TopicEntry = { name: string; side?: Side; fields: Record<FieldKey, FieldEntry> };
 
-/** One Section as written to YAML; an absent Group stays omitted, an explicit null stays null. */
-type SectionEntry = { number: number; name: string; group?: Group | null; topics: TopicEntry[] };
+/** One Section as written to YAML. */
+type SectionEntry = { number: number; name: string; topics: TopicEntry[] };
 
 /**
  * Authors one Topic's six Fields with the content failure budget: malformed or
@@ -76,8 +77,6 @@ export function findStoredTopic(
 
 export type ContentWriteOptions = {
 	onWarning?: (message: string) => void;
-	/** Initial Group per detected Section that has no stored group key. */
-	bootstrapGroups?: ReadonlyMap<number, Group>;
 };
 
 /**
@@ -85,8 +84,6 @@ export type ContentWriteOptions = {
  * detected Topic is completed; on a crash an incomplete Topic keeps its stored
  * entry if present (never deleting authored content) or is omitted if new.
  * Undetected existing Topics and Sections absent from the Brief are preserved.
- * A stored group key always wins, including an explicit null; only a missing key
- * falls back to the bootstrap map.
  */
 function buildOutput(
 	sections: ExtractedSection[],
@@ -94,7 +91,7 @@ function buildOutput(
 	completed: Map<number, Map<string, TopicEntry>>,
 	options: ContentWriteOptions = {}
 ): SectionEntry[] {
-	const { onWarning, bootstrapGroups } = options;
+	const { onWarning } = options;
 	const out: SectionEntry[] = [];
 	for (const section of sections) {
 		const stored = storedSections.get(section.number);
@@ -119,16 +116,14 @@ function buildOutput(
 			);
 			topics.push(...undetected.map(storedTopicEntry));
 		}
-		const group =
-			stored?.group !== undefined ? stored.group : bootstrapGroups?.get(section.number);
-		out.push(sectionEntry(section.number, section.name, group, topics));
+		out.push(sectionEntry(section.number, section.name, topics));
 	}
 
-	// Sections absent from this Brief survive verbatim, Groups included.
+	// Sections absent from this Brief survive verbatim.
 	const detectedNumbers = new Set(sections.map((section) => section.number));
 	for (const stored of storedSections.values()) {
 		if (!detectedNumbers.has(stored.number)) {
-			out.push(sectionEntry(stored.number, stored.name, stored.group, stored.topics.map(storedTopicEntry)));
+			out.push(sectionEntry(stored.number, stored.name, stored.topics.map(storedTopicEntry)));
 		}
 	}
 	out.sort((left, right) => left.number - right.number);
@@ -162,9 +157,9 @@ export function missingTopics(
 }
 
 /**
- * Reads the existing output file through the Content schema, so an invalid
- * file is a typed ContentFormatError and nothing is written over it. A missing
- * file means a first run.
+ * Reads the existing output file through the Content schema, dropping legacy
+ * section-level `group:` keys, so an invalid file is a typed ContentFormatError
+ * and nothing is written over it. A missing file means a first run.
  */
 export function readExisting(outPath: string): ContentFile | null {
 	let text: string;
@@ -174,7 +169,7 @@ export function readExisting(outPath: string): ContentFile | null {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
 		throw error;
 	}
-	return parseContent(text);
+	return parseLegacyContent(text);
 }
 
 /** A stored Topic as YAML, verbatim: its Side and every Field state survive. */
@@ -186,14 +181,9 @@ function storedTopicEntry(topic: ContentTopic): TopicEntry {
 	};
 }
 
-/** One Section as YAML; an absent Group stays omitted, an explicit null is written. */
-function sectionEntry(
-	number: number,
-	name: string,
-	group: Group | null | undefined,
-	topics: TopicEntry[]
-): SectionEntry {
-	return { number, name, ...(group === undefined ? {} : { group }), topics };
+/** One Section as YAML. */
+function sectionEntry(number: number, name: string, topics: TopicEntry[]): SectionEntry {
+	return { number, name, topics };
 }
 
 /** All six Fields as YAML entries, in the canonical key order. */

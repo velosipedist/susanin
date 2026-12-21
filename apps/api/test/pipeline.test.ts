@@ -95,19 +95,16 @@ describe('the four-step pipeline checklist', () => {
 		expect(readFileSync(content, 'utf8')).toBe(before);
 	});
 
-	it('tour:persist with missing Groups marks db:init and leaves the database untouched', () => {
+	it('tour:persist succeeds on a migrated schema without Group rows', () => {
 		const cwd = tempDir();
 		const { close } = openDatabase(devFile(cwd));
 		close();
-		const before = snapshotOf(devFile(cwd));
 
-		const { status, stderr } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
+		const { status, stdout } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
 
-		expect(status).toBe(1);
-		expect(stderr).toContain('Tour installation checklist:');
-		expect(stderr).toMatch(/\[!\] 1\. pnpm db:init/);
-		expect(stderr).toContain('Groups A, B, C, D, E are missing');
-		expect(snapshotOf(devFile(cwd))).toEqual(before);
+		expect(status).toBe(0);
+		expect(stdout).toContain('Tour installation checklist:');
+		expect(stdout).toContain('Persisted 5 sections and 8 topics.');
 	});
 
 	it('tour:persist marks a missing or invalid Content file and leaves the database untouched', () => {
