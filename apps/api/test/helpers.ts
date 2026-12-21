@@ -51,6 +51,8 @@ export function createTestApi(
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
 		persistContent({ db, content });
+	}
+	if (deps.content === undefined) {
 		seedFixtureGroupAssignments(db);
 	}
 	const config = testConfig(overrides);

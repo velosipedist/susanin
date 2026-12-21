@@ -401,8 +401,7 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 
 	it('does not require Group rows in a migrated database', () => {
 		const cwd = tempDir();
-		const { db, close } = openDatabase(devFile(cwd));
-		close();
+		openDatabase(devFile(cwd)).close();
 		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One' }] });
 
 		const { status } = runPersist(cwd, ['--dev', '--file', file]);

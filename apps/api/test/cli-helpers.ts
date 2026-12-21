@@ -209,7 +209,7 @@ export function provisionFixtureContent(db: SusaninDatabase): void {
 	seedFixtureGroupAssignments(db);
 }
 
-/** Provisions Groups plus the committed fixture through the real persist path. */
+/** Provisions Groups, the committed fixture and the test-only Group assignments. */
 export function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
 	const { db, close } = openDatabase(file);
 	provisionFixtureContent(db);
