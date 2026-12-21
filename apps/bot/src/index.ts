@@ -1,11 +1,10 @@
-import { GROUPS, isGroup, type Group, type OnboardingStage } from '@susanin/shared';
+import type { OnboardingStage } from '@susanin/shared';
 import { loadConfig, type Config } from './config';
 import { SusaninService } from './service';
 import {
 	TelegramApi,
 	TelegramError,
 	type InlineKeyboardMarkup,
-	type TelegramCallbackQuery,
 	type TelegramUpdate,
 	type TelegramUser
 } from './telegram';
@@ -18,12 +17,11 @@ const service = new SusaninService(config.serviceUrl, config.serviceSecret);
 
 /**
  * Local UI state only: which message the bot should edit in place. Account
- * membership and group live in the API, so a restart never asks a known
- * account for the invite code again.
+ * membership lives in the API, so a restart never asks a known account for
+ * the invite code again.
  */
 type ChatState = {
 	stage: OnboardingStage;
-	group?: Group;
 	panelId?: number;
 };
 
@@ -47,17 +45,6 @@ function stateFor(chatId: number): ChatState {
 		chats.set(chatId, state);
 	}
 	return state;
-}
-
-function groupKeyboard(current?: Group): InlineKeyboardMarkup {
-	return {
-		inline_keyboard: [
-			GROUPS.map((group) => ({
-				text: current === group ? `${group} ✓` : group,
-				callback_data: `group:${group}`
-			}))
-		]
-	};
 }
 
 async function sendPanel(
@@ -95,24 +82,13 @@ async function sendText(chatId: number, text: string): Promise<void> {
 	await api.call('sendMessage', { chat_id: chatId, text });
 }
 
-async function showGroupChoice(chatId: number, state: ChatState, intro: string): Promise<void> {
-	state.stage = 'choosing-group';
-	await sendPanel(
-		chatId,
-		state,
-		`${intro}\n\nPick the group whose sections you study.`,
-		groupKeyboard(state.group)
-	);
-}
-
-async function showReady(chatId: number, state: ChatState, group: Group): Promise<void> {
+async function showReady(chatId: number, state: ChatState): Promise<void> {
 	state.stage = 'ready';
-	state.group = group;
 
 	await sendPanel(
 		chatId,
 		state,
-		`Group ${group} selected.\n\nTap Open Susanin to start studying.`,
+		'You are in.\n\nTap Open Susanin to start studying.',
 		openKeyboard(config.webApp)
 	);
 }
@@ -128,13 +104,8 @@ async function handleStart(
 			firstName: from?.first_name ?? 'Learner'
 		});
 
-		if (result.stage === 'ready' && result.group) {
-			await showReady(chatId, state, result.group);
-			return;
-		}
-
-		if (result.stage === 'choosing-group') {
-			await showGroupChoice(chatId, state, 'Choose your group.');
+		if (result.stage === 'ready') {
+			await showReady(chatId, state);
 			return;
 		}
 
@@ -166,7 +137,7 @@ async function handleMessage(
 				});
 
 				if (result === 'joined' || result === 'already-member') {
-					await showGroupChoice(chatId, state, 'You are in. Choose your group.');
+					await showReady(chatId, state);
 				} else if (result === 'rate-limited') {
 					await sendText(chatId, rateLimitedText);
 				} else {
@@ -176,54 +147,9 @@ async function handleMessage(
 				await reportServiceFailure(chatId, error);
 			}
 			break;
-		case 'choosing-group':
-			await sendText(chatId, 'Choose your group with the buttons above.');
-			break;
 		case 'ready':
 			await sendText(chatId, 'Tap Open Susanin above, or send /start.');
 			break;
-	}
-}
-
-async function handleCallback(query: TelegramCallbackQuery): Promise<void> {
-	const chatId = query.message?.chat.id;
-	if (chatId === undefined) return;
-
-	const data = query.data ?? '';
-	const state = stateFor(chatId);
-
-	if (data === 'change-group') {
-		await answerCallback(query.id);
-		await showGroupChoice(chatId, state, 'Choose a different group.');
-		return;
-	}
-
-	if (!data.startsWith('group:')) return;
-
-	const group = data.slice('group:'.length);
-	if (!isGroup(group)) {
-		await answerCallback(query.id, 'Unknown group.');
-		return;
-	}
-
-	try {
-		const known = await service.chooseGroup({
-			telegramId: query.from.id,
-			group
-		});
-
-		if (!known) {
-			state.stage = 'awaiting-invite';
-			await sendPanel(chatId, state, welcomeText);
-			await answerCallback(query.id, 'Send the invite code first.');
-			return;
-		}
-
-		await answerCallback(query.id, `Group ${group}`);
-		await showReady(chatId, state, group);
-	} catch (error) {
-		await answerCallback(query.id, 'Could not save your group.');
-		await reportServiceFailure(chatId, error);
 	}
 }
 
@@ -236,36 +162,19 @@ async function reportServiceFailure(chatId: number, error: unknown): Promise<voi
 	}
 }
 
-async function answerCallback(id: string, text?: string): Promise<void> {
-	try {
-		await api.call('answerCallbackQuery', {
-			callback_query_id: id,
-			...(text ? { text } : {})
-		});
-	} catch (error) {
-		console.warn(`Could not answer callback ${id}: ${describe(error)}`);
-	}
-}
-
 async function handleUpdate(update: TelegramUpdate): Promise<void> {
 	const message = update.message;
-	if (message) {
-		if (message.chat.type !== 'private') {
-			await sendText(message.chat.id, 'Susanin works in a private chat. Message the bot directly.');
-			return;
-		}
+	if (!message) return;
 
-		const text = message.text?.trim() ?? '';
-		if (!text) return;
-
-		await handleMessage(message.chat.id, stateFor(message.chat.id), text, message.from);
+	if (message.chat.type !== 'private') {
+		await sendText(message.chat.id, 'Susanin works in a private chat. Message the bot directly.');
 		return;
 	}
 
-	const callback = update.callback_query;
-	if (callback) {
-		await handleCallback(callback);
-	}
+	const text = message.text?.trim() ?? '';
+	if (!text) return;
+
+	await handleMessage(message.chat.id, stateFor(message.chat.id), text, message.from);
 }
 
 function isStartCommand(text: string): boolean {
@@ -314,7 +223,7 @@ async function poll(): Promise<void> {
 		try {
 			const updates = await api.call<TelegramUpdate[]>(
 				'getUpdates',
-				{ offset, timeout: 30, allowed_updates: ['message', 'callback_query'] },
+				{ offset, timeout: 30, allowed_updates: ['message'] },
 				40_000
 			);
 

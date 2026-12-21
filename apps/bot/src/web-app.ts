@@ -45,6 +45,6 @@ export function openKeyboard(target: WebAppTarget): InlineKeyboardMarkup {
 			: { text: 'Open Susanin', url: target.url };
 
 	return {
-		inline_keyboard: [[open], [{ text: 'Change group', callback_data: 'change-group' }]]
+		inline_keyboard: [[open]]
 	};
 }

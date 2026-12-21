@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { FIELD_STATE_VALUES, GROUPS, isTourRunKind } from '@susanin/shared';
+import { FIELD_STATE_VALUES, isTourRunKind } from '@susanin/shared';
 import {
 	isAdminAccount,
 	loadDashboard,
@@ -71,7 +71,6 @@ import {
 import { loadQuizList } from './quizzes';
 import { gradeTopic, loadSectionRun, loadTourRun } from './runs';
 import {
-	chooseGroup,
 	findAccountById,
 	findAccountByTelegramId,
 	startOnboarding,
@@ -97,8 +96,6 @@ const botUserSchema = z.object({
 });
 
 const inviteSchema = botUserSchema.extend({ code: z.string().min(1) });
-
-const groupSchema = z.object({ telegramId: z.number().int().positive(), group: z.enum(GROUPS) });
 
 const authSchema = z.object({ initData: z.string() });
 
@@ -830,20 +827,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			default:
 				return c.json(result);
 		}
-	});
-
-	app.post('/api/bot/group', async (c) => {
-		const parsed = groupSchema.safeParse(await readJson(c.req.raw));
-		if (!parsed.success) {
-			return c.json({ error: 'invalid-request' }, 400);
-		}
-
-		const ok = chooseGroup(db, parsed.data);
-		if (!ok) {
-			return c.json({ error: 'onboarding-required' }, 404);
-		}
-
-		return c.json({ status: 'ready', group: parsed.data.group });
 	});
 
 	return app;

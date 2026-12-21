@@ -2,7 +2,6 @@ import { createHmac } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { expect } from 'vitest';
-import type { Group } from '@susanin/shared';
 import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
@@ -107,18 +106,7 @@ export async function botInvite(
 	});
 }
 
-export async function botGroup(
-	api: TestApi,
-	body: { telegramId: number; group: Group }
-): Promise<Response> {
-	return api.app.request('/api/bot/group', {
-		method: 'POST',
-		headers: botHeaders(api.config),
-		body: JSON.stringify(body)
-	});
-}
-
-/** Onboards an Account with no Group membership through the bot's invite route. */
+/** Onboards an Account through the bot's invite route. */
 export async function onboardLearner(
 	api: TestApi,
 	input: { telegramId: number; firstName: string; code?: string }

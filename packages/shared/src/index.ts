@@ -12,7 +12,7 @@ export function isGroup(value: unknown): value is Group {
 }
 
 /** Where an account stands in the bot's onboarding flow. */
-export const ONBOARDING_STAGES = ['awaiting-invite', 'choosing-group', 'ready'] as const;
+export const ONBOARDING_STAGES = ['awaiting-invite', 'ready'] as const;
 
 export type OnboardingStage = (typeof ONBOARDING_STAGES)[number];
 

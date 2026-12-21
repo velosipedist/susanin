@@ -5,7 +5,7 @@ export type Config = {
 	token: string;
 	/** Root of the Telegram Bot API: https://api.telegram.org, or a local server. */
 	apiBase: string;
-	/** Root of the Susanin API that owns accounts, groups and content. */
+	/** Root of the Susanin API that owns accounts and content. */
 	serviceUrl: string;
 	/** Shared secret the bot presents to the Susanin API's internal routes. */
 	serviceSecret: string;

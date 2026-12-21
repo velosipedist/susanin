@@ -1,8 +1,7 @@
-import { isGroup, isOnboardingStage, type Group, type OnboardingStage } from '@susanin/shared';
+import { isOnboardingStage, type OnboardingStage } from '@susanin/shared';
 
 export type BotStartResult = {
 	stage: OnboardingStage;
-	group?: Group;
 };
 
 export type InviteResult = 'joined' | 'already-member' | 'invalid' | 'rate-limited';
@@ -28,15 +27,12 @@ export class SusaninService {
 	}
 
 	async start(input: { telegramId: number; firstName: string }): Promise<BotStartResult> {
-		const body = await this.#post<{ stage: unknown; group?: unknown }>('/api/bot/start', input);
+		const body = await this.#post<{ stage: unknown }>('/api/bot/start', input);
 		if (!isOnboardingStage(body.stage)) {
 			throw new SusaninServiceError(`Unknown onboarding stage: ${body.stage}`, 500);
 		}
 
-		return {
-			stage: body.stage,
-			group: isGroup(body.group) ? body.group : undefined
-		};
+		return { stage: body.stage };
 	}
 
 	async invite(input: {
@@ -59,18 +55,6 @@ export class SusaninService {
 					response.status
 				);
 		}
-	}
-
-	async chooseGroup(input: { telegramId: number; group: Group }): Promise<boolean> {
-		const response = await this.#request('/api/bot/group', input);
-		if (response.status === 404) return false;
-		if (!response.ok) {
-			throw new SusaninServiceError(
-				`Group choice failed with HTTP ${response.status}.`,
-				response.status
-			);
-		}
-		return true;
 	}
 
 	async #post<T>(path: string, body: unknown): Promise<T> {

@@ -1,5 +1,5 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
-import { isGroup, type Group, type OnboardingStage } from '@susanin/shared';
+import type { OnboardingStage } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import { constantTimeEqual } from './constant-time';
 import type { SusaninDatabase } from './db';
@@ -10,7 +10,6 @@ const FAILED_ATTEMPT_WINDOW_MS = 60 * 60 * 1000;
 
 export type StartResult = {
 	stage: OnboardingStage;
-	group?: Group;
 };
 
 export type InviteResult =
@@ -32,9 +31,8 @@ export function startOnboarding(
 
 	const account = findAccountByTelegramId(db, input.telegramId);
 	if (!account) return { stage: 'awaiting-invite' };
-	if (!isGroup(account.groupName)) return { stage: 'choosing-group' };
 
-	return { stage: 'ready', group: account.groupName };
+	return { stage: 'ready' };
 }
 
 export function submitInvite(
@@ -81,7 +79,6 @@ export function submitInvite(
 			.values({
 				telegramId: input.telegramId,
 				displayName: input.firstName.trim() || 'Learner',
-				groupName: null,
 				isAdmin: config.adminIds.includes(input.telegramId),
 				createdAt: now
 			})
@@ -89,19 +86,6 @@ export function submitInvite(
 	});
 
 	return { status: 'joined' };
-}
-
-export function chooseGroup(
-	db: SusaninDatabase,
-	input: { telegramId: number; group: Group }
-): boolean {
-	const result = db
-		.update(accounts)
-		.set({ groupName: input.group })
-		.where(eq(accounts.telegramId, input.telegramId))
-		.run();
-
-	return result.changes > 0;
 }
 
 export function findAccountByTelegramId(
