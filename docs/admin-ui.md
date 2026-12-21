@@ -18,9 +18,9 @@ throwaway admin prototype is deferred to a separate session.
   only: no counts, no edit forms, and no inline detail panels.
 - Admin authorization is unchanged: every `/api/admin/*` capability stays
   enforced on the API, not by hiding a screen.
-- The admin app does not create, rename, change the alias of, or delete Tours,
-  Tour content, or Quiz content. Installation owns lifecycle. Existing
-  entities are read and edited only.
+- The admin app does not create or delete Tours, Tour content, or Quiz content.
+  It never renames a Tour or changes its Tour Alias; Tour installation owns
+  lifecycle. Existing entities are read and edited only.
 - Interactive UI keeps using the existing native HTML controls and
   typed-confirmation pattern. No new component library is adopted by this spec;
   the throwaway prototype, layout styling, and visual design details stay
@@ -55,7 +55,7 @@ Tours that learners cannot open yet.
   including hidden Tours. Select the name to open Tour detail.
 - **Quizzes**: display name, Quiz Code, and an Admin-touched indicator when
   the Quiz was edited in the admin app. Select the name to open Quiz detail.
-- **Learners**: display name only. Every account is listed. Select a learner to
+- **Learners**: display name only. Every Account is listed. Select a learner to
   open the learner summary modal route.
 
 No topic counts, field counts, status badges, completion counts, or ratings
@@ -177,7 +177,7 @@ is stored. Only the latest relevant runs are visible.
 
 ### Quiz detail learner rows
 
-Quiz detail lists every learner: every account, including those who have not
+Quiz detail lists every learner: every Account, including those who have not
 started. Each row shows:
 
 - learner display name;

@@ -60,8 +60,7 @@ tiebreak.
   authored, applicable Fields. `totalSections` is the filled-Section count.
 - `GET /api/tours/:alias/sections`
   Returns the same shape as the Tour home for the all-sections screen: every
-  filled Section of that Tour in number order, with no membership labels or
-  filters.
+  filled Section of that Tour in number order, with no labels or filters.
 - `GET /api/tours/:alias/runs/:kind`
   `kind` is `learn-new` or `repeat-gaps`; any other value returns 404
   `{ error: 'run-not-found' }`. Returns

@@ -19,11 +19,11 @@ directory and Tour-scoped study routes, Tours in the admin directory with nested
 Section/Topic editing, per-Tour import isolation, legacy `HARTCO-2026` adoption,
 and complete removal of the obsolete cohort model. Quizzes (PRD #47) add a
 root study hub, a global written-test list independent of Tours, persisted
-Blind Runs whose latest
-completed result determines the Quiz's Rating, and Feedback practice over
-exactly the failed Questions. The admin app also edits installed Quiz names,
-answers and Distractors behind an Admin-touched guard, and shows read-only Quiz
-monitoring. [ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
+Blind Runs whose latest completed result determines the Quiz's Rating, and
+Feedback practice over exactly the failed Questions. The admin app also edits
+installed Quiz names, answers and Distractors behind an Admin-touched guard,
+and shows read-only Quiz monitoring.
+[ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
 [ADR 0009](docs/adr/0009-four-step-tour-installation.md),
 [ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md),
 [ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md),
@@ -47,11 +47,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   reads the Showable Tours directory from `GET /api/tours`; every onboarded
   Account studies all learnable Sections of every Showable Tour.
 - The root route is a hub with two entries: **Tours** and **Quizzes**. The Tours
-  entry appears only while at least one Showable Tour exists; hidden or
-  incomplete Tours stay stored but are not listed or openable. Tours opens the
-  directory at `/tours` (still shown with exactly one Tour) and selecting a Tour
-  opens its study home at `/tours/[alias]`. Hidden or unknown aliases redirect to
-  `/tours`, and `/tours` redirects to `/` when no Showable Tour exists. Quizzes
+  entry appears only while at least one Showable Tour exists; hidden Tours stay
+  stored but are not listed or openable. Tours opens the directory at `/tours`
+  (still shown with exactly one Tour) and selecting a Tour opens its study home
+  at `/tours/[alias]`. Hidden or unknown aliases redirect to `/tours`, and
+  `/tours` redirects to `/` when no Showable Tour exists. Quizzes
   opens `/quizzes`, which lists every installed Quiz with its name and its
   Rating once a Blind Run is completed. `GET /api/quizzes` serves that list and
   keeps the Rating null until a completed Blind Run exists; Quizzes remain
@@ -420,8 +420,9 @@ mode is gone, so there is no fake-account shortcut
    and `pnpm tour:persist --dev --file <content.yaml>`
    ([shape](docs/content-format.md)). With a Content file the result is
    walkthrough-ready; an empty schema database is still runnable — Onboarding
-   completes, the Tours directory is empty, and only Quizzes is offered. Optionally
-   install one Quiz: `pnpm quiz:parse:distractors --file <quiz.yaml>`, then
+   completes, the Tours directory is empty, and only Quizzes is offered.
+   Optionally install one Quiz:
+   `pnpm quiz:parse:distractors --file <quiz.yaml>`, then
    `pnpm quiz:persist --dev --file <quiz.yaml>`
    ([shape](docs/quiz-format.md)).
 2. **Run the stack.** `pnpm full-stack --dev --with-ssh-tunnel`, with
@@ -460,12 +461,12 @@ mode is gone, so there is no fake-account shortcut
    Admin-touched on the home and Quiz screens, and `quiz:persist` should then
    require typing its exact `quiz_code`.
 
-To rehearse first open again, run `pnpm db:init --wipe --dev`: every Account,
-Field State, Tour, content row and Quiz is wiped, so the bot asks for the Invite
-Code again. To refresh content for learners who stay onboarded, re-run
-`pnpm tour:persist --dev --file <content.yaml>` — Accounts and invite attempts
-survive, only that Tour's verdicts are reset, and other Tours, Quizzes and quiz
-progress stay untouched.
+To rehearse first-time onboarding again, run `pnpm db:init --wipe --dev`: every
+Account, Field State, Tour, content row and Quiz is wiped, so the bot asks for
+the Invite Code again. To refresh content for learners who stay onboarded,
+re-run `pnpm tour:persist --dev --file <content.yaml>` — Accounts and invite
+attempts survive, only that Tour's verdicts are reset, and other Tours, Quizzes
+and quiz progress stay untouched.
 
 ## Data model
 
@@ -567,10 +568,10 @@ any `group:` key. Existing Topics under the same Section number and name keep
 their authored Fields, so a rerun spends no model calls;
 `--force-regenerate-fields` re-authors them. Every Side is re-derived from the
 cache on every run. The file is merged, never replaced: Sections and Topics the
-Brief does not detect survive, and reruns preserve existing Sections and Topics
-verbatim. The file is written through a temporary file and atomic rename after
-each completed Topic, so a crash keeps every finished Topic and loses at most
-the in-flight one.
+Brief does not detect survive verbatim, while detected Topics keep their authored
+Fields and re-derive their Side from the cache. The file is written through a
+temporary file and atomic rename after each completed Topic, so a crash keeps
+every finished Topic and loses at most the in-flight one.
 
 Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`);
 `DEEPSEEK_API_BASE` defaults to the provider's public endpoint. Per-Topic
@@ -677,14 +678,13 @@ run, including an empty Start-over run, is left alone. The completed result
 stays until the continuation's first reply.
 Other Quizzes, Accounts, invite attempts, and Tours with their content, Field
 States and progress are kept. Fresh installs and reset Questions get a new
-deterministic stored Option order;
-unchanged Questions keep that order and their Option ids. Stored order is an
-internal storage detail, not learner-visible: on every Blind Run and Feedback
-Run entrance the app shuffles each Question's whole-answer Options and each
-Slot's Options independently, keeps that order fixed for the entrance, and
-assigns A–D labels by displayed order, while grading still uses Option
-identity. A changed `quiz_code` creates a different Quiz and leaves the old one
-untouched.
+deterministic stored Option order; unchanged Questions keep that order and their
+Option ids. Stored order is an internal storage detail, not learner-visible: on
+every Blind Run and Feedback Run entrance the app shuffles each Question's
+whole-answer Options and each Slot's Options independently, keeps that order
+fixed for the entrance, and assigns A–D labels by displayed order, while
+grading still uses Option identity. A changed `quiz_code` creates a different
+Quiz and leaves the old one untouched.
 
 Dev never prompts for an unflagged Quiz. On prod, persist shows exact counts of
 Questions kept (and edited), reset, added and removed, plus replies kept and

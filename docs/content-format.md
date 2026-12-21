@@ -152,11 +152,10 @@ transaction:
 2. Every Field State belonging to the named Tour's Topics is deleted, so that
    Tour's learner progress is reset. Other Tours' Field States are untouched.
 3. Every stored Topic of the named Tour is deleted — cascading its six Fields
-   and every verdict — before the file's Topics are inserted in array order
-   with their Side.
-4. Sections of the named Tour that the file does not name are deleted with
-   their Topics and verdicts; the file's Sections are upserted by number within
-   that Tour (the file's `name` wins).
+   and every verdict — so the file's Topics are inserted fresh.
+4. Sections of the named Tour that the file does not name are deleted, and each
+   Section in the file is upserted by number within that Tour (the file's
+   `name` wins) with its Topics inserted in array order and their Side.
 5. All six Field texts and per-field Marked not applicable flags are written
    for every inserted Topic; the database triggers keep exactly six rows per
    Topic.
