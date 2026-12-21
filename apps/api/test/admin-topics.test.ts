@@ -24,8 +24,7 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
@@ -104,7 +103,7 @@ describe('removed topic create and delete routes', () => {
 			method: 'POST',
 			headers: { cookie }
 		});
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const learnerResponse = await api.app.request('/api/admin/sections/1/topics', {
 			method: 'POST',
 			headers: { cookie: learner }
@@ -120,7 +119,7 @@ describe('removed topic create and delete routes', () => {
 	it('does not delete a topic through DELETE /api/admin/topics/:topicId', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const draft = await draftFor(api, cookie);
 		const victim = draft.topics[0];
 		await gradeAll(api, learner, victim.id);
@@ -205,10 +204,10 @@ describe('reordering topics', () => {
 		const run = await sectionCards(api, cookie);
 		expect(run.cards.map((card) => card.id)).toEqual([third.id, first.id, second.id]);
 
-		const groupRun = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
-		const groupBody = (await groupRun.json()) as Run;
+		const tourRun = await api.app.request('/api/runs/learn-new', { headers: { cookie } });
+		const tourBody = (await tourRun.json()) as Run;
 		expect(
-			groupBody.cards
+			tourBody.cards
 				.filter((card) => card.section.number === 1)
 				.map((card) => card.id)
 		).toEqual([third.id, first.id, second.id]);
@@ -219,7 +218,7 @@ describe('reordering topics', () => {
 	it('never prompts about progress and keeps every verdict', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const draft = await draftFor(api, cookie);
 		const [first, second, third] = draft.topics;
 		await gradeAll(api, learner, first.id);
@@ -256,7 +255,7 @@ describe('reordering topics', () => {
 	it('refuses a non-admin caller', async () => {
 		const api = createAdminApi();
 		const admin = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 		const before = await draftFor(api, admin);
 		const response = await reorder(
 			api,
@@ -294,7 +293,7 @@ describe('admin routes still require admin', () => {
 
 	it('returns 401 without a session and 403 for a non-admin on every remaining admin route', async () => {
 		const api = createAdminApi();
-		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'A');
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
 
 		for (const route of routes) {
 			const response = await callRoute(api, route, learner);

@@ -96,8 +96,7 @@ describe('admin sign-in over HTTP', () => {
 		const api = createTestApi();
 		await onboardLearner(api, {
 			telegramId: LEARNER_TELEGRAM_ID,
-			firstName: 'Mei',
-			group: 'B'
+			firstName: 'Mei'
 		});
 		const { cookie } = await signIn(api, {
 			telegramId: LEARNER_TELEGRAM_ID,
@@ -118,8 +117,7 @@ describe('admin sign-in over HTTP', () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] }, { oidc });
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 
 		const started = await startAdminLogin(api);
@@ -162,8 +160,7 @@ describe('admin sign-in over HTTP', () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] }, { oidc });
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 		api.db
 			.update(accounts)
@@ -200,8 +197,7 @@ describe('admin sign-in over HTTP', () => {
 		);
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'C'
+			firstName: 'Niko'
 		});
 
 		const started = await startAdminLogin(api);
@@ -215,8 +211,8 @@ describe('admin sign-in over HTTP', () => {
 		const body = (await home.json()) as HomeResponse;
 
 		expect(home.status).toBe(200);
-		expect(body.account.group).toBe('C');
-		expect(body.sections.map((section) => section.number)).toEqual([3]);
+		expect(body.account).toEqual({ firstName: 'Niko' });
+		expect(body.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
 		api.close();
 	});
 
@@ -227,8 +223,7 @@ describe('admin sign-in over HTTP', () => {
 		);
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 
 		const started = await startAdminLogin(api);
@@ -248,8 +243,7 @@ describe('admin sign-in over HTTP', () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] }, { oidc });
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 
 		const started = await startAdminLogin(api);
@@ -335,8 +329,7 @@ describe('admin dashboard over HTTP', () => {
 		);
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 
 		const dashboard = await dashboardFor(api);
@@ -363,8 +356,7 @@ describe('admin dashboard over HTTP', () => {
 		);
 		await onboardLearner(api, {
 			telegramId: ADMIN_TELEGRAM_ID,
-			firstName: 'Niko',
-			group: 'A'
+			firstName: 'Niko'
 		});
 
 		const secondSectionTopics = api.db

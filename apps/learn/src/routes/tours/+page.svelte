@@ -8,13 +8,13 @@
 		stepRun,
 		type FieldKey,
 		type FieldStateValue,
-		type GroupRunKind,
 		type Run,
+		type TourRunKind,
 		type Verdicts
 	} from '@susanin/shared';
 	import {
-		loadGroupRun,
 		loadHomeForSession,
+		loadTourRun,
 		loadLearnerHome,
 		loadSectionRun,
 		saveTopicProgress,
@@ -31,7 +31,7 @@
 	let note = $state('');
 	let runError = $state('');
 	let openingSection = $state<number | null>(null);
-	let startingRun = $state<GroupRunKind | null>(null);
+	let startingRun = $state<TourRunKind | null>(null);
 	let runFinished = $state(false);
 
 	let run = $state<Run | null>(null);
@@ -55,7 +55,6 @@
 	const overall = $derived(home ? overallStats(home.sections) : null);
 	const stops = $derived(home ? home.sections.map(sectionStats) : []);
 	const firstName = $derived(home?.account.firstName ?? '');
-	const group = $derived(home?.account.group ?? '');
 	const longName = $derived(firstName.length > 15);
 
 	const message = $derived(statusMessage(result?.status ?? null, 'Loading your tour…'));
@@ -111,14 +110,14 @@
 		}
 	}
 
-	async function startGroupRun(kind: GroupRunKind) {
+	async function startTourRun(kind: TourRunKind) {
 		if (startingRun !== null) return;
 
 		startingRun = kind;
 		runError = '';
 		note = '';
 
-		const loaded = await loadGroupRun(kind);
+		const loaded = await loadTourRun(kind);
 		startingRun = null;
 
 		if (loaded.status === 'ready') {
@@ -255,7 +254,7 @@
 </script>
 
 <svelte:head>
-	<title>Susanin · Group {group}</title>
+	<title>Susanin · Tours</title>
 </svelte:head>
 
 {#if run && card}
@@ -367,7 +366,7 @@
 	<header class="hero">
 		<BackLink href={resolve('/')} label="Back to hub" />
 		<div class="hero-title">
-			<p class="eyebrow">Susanin · Group {group}</p>
+			<p class="eyebrow">Susanin · Tours</p>
 			<h1 class="name" class:name-long={longName}>{firstName}</h1>
 		</div>
 	</header>
@@ -406,7 +405,7 @@
 			class="entry"
 			type="button"
 			disabled={startingRun !== null}
-			onclick={() => startGroupRun('learn-new')}
+			onclick={() => startTourRun('learn-new')}
 		>
 			<span class="entry-mark entry-mark-learn" aria-hidden="true">+</span>
 			<span class="entry-text">
@@ -423,7 +422,7 @@
 			class="entry"
 			type="button"
 			disabled={startingRun !== null}
-			onclick={() => startGroupRun('repeat-gaps')}
+			onclick={() => startTourRun('repeat-gaps')}
 		>
 			<span class="entry-mark entry-mark-repeat" aria-hidden="true">↻</span>
 			<span class="entry-text">

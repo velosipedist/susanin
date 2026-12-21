@@ -29,8 +29,7 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
@@ -123,7 +122,7 @@ describe('loading a section into the editor', () => {
 	it('refuses a section that does not exist and a non-admin caller', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerCookie = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learnerCookie = await cookieForLearner(api, LEARNER_ONE);
 
 		const missing = await api.app.request('/api/admin/sections/99', { headers: { cookie } });
 		const forbidden = await api.app.request('/api/admin/sections/1', {
@@ -333,8 +332,8 @@ describe('refusing a save that would invalidate progress', () => {
 		const draft = await draftFor(api, cookie);
 		const first = draft.topics[0];
 
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		await gradeTopic(api, learnerOne, first.id);
 		await gradeTopic(api, learnerTwo, first.id);
 
@@ -375,7 +374,7 @@ describe('refusing a save that would invalidate progress', () => {
 		const graded = draft.topics[0];
 		const untouched = draft.topics[1];
 
-		const learner = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learner = await cookieForLearner(api, LEARNER_ONE);
 		await gradeTopic(api, learner, graded.id);
 
 		untouched.fields[2].text = 'A corrected where';
@@ -402,8 +401,8 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('writes the change on Keep and leaves every field state untouched', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		const draft = await draftFor(api, cookie);
 		await gradeTopic(api, learnerOne, draft.topics[0].id);
 		await gradeTopic(api, learnerTwo, draft.topics[0].id);
@@ -421,8 +420,8 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('writes the change on Reset and clears only the affected topics for every learner', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learnerOne = await cookieForLearner(api, LEARNER_ONE, 'A');
-		const learnerTwo = await cookieForLearner(api, LEARNER_TWO, 'A');
+		const learnerOne = await cookieForLearner(api, LEARNER_ONE);
+		const learnerTwo = await cookieForLearner(api, LEARNER_TWO);
 		const draft = await draftFor(api, cookie);
 		const affected = draft.topics[0];
 		const unaffected = draft.topics[1];
@@ -453,7 +452,7 @@ describe('choosing Keep or Reset after a refused save', () => {
 	it('never prompts for a reorder, side change or section rename', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		const learner = await cookieForLearner(api, LEARNER_ONE, 'A');
+		const learner = await cookieForLearner(api, LEARNER_ONE);
 		const draft = await draftFor(api, cookie);
 		await gradeTopic(api, learner, draft.topics[0].id);
 

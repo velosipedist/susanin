@@ -14,8 +14,6 @@
 
 	const list = $derived(result?.status === 'ready' ? result.list : null);
 	const rows = $derived(list ? list.sections.map(sectionStats) : []);
-	const group = $derived(list?.account.group ?? '');
-	const inScopeCount = $derived(rows.filter((row) => row.inScope).length);
 
 	const message = $derived(statusMessage(result?.status ?? null, 'Loading all sections…'));
 </script>
@@ -29,7 +27,7 @@
 	<header class="sections-header">
 		<BackLink href={resolve('/tours')} label="Back to Tours" />
 		<div class="sections-title">
-			<p class="eyebrow">Susanin · Group {group}</p>
+			<p class="eyebrow">Susanin · Tours</p>
 			<h1>
 				All {list.totalSections}
 				{list.totalSections === 1 ? 'section' : 'sections'}
@@ -37,12 +35,6 @@
 		</div>
 		<BackLink href={resolve('/')} label="Back to hub" glyph="home" align="end" />
 	</header>
-
-	<p class="intro">
-		{inScopeCount} of {list.totalSections}
-		{list.totalSections === 1 ? 'is' : 'are'} in your group. Any section with authored facts can be
-		trained, inside your group or outside it.
-	</p>
 
 	<ol class="section-list">
 		{#each rows as row (row.number)}
@@ -52,16 +44,13 @@
 					href={resolve(`/tours?section=${row.number}`)}
 					aria-label="Train section {row.number}, {row.name}"
 				>
-					<span class="section-number" class:section-number-in={row.inScope}>
+					<span class="section-number">
 						{row.number}
 					</span>
 					<span class="section-body">
 						<span class="section-line">
 							<span class="section-name">{row.name}</span>
 							<span class="section-percent">{row.percent}%</span>
-						</span>
-						<span class="scope" class:scope-in={row.inScope} class:scope-out={!row.inScope}>
-							{row.inScope ? 'In your group' : 'Outside your group'}
 						</span>
 						<span
 							class="bar"
@@ -134,13 +123,6 @@
 		letter-spacing: -0.025em;
 	}
 
-	.intro {
-		margin: 0 0 1rem;
-		font-size: 0.85rem;
-		line-height: 1.45;
-		color: #5f6f63;
-	}
-
 	.section-list {
 		list-style: none;
 		margin: 0;
@@ -184,11 +166,6 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.section-number-in {
-		background: #e3f1e6;
-		color: #2f7d4f;
-	}
-
 	.section-body {
 		flex: 1;
 		min-width: 0;
@@ -217,26 +194,6 @@
 		font-weight: 700;
 		color: #2f7d4f;
 		font-variant-numeric: tabular-nums;
-	}
-
-	.scope {
-		width: fit-content;
-		border-radius: 999px;
-		padding: 0.1rem 0.45rem;
-		font-size: 0.66rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
-	.scope-in {
-		background: #e3f1e6;
-		color: #2f7d4f;
-	}
-
-	.scope-out {
-		background: #f1f4ee;
-		color: #6d7c71;
 	}
 
 	.bar {

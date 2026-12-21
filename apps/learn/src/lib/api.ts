@@ -1,5 +1,4 @@
 import type {
-	GroupRunKind,
 	HomeResponse,
 	QuizBlindRunView,
 	QuizFeedbackRunView,
@@ -11,11 +10,12 @@ import type {
 	Run,
 	SectionListResponse,
 	SectionRun,
+	TourRunKind,
 	Verdicts
 } from '@susanin/shared';
 import { telegramWebApp } from './telegram';
 
-export type SessionStatus = 'onboarding-required' | 'group-required' | 'signed-out' | 'unavailable';
+export type SessionStatus = 'onboarding-required' | 'signed-out' | 'unavailable';
 
 export type HomeResult =
 	| { status: 'ready'; home: HomeResponse }
@@ -82,7 +82,7 @@ async function homeResult(response: Response): Promise<HomeResult> {
 	return { status: 'ready', home: (await response.json()) as HomeResponse };
 }
 
-/** Reads every filled section, marking the account's group in scope. */
+/** Reads every filled section in route order. */
 export async function loadSectionList(): Promise<SectionListResult> {
 	return loadLearnerList<SectionListResponse>('/api/sections');
 }
@@ -279,10 +279,10 @@ export async function loadSectionRun(sectionNumber: number): Promise<SectionRunR
 	return loadRun<SectionRun>(`/api/sections/${sectionNumber}/cards`);
 }
 
-export type GroupRunResult = LoadedRun<Run>;
+export type TourRunResult = LoadedRun<Run>;
 
-/** Loads Learn new (every group section) or Repeat gaps (sections with gaps). */
-export async function loadGroupRun(kind: GroupRunKind): Promise<GroupRunResult> {
+/** Loads Learn new (every filled section) or Repeat gaps (sections with gaps). */
+export async function loadTourRun(kind: TourRunKind): Promise<TourRunResult> {
 	return loadRun<Run>(`/api/runs/${kind}`);
 }
 
@@ -333,11 +333,10 @@ async function post(path: string, body: unknown): Promise<Response> {
 
 async function authFailure(
 	response: Response
-): Promise<'onboarding-required' | 'group-required' | 'signed-out'> {
+): Promise<'onboarding-required' | 'signed-out'> {
 	const body = (await response.json().catch(() => null)) as { error?: string } | null;
 
 	if (body?.error === 'onboarding-required') return 'onboarding-required';
-	if (body?.error === 'group-required') return 'group-required';
 	return 'signed-out';
 }
 

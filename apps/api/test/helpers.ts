@@ -11,7 +11,7 @@ import { ensureGroups } from '../src/db/groups';
 import { topicFields, topics } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
-import { expectGroupsOnly, fixtureText, seedFixtureGroupAssignments } from './cli-helpers';
+import { expectGroupsOnly, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -51,9 +51,6 @@ export function createTestApi(
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
 		persistContent({ db, content });
-	}
-	if (deps.content === undefined) {
-		seedFixtureGroupAssignments(db);
 	}
 	const config = testConfig(overrides);
 	const app = createApp({ db, config, oidc: deps.oidc });
@@ -121,18 +118,16 @@ export async function botGroup(
 	});
 }
 
-/** Onboards an account through the same HTTP routes the bot uses. */
+/** Onboards an Account with no Group membership through the bot's invite route. */
 export async function onboardLearner(
 	api: TestApi,
-	input: { telegramId: number; firstName: string; group: Group; code?: string }
+	input: { telegramId: number; firstName: string; code?: string }
 ): Promise<Response> {
-	const invite = await botInvite(api, {
+	return botInvite(api, {
 		telegramId: input.telegramId,
 		firstName: input.firstName,
 		code: input.code ?? api.config.inviteCode
 	});
-	if (!invite.ok) return invite;
-	return botGroup(api, { telegramId: input.telegramId, group: input.group });
 }
 
 export function extractSessionCookie(response: Response): string {
@@ -176,8 +171,9 @@ export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 }
 
 /**
- * Asserts a Groups-only database is runnable through the real HTTP seam:
- * Onboarding completes, home returns an empty Scope and a run serves no cards.
+ * Asserts a schema-only database is runnable through the real HTTP seam:
+ * Onboarding completes without any Group membership, home is empty and a run
+ * serves no cards.
  */
 export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<void> {
 	const { db, close } = openDatabase(file);
@@ -189,8 +185,7 @@ export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<voi
 
 		const joined = await onboardLearner(api, {
 			telegramId: 6201,
-			firstName: 'Mei',
-			group: 'A'
+			firstName: 'Mei'
 		});
 		expect(joined.ok).toBe(true);
 
@@ -198,7 +193,7 @@ export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<voi
 		const home = await getHome(api, cookie);
 		expect(home.ok).toBe(true);
 		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei', group: 'A' },
+			account: { firstName: 'Mei' },
 			sections: [],
 			totalSections: 0
 		});
@@ -211,14 +206,13 @@ export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<voi
 	}
 }
 
-/** Onboards one learner and returns their signed session cookie. */
+/** Onboards one learner with no Group membership and returns their session cookie. */
 export async function cookieForLearner(
 	api: TestApi,
 	telegramId: number,
-	group: Group = 'B',
 	firstName = 'Mei'
 ): Promise<string> {
-	await onboardLearner(api, { telegramId, firstName, group });
+	await onboardLearner(api, { telegramId, firstName });
 	const { cookie } = await signIn(api, { telegramId, firstName });
 	return cookie;
 }

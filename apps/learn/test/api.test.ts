@@ -91,14 +91,14 @@ test('stale initData with no usable cookie still reports signed out', async () =
 	assert.deepEqual(await loadQuizList(), { status: 'signed-out' });
 });
 
-test('an ungrouped account is told to choose its group, not to sign in again', async () => {
+test('an account that has not redeemed the invite code is sent back to onboarding', async () => {
 	installFetch((call) => {
 		if (call.path === '/api/quizzes') return json({ error: 'unauthorized' }, 401);
-		if (call.path === '/api/auth/telegram') return json({ error: 'group-required' }, 403);
+		if (call.path === '/api/auth/telegram') return json({ error: 'onboarding-required' }, 403);
 		return json({ error: 'unexpected' }, 500);
 	});
 
-	assert.deepEqual(await loadQuizList(), { status: 'group-required' });
+	assert.deepEqual(await loadQuizList(), { status: 'onboarding-required' });
 });
 
 test('a rejected write retries with the same method and body', async () => {

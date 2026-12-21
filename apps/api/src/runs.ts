@@ -9,16 +9,15 @@ import {
 	verdictsMatchCard,
 	type CardFieldInput,
 	type FieldKey,
-	type Group,
-	type GroupRunKind,
 	type Run,
 	type RunSectionInput,
 	type SectionRun,
 	type TopicInput,
+	type TourRunKind,
 	type Verdicts
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { fieldStates, groupSections, sections, topicFields, topics } from './db/schema';
+import { fieldStates, sections, topicFields, topics } from './db/schema';
 import { writeTopicFieldStates } from './store/field-states';
 
 type TopicFieldRow = {
@@ -34,7 +33,7 @@ type TopicRow = TopicFieldRow & {
 	side: string | null;
 };
 
-/** The joined columns shared by a section's route and a whole group's run. */
+/** The joined columns shared by a section's route and a whole-Tour run. */
 const topicFieldColumns = {
 	topicId: topics.id,
 	position: topics.position,
@@ -108,14 +107,14 @@ type SectionAccumulator = {
 };
 
 /**
- * Reads every section in a group, then flattens the selected ones into one run.
- * Learn new takes every section; Repeat takes only sections where the account
- * still has an Unlearned field. Empty and not-applicable fields never count as
- * gaps.
+ * Reads every section in the current Tour, then flattens the selected ones into
+ * one run. Learn new takes every section; Repeat takes only sections where the
+ * account still has an Unlearned field. Empty and not-applicable fields never
+ * count as gaps.
  */
-export function loadGroupRun(
+export function loadTourRun(
 	db: SusaninDatabase,
-	input: { accountId: number; group: Group; kind: GroupRunKind }
+	input: { accountId: number; kind: TourRunKind }
 ): Run {
 	const rows = db
 		.select({
@@ -124,10 +123,8 @@ export function loadGroupRun(
 			...topicFieldColumns
 		})
 		.from(sections)
-		.innerJoin(groupSections, eq(groupSections.sectionNumber, sections.number))
 		.leftJoin(topics, eq(topics.sectionNumber, sections.number))
 		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
-		.where(eq(groupSections.groupName, input.group))
 		.orderBy(sections.number, topics.position)
 		.all();
 

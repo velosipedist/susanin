@@ -27,7 +27,7 @@ function put(
 }
 
 async function adminSession(api: TestApi): Promise<string> {
-	return cookieForLearner(api, ADMIN_TELEGRAM_ID, 'A', 'Niko');
+	return cookieForLearner(api, ADMIN_TELEGRAM_ID, 'Niko');
 }
 
 async function readPeople(api: TestApi, cookie: string): Promise<AdminPeopleResponse> {
@@ -51,8 +51,8 @@ describe('admin people list over HTTP', () => {
 	it('lists every account without Group fields and counts touched sections', async () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] });
 		const cookie = await adminSession(api);
-		await onboardLearner(api, { telegramId: 9004, firstName: 'Mei', group: 'B' });
-		await onboardLearner(api, { telegramId: 9008, firstName: 'Una', group: 'C' });
+		await onboardLearner(api, { telegramId: 9004, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 9008, firstName: 'Una' });
 		api.db
 			.update(accounts)
 			.set({ groupName: null })
@@ -112,7 +112,7 @@ describe('admin people list over HTTP', () => {
 	it('retires the cohort and Group assignment and move routes', async () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] });
 		const cookie = await adminSession(api);
-		await onboardLearner(api, { telegramId: 9005, firstName: 'Mei', group: 'B' });
+		await onboardLearner(api, { telegramId: 9005, firstName: 'Mei' });
 
 		const responses = await Promise.all([
 			api.app.request('/api/admin/cohort', { headers: { cookie } }),

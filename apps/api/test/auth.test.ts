@@ -63,28 +63,26 @@ describe('Telegram initData exchange and the session cookie', () => {
 		api.close();
 	});
 
-	it('refuses an onboarded account until a group is chosen', async () => {
+	it('signs in an onboarded account with no Group membership', async () => {
 		const api = createTestApi();
-		await api.app.request('/api/bot/invite', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', 'x-bot-secret': api.config.botSecret },
-			body: JSON.stringify({
-				telegramId: 6004,
-				firstName: 'Mei',
-				code: api.config.inviteCode
-			})
+		await onboardLearner(api, { telegramId: 6004, firstName: 'Mei' });
+
+		const { response, cookie } = await signIn(api, { telegramId: 6004, firstName: 'Mei' });
+
+		expect(response.status).toBe(200);
+		const home = await getHome(api, cookie);
+		expect(home.status).toBe(200);
+		expect(await home.json()).toEqual({
+			account: { firstName: 'Mei' },
+			sections: expect.any(Array),
+			totalSections: 5
 		});
-
-		const { response } = await signIn(api, { telegramId: 6004, firstName: 'Mei' });
-
-		expect(response.status).toBe(403);
-		expect(await response.json()).toEqual({ error: 'group-required' });
 		api.close();
 	});
 
 	it('sets a signed cookie that home accepts, and refuses a tampered cookie', async () => {
 		const api = createTestApi();
-		await onboardLearner(api, { telegramId: 6005, firstName: 'Mei', group: 'B' });
+		await onboardLearner(api, { telegramId: 6005, firstName: 'Mei' });
 
 		const { response, cookie } = await signIn(api, { telegramId: 6005, firstName: 'Mei' });
 		expect(response.status).toBe(200);

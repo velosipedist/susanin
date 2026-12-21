@@ -19,24 +19,23 @@ async function listFor(api: TestApi, cookie: string): Promise<SectionListRespons
 }
 
 describe('all sections list over HTTP', () => {
-	it('lists every filled section in number order and marks only the group in scope', async () => {
+	it('lists every filled section in number order without in-scope labels', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8201);
 
 		const list = await listFor(api, cookie);
 
-		expect(list.account).toEqual({ firstName: 'Mei', group: 'B' });
+		expect(list.account).toEqual({ firstName: 'Mei' });
+		expect('group' in list.account).toBe(false);
 		expect(list.totalSections).toBe(5);
 		expect(list.sections).toHaveLength(5);
 		expect(list.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
-		expect(list.sections.filter((section) => section.inScope).map((section) => section.number)).toEqual(
-			[2]
-		);
+		expect(list.sections.every((section) => !('inScope' in section))).toBe(true);
 		expect(list.sections.every((section) => section.name.length > 0)).toBe(true);
 		api.close();
 	});
 
-	it('counts progress in sections outside the learner group', async () => {
+	it('counts progress in every section', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8202);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
@@ -56,8 +55,7 @@ describe('all sections list over HTTP', () => {
 			name: 'Example Waterfront',
 			learned: 1,
 			unlearned: 1,
-			untouched: 7,
-			inScope: false
+			untouched: 7
 		});
 		api.close();
 	});
@@ -114,7 +112,7 @@ describe('all sections list over HTTP', () => {
 		api.close();
 	});
 
-	it('serves a section outside the learner group', async () => {
+	it('serves a section on its own', async () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8204);
 

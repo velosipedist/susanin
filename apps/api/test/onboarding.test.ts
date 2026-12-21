@@ -146,10 +146,10 @@ describe('bot onboarding over HTTP', () => {
 		api.close();
 	});
 
-	it('completes Onboarding on a Groups-only database: empty Scope, no cards', async () => {
+	it('completes Onboarding on a Groups-only database: empty home, no cards', async () => {
 		const api = createTestApi({}, { content: null });
 
-		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei', group: 'A' });
+		const joined = await onboardLearner(api, { telegramId: 5007, firstName: 'Mei' });
 		expect(joined.ok).toBe(true);
 
 		const { cookie } = await signIn(api, { telegramId: 5007, firstName: 'Mei' });
@@ -157,7 +157,7 @@ describe('bot onboarding over HTTP', () => {
 		const home = await getHome(api, cookie);
 		expect(home.status).toBe(200);
 		expect(await home.json()).toEqual({
-			account: { firstName: 'Mei', group: 'A' },
+			account: { firstName: 'Mei' },
 			sections: [],
 			totalSections: 0
 		});

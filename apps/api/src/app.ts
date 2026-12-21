@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { FIELD_STATE_VALUES, GROUPS, isGroup, isGroupRunKind, type Group } from '@susanin/shared';
+import { FIELD_STATE_VALUES, GROUPS, isTourRunKind } from '@susanin/shared';
 import {
 	isAdminAccount,
 	loadDashboard,
@@ -69,7 +69,7 @@ import {
 	type BlindRunOutcome
 } from './quiz-runs';
 import { loadQuizList } from './quizzes';
-import { gradeTopic, loadGroupRun, loadSectionRun } from './runs';
+import { gradeTopic, loadSectionRun, loadTourRun } from './runs';
 import {
 	chooseGroup,
 	findAccountById,
@@ -86,8 +86,6 @@ export type ApiContext = {
 };
 
 type Account = NonNullable<ReturnType<typeof findAccountById>>;
-
-type GroupedLearner = { account: Account; group: Group };
 
 const OIDC_COOKIE = 'susanin_oidc';
 const OIDC_COOKIE_PATH = '/api/admin/auth';
@@ -181,10 +179,6 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'onboarding-required' }, 403);
 		}
 
-		if (!account.groupName) {
-			return c.json({ error: 'group-required' }, 403);
-		}
-
 		const displayName = user.firstName.trim() || account.displayName;
 		if (displayName !== account.displayName) {
 			db.update(accounts)
@@ -198,43 +192,43 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/home', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadHome(db, learner.account, learner.group));
+		return c.json(loadHome(db, account));
 	});
 
 	app.get('/api/sections', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadSectionList(db, learner.account, learner.group));
+		return c.json(loadSectionList(db, account));
 	});
 
 	app.get('/api/quizzes', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
-		return c.json(loadQuizList(db, learner.account.id));
+		return c.json(loadQuizList(db, account.id));
 	});
 
 	app.get('/api/quizzes/:code/blind-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = loadBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code')
 		});
 		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/blind-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = startBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -242,11 +236,11 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/blind-run/restart', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = restartBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -254,8 +248,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/quizzes/:code/blind-run/questions/:number', async (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const questionNumber = routeId(c.req.param('number'));
 		if (questionNumber === undefined) {
@@ -268,7 +262,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		const result = writeBlindReply(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			questionNumber,
 			choices: 'choices' in parsed.data ? parsed.data.choices : [],
@@ -278,11 +272,11 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/blind-run/finish', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = finishBlindRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
@@ -290,22 +284,22 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/quizzes/:code/feedback-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = loadFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code')
 		});
 		return runResponse(c, result);
 	});
 
 	app.post('/api/quizzes/:code/feedback-run', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = startFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			startedAt: config.now()
 		});
@@ -313,8 +307,8 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.put('/api/quizzes/:code/feedback-run/questions/:number', async (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const questionNumber = routeId(c.req.param('number'));
 		if (questionNumber === undefined) {
@@ -327,7 +321,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		}
 
 		const result = writeFeedbackReply(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			questionNumber,
 			choices: parsed.data.choices
@@ -336,11 +330,11 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.post('/api/quizzes/:code/feedback-run/finish', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const result = finishFeedbackRun(db, {
-			accountId: learner.account.id,
+			accountId: account.id,
 			code: c.req.param('code'),
 			completedAt: config.now()
 		});
@@ -348,17 +342,15 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 	});
 
 	app.get('/api/runs/:kind', (c) => {
-		const learner = requireGroupedLearner(c, db, config);
-		if (learner instanceof Response) return learner;
+		const account = requireAccount(c, db, config);
+		if (account instanceof Response) return account;
 
 		const kind = c.req.param('kind');
-		if (!isGroupRunKind(kind)) {
+		if (!isTourRunKind(kind)) {
 			return c.json({ error: 'run-not-found' }, 404);
 		}
 
-		return c.json(
-			loadGroupRun(db, { accountId: learner.account.id, group: learner.group, kind })
-		);
+		return c.json(loadTourRun(db, { accountId: account.id, kind }));
 	});
 
 	app.get('/api/sections/:number/cards', (c) => {
@@ -873,19 +865,6 @@ function sessionAccount(c: Context, db: SusaninDatabase, config: ApiConfig) {
 function requireAccount(c: Context, db: SusaninDatabase, config: ApiConfig): Account | Response {
 	const account = sessionAccount(c, db, config);
 	return account ?? c.json({ error: 'unauthorized' }, 401);
-}
-
-/** A signed-in account that has chosen a group, or the refusal response. */
-function requireGroupedLearner(
-	c: Context,
-	db: SusaninDatabase,
-	config: ApiConfig
-): GroupedLearner | Response {
-	const account = requireAccount(c, db, config);
-	if (account instanceof Response) return account;
-	if (!isGroup(account.groupName)) return c.json({ error: 'group-required' }, 403);
-
-	return { account, group: account.groupName };
 }
 
 /**

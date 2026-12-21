@@ -96,13 +96,13 @@ export function isQuizRunStatus(value: unknown): value is QuizRunStatus {
 	return isOneOf(QUIZ_RUN_STATUSES, value);
 }
 
-/** How a run was started: a whole group, its gaps, or one section on its own. */
+/** How a run was started: the whole Tour, its gaps, or one section on its own. */
 export const RUN_KINDS = ['learn-new', 'repeat-gaps', 'section'] as const;
 
 export type RunKind = (typeof RUN_KINDS)[number];
-export type GroupRunKind = Exclude<RunKind, 'section'>;
+export type TourRunKind = Exclude<RunKind, 'section'>;
 
-export function isGroupRunKind(value: unknown): value is GroupRunKind {
+export function isTourRunKind(value: unknown): value is TourRunKind {
 	return isOneOf(RUN_KINDS, value) && value !== 'section';
 }
 
@@ -450,11 +450,11 @@ export function buildRun(kind: RunKind, sections: readonly RunSectionInput[]): R
 }
 
 /**
- * The group sections a run walks, in ascending number order. Learn new takes
+ * The Tour sections a run walks, in ascending number order. Learn new takes
  * every section; Repeat takes only sections holding at least one Unlearned field.
  */
 export function selectedSectionNumbers(
-	kind: GroupRunKind,
+	kind: TourRunKind,
 	sections: readonly { number: number; unlearned: number }[]
 ): number[] {
 	return [...sections]
@@ -507,30 +507,23 @@ export type SectionProgress = {
 	untouched: number;
 };
 
-/** The learner home response: the signed-in account plus its filled in-scope sections. */
+/** The learner home response: the signed-in account plus its filled sections. */
 export type HomeResponse = {
 	account: {
 		firstName: string;
-		group: Group;
 	};
 	sections: SectionProgress[];
-	/** How many sections have at least one authored, applicable field, across every group. */
+	/** How many sections have at least one authored, applicable field. */
 	totalSections: number;
 };
 
-/** One row of the full section list, with whether it belongs to the learner's group. */
-export type SectionListItem = SectionProgress & {
-	inScope: boolean;
-};
-
-/** Every filled section in route order, scoped for one account. */
+/** Every filled section in route order for one account. */
 export type SectionListResponse = {
 	account: {
 		firstName: string;
-		group: Group;
 	};
-	sections: SectionListItem[];
-	/** How many sections have at least one authored, applicable field, across every group. */
+	sections: SectionProgress[];
+	/** How many sections have at least one authored, applicable field. */
 	totalSections: number;
 };
 

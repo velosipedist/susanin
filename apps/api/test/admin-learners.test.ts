@@ -56,8 +56,7 @@ function createAdminApi(): TestApi {
 async function adminCookie(api: TestApi): Promise<string> {
 	await onboardLearner(api, {
 		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
+		firstName: 'Niko'
 	});
 	const { cookie } = await signIn(api, { telegramId: ADMIN_TELEGRAM_ID, firstName: 'Niko' });
 	return cookie;
@@ -193,9 +192,9 @@ describe('admin Learners home list over HTTP', () => {
 	it('lists every account with Telegram id and display name only, including ungrouped accounts', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei', group: 'B' });
-		await onboardLearner(api, { telegramId: 8703, firstName: 'Arjun', group: 'C' });
-		await onboardLearner(api, { telegramId: 8704, firstName: 'Una', group: 'A' });
+		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
+		await onboardLearner(api, { telegramId: 8703, firstName: 'Arjun' });
+		await onboardLearner(api, { telegramId: 8704, firstName: 'Una' });
 		api.db
 			.update(accounts)
 			.set({ groupName: null })
@@ -225,8 +224,7 @@ describe('admin learner summary over HTTP', () => {
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, {
 			telegramId: LEARNER_TELEGRAM_ID,
-			firstName: 'Mei',
-			group: 'A'
+			firstName: 'Mei'
 		});
 
 		const initial = await readSummary(api, cookie, LEARNER_TELEGRAM_ID);
@@ -303,8 +301,7 @@ describe('admin learner summary over HTTP', () => {
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, {
 			telegramId: LEARNER_TELEGRAM_ID,
-			firstName: 'Mei',
-			group: 'A'
+			firstName: 'Mei'
 		});
 		seedBlindRun(api, {
 			code: QUIZ_CODE,
@@ -353,7 +350,7 @@ describe('admin learner summary over HTTP', () => {
 	it('returns 404 for a missing learner or invalid Telegram id, and summaries an ungrouped account', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
-		await onboardLearner(api, { telegramId: 8704, firstName: 'Una', group: 'A' });
+		await onboardLearner(api, { telegramId: 8704, firstName: 'Una' });
 		api.db
 			.update(accounts)
 			.set({ groupName: null })
@@ -372,12 +369,7 @@ describe('admin learner summary over HTTP', () => {
 describe('admin learner routes require an admin', () => {
 	it('returns 401 without a session and 403 for a non-admin', async () => {
 		const api = createAdminApi();
-		const learner = await cookieForLearner(
-			api,
-			LEARNER_TELEGRAM_ID,
-			'A',
-			'Mei'
-		);
+		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID, 'Mei');
 		const routes = ['/api/admin/learners', `/api/admin/learners/${LEARNER_TELEGRAM_ID}`];
 
 		for (const path of routes) {
