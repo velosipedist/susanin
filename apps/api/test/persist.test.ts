@@ -419,7 +419,7 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('does not require Group rows in a migrated database', () => {
+	it('succeeds on a migrated schema with no seed rows', () => {
 		const cwd = tempDir();
 		openDatabase(devFile(cwd)).close();
 		const file = writeContent(cwd, { sections: [{ number: 1, name: 'One' }] });

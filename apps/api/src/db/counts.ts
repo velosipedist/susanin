@@ -1,4 +1,4 @@
-import { isNotNull, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { SusaninDatabase } from './index';
 import { accounts, fieldStates } from './schema';
@@ -31,16 +31,6 @@ export function accountCounts(db: SusaninDatabase): AccountCounts {
 	const admins = rows.find((row) => row.isAdmin)?.count ?? 0;
 	const total = rows.reduce((sum, row) => sum + row.count, 0);
 	return { total, learners: total - admins, admins };
-}
-
-/** Counts the Accounts that have chosen a Group. */
-export function membershipCount(db: SusaninDatabase): number {
-	const row = db
-		.select({ count: sql<number>`count(*)` })
-		.from(accounts)
-		.where(isNotNull(accounts.groupName))
-		.get();
-	return row?.count ?? 0;
 }
 
 /** Splits every Field State by verdict. */

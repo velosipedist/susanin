@@ -13,42 +13,16 @@ import { FIELD_KEYS, QUIZ_RUN_STATUSES, SIDES } from '@susanin/shared';
 
 const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(', '));
 
-/** The five cohorts. Every account belongs to exactly one, once onboarding is complete. */
-export const groups = sqliteTable('groups', {
-	name: text('name').primaryKey()
-});
-
 /** A numbered block of the tour. The number is the route order. */
 export const sections = sqliteTable('sections', {
 	number: integer('number').primaryKey(),
 	name: text('name').notNull()
 });
 
-/**
- * A section belongs to at most one group. The unique index on `section_number`
- * is the whole rule; a group simply holds many sections.
- */
-export const groupSections = sqliteTable(
-	'group_sections',
-	{
-		groupName: text('group_name')
-			.notNull()
-			.references(() => groups.name, { onDelete: 'cascade' }),
-		sectionNumber: integer('section_number')
-			.notNull()
-			.references(() => sections.number, { onDelete: 'cascade' })
-	},
-	(table) => [
-		primaryKey({ columns: [table.groupName, table.sectionNumber] }),
-		uniqueIndex('group_sections_section_unique').on(table.sectionNumber)
-	]
-);
-
 export const accounts = sqliteTable('accounts', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	telegramId: integer('telegram_id').notNull().unique(),
 	displayName: text('display_name').notNull(),
-	groupName: text('group_name').references(() => groups.name),
 	isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
 	createdAt: integer('created_at').notNull()
 });

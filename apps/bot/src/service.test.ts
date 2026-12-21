@@ -10,7 +10,7 @@ test('start returns only the onboarding stage', async () => {
 	globalThis.fetch = (async (input, init) => {
 		requestedUrl = String(input);
 		requestedBody = JSON.parse(String(init?.body));
-		return new Response(JSON.stringify({ stage: 'ready', group: 'A' }), {
+		return new Response(JSON.stringify({ stage: 'ready', extra: 'ignored' }), {
 			status: 200,
 			headers: { 'content-type': 'application/json' }
 		});

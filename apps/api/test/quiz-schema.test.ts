@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { ensureGroups } from '../src/db/groups';
 import {
 	accounts,
 	blindReplyChoices,
@@ -23,11 +22,10 @@ const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
 
 function freshDatabase() {
 	const handle = openDatabase(':memory:');
-	ensureGroups(handle.db);
 	persistQuiz({ db: handle.db, quiz: parseQuiz(readFileSync(FIXTURE, 'utf8')) });
 	const account = handle.db
 		.insert(accounts)
-		.values({ telegramId: 9900, displayName: 'Schema Learner', groupName: 'A', createdAt: 0 })
+		.values({ telegramId: 9900, displayName: 'Schema Learner', createdAt: 0 })
 		.returning({ id: accounts.id })
 		.get();
 	if (!account) throw new Error('Could not insert account');

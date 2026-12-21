@@ -3,14 +3,6 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
 	return typeof value === 'string' && (values as readonly string[]).includes(value);
 }
 
-export const GROUPS = ['A', 'B', 'C', 'D', 'E'] as const;
-
-export type Group = (typeof GROUPS)[number];
-
-export function isGroup(value: unknown): value is Group {
-	return isOneOf(GROUPS, value);
-}
-
 /** Where an account stands in the bot's onboarding flow. */
 export const ONBOARDING_STAGES = ['awaiting-invite', 'ready'] as const;
 

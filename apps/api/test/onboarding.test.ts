@@ -74,29 +74,27 @@ describe('bot onboarding over HTTP', () => {
 		api.close();
 	});
 
-	it('treats existing accounts with or without a previous group as ready', async () => {
+	it('treats existing accounts as ready', async () => {
 		const api = createTestApi();
 		api.db
 			.insert(accounts)
 			.values([
 				{
 					telegramId: 5011,
-					displayName: 'Previously Grouped',
-					groupName: 'C',
+					displayName: 'Existing One',
 					createdAt: BASE_NOW
 				},
 				{
 					telegramId: 5012,
-					displayName: 'Never Grouped',
-					groupName: null,
+					displayName: 'Existing Two',
 					createdAt: BASE_NOW
 				}
 			])
 			.run();
 
 		for (const input of [
-			{ telegramId: 5011, firstName: 'Previously Grouped' },
-			{ telegramId: 5012, firstName: 'Never Grouped' }
+			{ telegramId: 5011, firstName: 'Existing One' },
+			{ telegramId: 5012, firstName: 'Existing Two' }
 		]) {
 			const response = await botStart(api, input);
 			expect(response.status).toBe(200);

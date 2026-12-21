@@ -506,7 +506,7 @@ export function formatQuizPersistSummary(quiz: QuizFile, plan: QuizPersistPlan):
 		`  Completed results left with missing answers: ${counts.completedResultsMissingAnswers}`,
 		`  Feedback Runs pruned: ${counts.feedbackRunsPruned}`,
 		`  Feedback Runs removed for an empty snapshot: ${counts.feedbackRunsRemoved}`,
-		'  Accounts, Group memberships and Tour content are kept.'
+		'  Accounts and Tour content are kept.'
 	].join('\n');
 }
 
@@ -523,7 +523,7 @@ export function formatQuizPersistReport(report: QuizPersistReport): string {
 			`Completed results left with missing answers: ${report.completedResultsMissingAnswers}.`,
 		`Pruned ${report.feedbackRunsPruned} Feedback Run(s); ` +
 			`removed ${report.feedbackRunsRemoved} for an empty snapshot.`,
-		'Other Quizzes, accounts, Group memberships and Tour content were kept.'
+		'Other Quizzes, accounts and Tour content were kept.'
 	].join('\n');
 }
 
@@ -549,7 +549,7 @@ export class QuizNotPlayableError extends Error {
  * Don't know markers when the Account has no open run; the completed result
  * itself stays until the continuation's first reply. The Quiz's `admin_touched`
  * flag clears in the same transaction as the content write. Other Quizzes,
- * Accounts, Group memberships and Tour content are never touched.
+ * Accounts and Tour content are never touched.
  */
 export function persistQuiz(input: {
 	db: SusaninDatabase;

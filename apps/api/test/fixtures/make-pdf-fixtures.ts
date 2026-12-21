@@ -209,7 +209,7 @@ function briefBeyondTwentyFive(): Line[] {
 	];
 }
 
-/** Exactly `count` compact Section headings and no Topics, for group-split tests. */
+/** Exactly `count` compact Section headings and no Topics, for section-count fixtures. */
 function briefCompactSections(count: number): Line[] {
 	return Array.from({ length: count }, (_, index) => ({
 		text: `Section ${index + 1} – Example Section ${index + 1}`,

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { getTableName, is } from 'drizzle-orm';
+import { getTableName, is, sql } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -17,9 +17,18 @@ export type DatabaseHandle = {
 
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
-/** Applies every committed migration; shared by opening and the explicit wipe. */
+/**
+ * Applies every committed migration; shared by opening and the explicit wipe.
+ * Foreign keys are disabled around the migration transaction so table rebuilds
+ * cannot cascade into rows owned by other tables; they are restored afterwards.
+ */
 export function applyMigrations(db: SusaninDatabase): void {
-	migrate(db, { migrationsFolder });
+	db.run(sql`PRAGMA foreign_keys = OFF`);
+	try {
+		migrate(db, { migrationsFolder });
+	} finally {
+		db.run(sql`PRAGMA foreign_keys = ON`);
+	}
 }
 
 /**

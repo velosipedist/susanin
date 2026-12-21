@@ -4,11 +4,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { expect } from 'vitest';
-import { GROUPS, type Group } from '@susanin/shared';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { ensureGroups } from '../src/db/groups';
 import {
 	accounts,
 	blindReplyChoices,
@@ -17,8 +15,6 @@ import {
 	feedbackRunQuestions,
 	feedbackRuns,
 	fieldStates,
-	groupSections,
-	groups,
 	inviteAttempts,
 	quizOptions,
 	quizQuestions,
@@ -174,42 +170,18 @@ export function prodEnv(cwd: string): NodeJS.ProcessEnv {
 	return { DATABASE_FILE: prodFile(cwd) };
 }
 
-/** Creates the instance database with the five Groups but no content. */
-export function provisionGroups(cwd: string, file: string = devFile(cwd)): void {
-	const { db, close } = openDatabase(file);
-	ensureGroups(db);
+/** Creates the instance database with the migrated schema and no seed rows. */
+export function provisionSchema(cwd: string, file: string = devFile(cwd)): void {
+	const { close } = openDatabase(file);
 	close();
 }
 
-/**
- * Seeds the obsolete fixture Group→Section map directly for specs that still
- * exercise Group behavior; Content persistence itself no longer assigns Groups.
- */
-export function seedFixtureGroupAssignments(db: SusaninDatabase): void {
-	const assignments: ReadonlyArray<{ groupName: Group; sectionNumber: number }> = [
-		{ groupName: 'A', sectionNumber: 1 },
-		{ groupName: 'B', sectionNumber: 2 },
-		{ groupName: 'C', sectionNumber: 3 },
-		{ groupName: 'D', sectionNumber: 4 },
-		{ groupName: 'E', sectionNumber: 5 }
-	];
-	for (const assignment of assignments) {
-		db.insert(groupSections).values(assignment).onConflictDoNothing().run();
-	}
-}
-
-/**
- * Provisions a fresh database: ensure the five Groups, persist the committed
- * YAML fixture through the real write path, then seed the legacy test-only
- * Group→Section fixture map.
- */
+/** Persists the committed YAML fixture through the real write path. */
 export function provisionFixtureContent(db: SusaninDatabase): void {
-	ensureGroups(db);
 	persistContent({ db, content: parseContent(fixtureText) });
-	seedFixtureGroupAssignments(db);
 }
 
-/** Provisions Groups, the committed fixture and the test-only Group assignments. */
+/** Provisions the migrated schema and the committed fixture. */
 export function provisionFixture(cwd: string, file: string = devFile(cwd)): void {
 	const { db, close } = openDatabase(file);
 	provisionFixtureContent(db);
@@ -219,14 +191,13 @@ export function provisionFixture(cwd: string, file: string = devFile(cwd)): void
 /** Adds one onboarded account and grades its first topic's what/when fields. */
 export function addLearnerWithStates(
 	db: SusaninDatabase,
-	input: { telegramId: number; group: Group; learned: boolean }
+	input: { telegramId: number; learned: boolean }
 ): void {
 	const account = db
 		.insert(accounts)
 		.values({
 			telegramId: input.telegramId,
 			displayName: `Learner ${input.telegramId}`,
-			groupName: input.group,
 			createdAt: 1
 		})
 		.returning({ id: accounts.id })
@@ -243,56 +214,56 @@ export function addLearnerWithStates(
 }
 
 /**
- * A walked-through database: two learners with verdicts, one grouped admin, one
- * account still choosing its group, and a failed invite attempt.
+ * A walked-through database: two learners with verdicts, an admin, another
+ * account, and a failed invite attempt.
  */
 export function provisionWalkedState(cwd: string, file: string = devFile(cwd)): void {
 	provisionFixture(cwd, file);
 	const { db, close } = openDatabase(file);
-	addLearnerWithStates(db, { telegramId: 9100, group: 'A', learned: true });
-	addLearnerWithStates(db, { telegramId: 9200, group: 'B', learned: false });
+	addLearnerWithStates(db, { telegramId: 9100, learned: true });
+	addLearnerWithStates(db, { telegramId: 9200, learned: false });
 	db.insert(accounts)
-		.values({ telegramId: 9300, displayName: 'Admin', groupName: 'C', isAdmin: true, createdAt: 1 })
+		.values({ telegramId: 9300, displayName: 'Admin', isAdmin: true, createdAt: 1 })
 		.run();
 	db.insert(accounts)
-		.values({ telegramId: 9400, displayName: 'Awaiting group', groupName: null, createdAt: 1 })
+		.values({ telegramId: 9400, displayName: 'Another account', createdAt: 1 })
 		.run();
 	db.insert(inviteAttempts).values({ telegramId: 9500, attemptedAt: 1 }).run();
 	close();
 }
 
-/** Asserts the database holds exactly the five Groups and no content or identity rows. */
-export function expectGroupsOnly(db: SusaninDatabase): void {
-	expect(db.select().from(groups).orderBy(groups.name).all()).toEqual(
-		GROUPS.map((name) => ({ name }))
-	);
-	expect(db.select().from(accounts).all()).toEqual([]);
-	expect(db.select().from(fieldStates).all()).toEqual([]);
-	expect(db.select().from(inviteAttempts).all()).toEqual([]);
-	expect(db.select().from(sections).all()).toEqual([]);
-	expect(db.select().from(topics).all()).toEqual([]);
-	expect(db.select().from(topicFields).all()).toEqual([]);
-	expect(db.select().from(groupSections).all()).toEqual([]);
-	expect(db.select().from(quizzes).all()).toEqual([]);
-	expect(db.select().from(quizQuestions).all()).toEqual([]);
-	expect(db.select().from(quizSlots).all()).toEqual([]);
-	expect(db.select().from(quizOptions).all()).toEqual([]);
-	expect(db.select().from(blindRuns).all()).toEqual([]);
-	expect(db.select().from(blindReplyChoices).all()).toEqual([]);
-	expect(db.select().from(feedbackRuns).all()).toEqual([]);
-	expect(db.select().from(feedbackRunQuestions).all()).toEqual([]);
-	expect(db.select().from(feedbackReplyChoices).all()).toEqual([]);
+/** Asserts the database has the migrated schema with no content, identity or dropped tables. */
+export function expectEmptySchema(db: SusaninDatabase): void {
+	const tables = db
+		.all<{ name: string }>(
+			sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
+		)
+		.map((row) => row.name);
+	expect(tables).toContain('__drizzle_migrations');
+	expect(tables).not.toContain('groups');
+	expect(tables).not.toContain('group_sections');
+
+	for (const table of tables) {
+		if (table === '__drizzle_migrations') continue;
+		const row = db.get<{ count: number }>(
+			sql`SELECT count(*) AS count FROM ${sql.identifier(table)}`
+		);
+		expect(row?.count, `${table} should be empty`).toBe(0);
+	}
+
+	const accountColumns = db
+		.all<{ name: string }>(sql`PRAGMA table_info(accounts)`)
+		.map((column) => column.name);
+	expect(accountColumns).not.toContain('group_name');
 }
 
 /** Every content and identity row, for asserting a database is untouched. */
 export function snapshot(db: SusaninDatabase) {
 	return {
-		groups: db.select().from(groups).orderBy(groups.name).all(),
 		sections: db.select().from(sections).orderBy(sections.number).all(),
 		topics: db.select().from(topics).orderBy(topics.id).all(),
 		fields: db.select().from(topicFields).orderBy(topicFields.topicId, topicFields.key).all(),
 		states: db.select().from(fieldStates).all(),
-		assignments: db.select().from(groupSections).all(),
 		accounts: db.select().from(accounts).all(),
 		attempts: db.select().from(inviteAttempts).all(),
 		quizzes: db.select().from(quizzes).orderBy(quizzes.id).all(),

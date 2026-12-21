@@ -22,7 +22,7 @@ import {
 	devFile,
 	prodEnv,
 	prodFile,
-	provisionGroups,
+	provisionSchema,
 	runCli,
 	runCliAsync,
 	snapshotOf,
@@ -118,7 +118,6 @@ function addAccount(db: SusaninDatabase, telegramId: number): number {
 		.values({
 			telegramId,
 			displayName: `Quiz Learner ${telegramId}`,
-			groupName: 'A',
 			createdAt: 1
 		})
 		.returning({ id: accounts.id })
@@ -344,7 +343,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('installs the Quiz with Slots, whole-answer Options and one correct Option per set', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', FIXTURE], { stdin: '' });
 
@@ -398,7 +397,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('assigns a stable Option order and does not pin the correct Option to one position', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const first = optionSnapshot(cwd);
@@ -415,7 +414,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('re-persisting the same file keeps Blind Runs, Feedback Runs, replies and Option ids', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -455,7 +454,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('keeps runs and replies through text and Distractor edits', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -559,7 +558,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('resets only the Question whose correct answer changed', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -598,7 +597,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 				'Kept 6 reply(s); reset 4 reply(s); 1 learner(s) lost at least one reply.',
 				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
 				'Pruned 1 Feedback Run(s); removed 0 for an empty snapshot.',
-				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				'Other Quizzes, accounts and Tour content were kept.',
 				''
 			].join('\n')
 		);
@@ -637,7 +636,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('resets a Question when its Slot count, Slot positions or slotted shape change', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -701,7 +700,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('resets malformed stored Option data instead of keeping replies', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -747,7 +746,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('keeps surviving replies when Questions are added or removed', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -819,7 +818,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('seeds a continuation with surviving replies after a changed correct answer', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -867,7 +866,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it("keeps a Don't know marker through text and Distractor edits and drops it when its Question resets", () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -935,7 +934,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it("drops a Don't know marker when its Question's Slot shape changes", () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -976,7 +975,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it("drops a Don't know marker when its Question is removed without seeding a continuation", () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1010,7 +1009,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it("seeds a continuation with a surviving Don't know marker after another Question resets", () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1047,7 +1046,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('seeds a continuation when a Question is added', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1089,7 +1088,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('does not seed a continuation when a removal leaves every current Question answered', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1122,7 +1121,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('leaves an existing open run untouched and never seeds it', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1181,7 +1180,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('seeds a continuation for a completed result already missing answers before re-persisting', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1221,7 +1220,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('deletes a Feedback Run whose snapshot becomes empty', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1286,7 +1285,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 
 	it('a different quiz_code creates a different Quiz and leaves the old one untouched', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1324,7 +1323,7 @@ describe('quiz:persist at the CLI process boundary', () => {
 describe('quiz:persist prod safety', () => {
 	it('shows the full prod summary and report and proceeds on the typed word prod', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd, prodFile(cwd));
+		provisionSchema(cwd, prodFile(cwd));
 		expect(
 			runPersist(cwd, ['--prod', '--file', FIXTURE], {
 				stdin: 'prod\n',
@@ -1376,14 +1375,14 @@ describe('quiz:persist prod safety', () => {
 				'  Completed results left with missing answers: 1',
 				'  Feedback Runs pruned: 0',
 				'  Feedback Runs removed for an empty snapshot: 0',
-				'  Accounts, Group memberships and Tour content are kept.',
+				'  Accounts and Tour content are kept.',
 				'Type "prod" to proceed: ' +
 					'Persisted Quiz "Changed Sample General History" (sample-general-history): 4 question(s) ' +
 					'(1 added, 3 kept, 1 edited, 0 reset, 1 removed).',
 				'Kept 3 reply(s); reset 2 reply(s); 1 learner(s) lost at least one reply.',
 				'Continuation open runs created: 1. Completed results left with missing answers: 1.',
 				'Pruned 0 Feedback Run(s); removed 0 for an empty snapshot.',
-				'Other Quizzes, accounts, Group memberships and Tour content were kept.',
+				'Other Quizzes, accounts and Tour content were kept.',
 				''
 			].join('\n')
 		);
@@ -1404,7 +1403,7 @@ describe('quiz:persist prod safety', () => {
 
 	it('a wrong answer aborts nonzero with nothing written', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd, prodFile(cwd));
+		provisionSchema(cwd, prodFile(cwd));
 		expect(
 			runPersist(cwd, ['--prod', '--file', FIXTURE], {
 				stdin: 'prod\n',
@@ -1433,7 +1432,7 @@ describe('quiz:persist prod safety', () => {
 
 	it('EOF on stdin aborts nonzero with nothing written', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd, prodFile(cwd));
+		provisionSchema(cwd, prodFile(cwd));
 		expect(
 			runPersist(cwd, ['--prod', '--file', FIXTURE], {
 				stdin: 'prod\n',
@@ -1461,7 +1460,7 @@ describe('quiz:persist prod safety', () => {
 
 	it('dev never prompts or shows the prod summary', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const changed = readFixture();
@@ -1484,7 +1483,7 @@ describe('quiz:persist prod safety', () => {
 describe('quiz:persist prerequisites leave everything untouched', () => {
 	it('a missing Quiz file fails nonzero with nothing written', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		const before = snapshotOf(devFile(cwd));
 
 		const { status, stderr } = runPersist(cwd, [
@@ -1500,7 +1499,7 @@ describe('quiz:persist prerequisites leave everything untouched', () => {
 
 	it('an invalid Quiz file fails nonzero naming the path and offending path', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		const before = snapshotOf(devFile(cwd));
 		const invalid = readFixture();
 		invalid.questions[1].number = 1;
@@ -1521,7 +1520,7 @@ describe('quiz:persist prerequisites leave everything untouched', () => {
 
 	it('missing Distractors fail, name the Question and Slot or choice, and point at parse', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		const before = snapshotOf(devFile(cwd));
 		const missing = {
 			quiz_code: 'missing-distractors',
@@ -1579,7 +1578,7 @@ describe('quiz:persist prerequisites leave everything untouched', () => {
 describe('quiz:persist Admin-touched guard', () => {
 	it('dev flagged Quiz aborts with no stdin, wrong code, EOF and non-TTY input without writing', async () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1632,7 +1631,7 @@ describe('quiz:persist Admin-touched guard', () => {
 
 	it('dev flagged Quiz confirmed with the exact quiz_code applies ADR 0011 rules and clears the flag', async () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -1708,7 +1707,7 @@ describe('quiz:persist Admin-touched guard', () => {
 
 	it('a failed confirmed persist rolls back the admin_touched clear', async () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 		expect(runPersist(cwd, ['--dev', '--file', FIXTURE]).status).toBe(0);
 		markAdminTouched(devFile(cwd), QUIZ_CODE);
 
@@ -1747,7 +1746,7 @@ describe('quiz:persist Admin-touched guard', () => {
 
 	it('prod flagged Quiz requires both the exact quiz_code and prod before writing', async () => {
 		const cwd = tempDir();
-		provisionGroups(cwd, prodFile(cwd));
+		provisionSchema(cwd, prodFile(cwd));
 		expect(
 			runPersist(cwd, ['--prod', '--file', FIXTURE], {
 				stdin: 'prod\n',
@@ -1827,7 +1826,7 @@ describe('quiz:persist Admin-touched guard', () => {
 			expect(confirmed.status).toBe(0);
 			expect(confirmed.stdout).toContain('Questions kept: 4');
 			expect(confirmed.stdout).toContain(`Persisted Quiz "${name}"`);
-			expect(confirmed.stdout).toContain('Other Quizzes, accounts, Group memberships and Tour content were kept.');
+			expect(confirmed.stdout).toContain('Other Quizzes, accounts and Tour content were kept.');
 
 			const after = openDatabase(prodFile(cwd));
 			try {

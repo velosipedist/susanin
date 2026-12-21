@@ -27,9 +27,8 @@ type QuestionRow = { id: number; quizId: number; slotCount: number };
 type RunRow = { id: number; quizId: number; status: QuizRunStatus };
 
 /**
- * The Quiz list for one learner. Quizzes are global: the learner's Group never
- * filters them. Every count is derived on read, so no Rating or progress is
- * stored anywhere.
+ * The Quiz list for one learner. Quizzes are global, independent of Tours.
+ * Every count is derived on read, so no Rating or progress is stored anywhere.
  */
 export function loadQuizList(db: SusaninDatabase, accountId: number): QuizListResponse {
 	const quizRows = db

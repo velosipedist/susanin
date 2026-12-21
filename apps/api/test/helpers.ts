@@ -6,11 +6,10 @@ import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { ensureGroups } from '../src/db/groups';
 import { topicFields, topics } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
-import { expectGroupsOnly, fixtureText } from './cli-helpers';
+import { expectEmptySchema, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -46,7 +45,6 @@ export function createTestApi(
 	deps: { oidc?: OidcClient | null; content?: ContentFile | null } = {}
 ): TestApi {
 	const { db, close } = openDatabase(':memory:');
-	ensureGroups(db);
 	const content = deps.content === undefined ? parseContent(fixtureText) : deps.content;
 	if (content) {
 		persistContent({ db, content });
@@ -159,14 +157,13 @@ export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 }
 
 /**
- * Asserts a Groups-only database is runnable through the real HTTP seam:
- * Onboarding completes without any Group membership, home is empty and a run
- * serves no cards.
+ * Asserts an empty migrated database is runnable through the real HTTP seam:
+ * Onboarding completes, home is empty and a run serves no cards.
  */
-export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<void> {
+export async function expectEmptySchemaStateIsRunnable(file: string): Promise<void> {
 	const { db, close } = openDatabase(file);
 	try {
-		expectGroupsOnly(db);
+		expectEmptySchema(db);
 		const config = testConfig({ databaseFile: file });
 		const app = createApp({ db, config });
 		const api = { app, db, config, close };
@@ -194,7 +191,7 @@ export async function expectGroupsOnlyStateIsRunnable(file: string): Promise<voi
 	}
 }
 
-/** Onboards one learner with no Group membership and returns their session cookie. */
+/** Onboards one learner and returns their session cookie. */
 export async function cookieForLearner(
 	api: TestApi,
 	telegramId: number,

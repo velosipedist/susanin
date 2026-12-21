@@ -6,7 +6,7 @@ import { openDatabase } from '../src/db';
 import {
 	devFile,
 	FIXTURE,
-	provisionGroups,
+	provisionSchema,
 	runCli,
 	snapshotOf,
 	tempDir as makeTempDir
@@ -101,7 +101,7 @@ describe('the four-step pipeline checklist', () => {
 		expect(readFileSync(content, 'utf8')).toBe(before);
 	});
 
-	it('tour:persist succeeds on a migrated schema without Group rows', () => {
+	it('tour:persist succeeds on a migrated schema with no seed rows', () => {
 		const cwd = tempDir();
 		const { close } = openDatabase(devFile(cwd));
 		close();
@@ -119,7 +119,7 @@ describe('the four-step pipeline checklist', () => {
 			['invalid', 'sections:\n  - number: 1\n    name: One\n  - number: 1\n    name: Two\n']
 		] as const) {
 			const cwd = tempDir();
-			provisionGroups(cwd);
+			provisionSchema(cwd);
 			const before = snapshotOf(devFile(cwd));
 			const content = join(cwd, 'content.yaml');
 			if (contentText !== null) writeFileSync(content, contentText);
@@ -137,7 +137,7 @@ describe('the four-step pipeline checklist', () => {
 
 	it('tour:persist marks the direct prerequisites and its completed step on success', () => {
 		const cwd = tempDir();
-		provisionGroups(cwd);
+		provisionSchema(cwd);
 
 		const { status, stdout } = runCli(PERSIST, cwd, ['--dev', '--file', FIXTURE]);
 
