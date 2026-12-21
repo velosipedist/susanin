@@ -18,17 +18,23 @@ export type DatabaseHandle = {
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
 /**
- * Applies every committed migration; shared by opening and the explicit wipe.
- * Foreign keys are disabled around the migration transaction so table rebuilds
- * cannot cascade into rows owned by other tables; they are restored afterwards.
+ * Runs `work` with SQLite foreign-key enforcement suspended and restores it
+ * afterwards. SQLite ignores PRAGMA changes inside a transaction, so the
+ * transaction must run inside `work`; this lets schema rebuilds drop and
+ * recreate tables without cascading into rows owned by other tables.
  */
-export function applyMigrations(db: SusaninDatabase): void {
+export function withForeignKeysDisabled(db: SusaninDatabase, work: () => void): void {
 	db.run(sql`PRAGMA foreign_keys = OFF`);
 	try {
-		migrate(db, { migrationsFolder });
+		work();
 	} finally {
 		db.run(sql`PRAGMA foreign_keys = ON`);
 	}
+}
+
+/** Applies every committed migration; shared by opening and the explicit wipe. */
+export function applyMigrations(db: SusaninDatabase): void {
+	withForeignKeysDisabled(db, () => migrate(db, { migrationsFolder }));
 }
 
 /**

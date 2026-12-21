@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
@@ -7,7 +8,7 @@ import { FIELD_KEYS } from '@susanin/shared';
 import { openDatabase } from '../src/db';
 import { accounts, fieldStates, sections, topicFields, topics } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { provisionFixtureContent, tempDir } from './cli-helpers';
+import { columnNames, provisionFixtureContent, tableNames, tempDir } from './cli-helpers';
 
 const LEGACY_MIGRATIONS = [
 	'0000_cynical_george_stacy',
@@ -25,47 +26,53 @@ function freshDatabase() {
 /** Builds a database at the last pre-Group-removal migration with live legacy rows. */
 function legacyDatabase(file: string): void {
 	const sqlite = new Database(file);
-	sqlite.pragma('foreign_keys = ON');
-	for (const tag of LEGACY_MIGRATIONS) {
-		const migration = readFileSync(
-			fileURLToPath(new URL(`../drizzle/${tag}.sql`, import.meta.url)),
-			'utf8'
-		);
-		for (const statement of migration.split('--> statement-breakpoint')) {
-			if (statement.trim() !== '') sqlite.exec(statement);
+	try {
+		sqlite.pragma('foreign_keys = ON');
+		for (const tag of LEGACY_MIGRATIONS) {
+			const migration = readFileSync(
+				fileURLToPath(new URL(`../drizzle/${tag}.sql`, import.meta.url)),
+				'utf8'
+			);
+			for (const statement of migration.split('--> statement-breakpoint')) {
+				if (statement.trim() !== '') sqlite.exec(statement);
+			}
 		}
+
+		const journal = JSON.parse(
+			readFileSync(
+				fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url)),
+				'utf8'
+			)
+		) as { entries: Array<{ tag: string; when: number }> };
+		const legacyEntry = journal.entries.find((entry) => entry.tag === LEGACY_MIGRATIONS.at(-1));
+		if (!legacyEntry) throw new Error('Missing legacy migration journal entry');
+
+		sqlite.exec(`
+			CREATE TABLE __drizzle_migrations (
+				id SERIAL PRIMARY KEY,
+				hash text NOT NULL,
+				created_at numeric
+			);
+			INSERT INTO __drizzle_migrations (hash, created_at)
+			VALUES ('legacy-migrations', ${legacyEntry.when});
+			INSERT INTO groups (name) VALUES ('A'), ('C');
+			INSERT INTO sections (number, name) VALUES (1, 'Legacy section');
+			INSERT INTO group_sections (group_name, section_number) VALUES ('A', 1);
+			INSERT INTO accounts (telegram_id, display_name, group_name, is_admin, created_at)
+			VALUES (7001, 'Grouped admin', 'C', 1, 10), (7002, 'Ungrouped learner', NULL, 0, 20);
+			INSERT INTO topics (section_number, position, name, side)
+			VALUES (1, 1, 'Legacy topic', 'left');
+			UPDATE topic_fields
+			SET text = 'Legacy fact'
+			WHERE key = 'what' AND topic_id = (SELECT id FROM topics WHERE name = 'Legacy topic');
+			INSERT INTO field_states (account_id, topic_id, field_key, value, graded_at)
+			SELECT a.id, t.id, 'what', 'learned', 30
+			FROM accounts a, topics t
+			WHERE a.telegram_id = 7002 AND t.name = 'Legacy topic';
+		`);
+	} finally {
+		sqlite.close();
 	}
-
-	const journal = JSON.parse(
-		readFileSync(fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url)), 'utf8')
-	) as { entries: Array<{ tag: string; when: number }> };
-	const legacyEntry = journal.entries.find((entry) => entry.tag === LEGACY_MIGRATIONS.at(-1));
-	if (!legacyEntry) throw new Error('Missing legacy migration journal entry');
-
-	sqlite.exec(`
-		CREATE TABLE __drizzle_migrations (
-			id SERIAL PRIMARY KEY,
-			hash text NOT NULL,
-			created_at numeric
-		);
-		INSERT INTO __drizzle_migrations (hash, created_at)
-		VALUES ('legacy-migrations', ${legacyEntry.when});
-		INSERT INTO groups (name) VALUES ('A'), ('C');
-		INSERT INTO sections (number, name) VALUES (1, 'Legacy section');
-		INSERT INTO group_sections (group_name, section_number) VALUES ('A', 1);
-		INSERT INTO accounts (telegram_id, display_name, group_name, is_admin, created_at)
-		VALUES (7001, 'Grouped admin', 'C', 1, 10), (7002, 'Ungrouped learner', NULL, 0, 20);
-		INSERT INTO topics (section_number, position, name, side)
-		VALUES (1, 1, 'Legacy topic', 'left');
-		UPDATE topic_fields
-		SET text = 'Legacy fact'
-		WHERE key = 'what' AND topic_id = (SELECT id FROM topics WHERE name = 'Legacy topic');
-		INSERT INTO field_states (account_id, topic_id, field_key, value, graded_at)
-		SELECT a.id, t.id, 'what', 'learned', 30
-		FROM accounts a, topics t
-		WHERE a.telegram_id = 7002 AND t.name = 'Legacy topic';
-	`);
-	sqlite.close();
 }
 
 describe('the SQLite schema keeps the domain invariants', () => {
@@ -139,16 +146,11 @@ describe('the SQLite schema keeps the domain invariants', () => {
 
 	it('has no Group tables or account group column', () => {
 		const { db, close } = freshDatabase();
-		const tables = db
-			.all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'table'`)
-			.map((row) => row.name);
+		const tables = tableNames(db);
 		expect(tables).not.toContain('groups');
 		expect(tables).not.toContain('group_sections');
 
-		const accountColumns = db
-			.all<{ name: string }>(sql`PRAGMA table_info(accounts)`)
-			.map((column) => column.name);
-		expect(accountColumns).not.toContain('group_name');
+		expect(columnNames(db, 'accounts')).not.toContain('group_name');
 
 		const accountForeignKeys = db
 			.all<{ table: string }>(sql`PRAGMA foreign_key_list(accounts)`)
@@ -158,21 +160,16 @@ describe('the SQLite schema keeps the domain invariants', () => {
 	});
 
 	it('drops the Group schema while preserving Accounts and Tour content', () => {
-		const file = `${tempDir('susanin-legacy-schema-')}/legacy.db`;
+		const file = join(tempDir('susanin-legacy-schema-'), 'legacy.db');
 		legacyDatabase(file);
 
 		const { db, close } = openDatabase(file);
 		try {
-			const tables = db
-				.all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'table'`)
-				.map((row) => row.name);
+			const tables = tableNames(db);
 			expect(tables).not.toContain('groups');
 			expect(tables).not.toContain('group_sections');
 
-			const accountColumns = db
-				.all<{ name: string }>(sql`PRAGMA table_info(accounts)`)
-				.map((column) => column.name);
-			expect(accountColumns).not.toContain('group_name');
+			expect(columnNames(db, 'accounts')).not.toContain('group_name');
 
 			expect(db.select().from(accounts).orderBy(accounts.id).all()).toEqual([
 				{
@@ -228,6 +225,9 @@ describe('the SQLite schema keeps the domain invariants', () => {
 				}
 			]);
 			expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
+			expect(db.get<{ foreign_keys: number }>(sql`PRAGMA foreign_keys`)).toEqual({
+				foreign_keys: 1
+			});
 		} finally {
 			close();
 		}

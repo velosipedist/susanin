@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { applyMigrations, type SusaninDatabase } from '../db';
+import { applyMigrations, withForeignKeysDisabled, type SusaninDatabase } from '../db';
 import {
 	accountCounts,
 	countRows,
@@ -60,8 +60,7 @@ export function formatWipeSummary(counts: WipeCounts): string {
  * for the drop so table order does not matter; no rows survive.
  */
 export function wipeDatabase(db: SusaninDatabase): void {
-	db.run(sql`PRAGMA foreign_keys = OFF`);
-	try {
+	withForeignKeysDisabled(db, () => {
 		const tables = db.all<{ name: string }>(
 			sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`
 		);
@@ -70,9 +69,7 @@ export function wipeDatabase(db: SusaninDatabase): void {
 				tx.run(sql`DROP TABLE IF EXISTS ${sql.identifier(table.name)}`);
 			}
 		});
-	} finally {
-		db.run(sql`PRAGMA foreign_keys = ON`);
-	}
+	});
 
 	applyMigrations(db);
 }

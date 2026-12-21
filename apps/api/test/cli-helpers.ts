@@ -232,13 +232,25 @@ export function provisionWalkedState(cwd: string, file: string = devFile(cwd)): 
 	close();
 }
 
-/** Asserts the database has the migrated schema with no content, identity or dropped tables. */
-export function expectEmptySchema(db: SusaninDatabase): void {
-	const tables = db
+/** Names every user table in the database, excluding SQLite's internal tables. */
+export function tableNames(db: SusaninDatabase): string[] {
+	return db
 		.all<{ name: string }>(
 			sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
 		)
 		.map((row) => row.name);
+}
+
+/** Column names of one table in stored order. */
+export function columnNames(db: SusaninDatabase, table: string): string[] {
+	return db
+		.all<{ name: string }>(sql`PRAGMA table_info(${sql.identifier(table)})`)
+		.map((column) => column.name);
+}
+
+/** Asserts the database has the migrated schema with no content, identity or dropped tables. */
+export function expectEmptySchema(db: SusaninDatabase): void {
+	const tables = tableNames(db);
 	expect(tables).toContain('__drizzle_migrations');
 	expect(tables).not.toContain('groups');
 	expect(tables).not.toContain('group_sections');
@@ -251,10 +263,7 @@ export function expectEmptySchema(db: SusaninDatabase): void {
 		expect(row?.count, `${table} should be empty`).toBe(0);
 	}
 
-	const accountColumns = db
-		.all<{ name: string }>(sql`PRAGMA table_info(accounts)`)
-		.map((column) => column.name);
-	expect(accountColumns).not.toContain('group_name');
+	expect(columnNames(db, 'accounts')).not.toContain('group_name');
 }
 
 /** Every content and identity row, for asserting a database is untouched. */

@@ -14,6 +14,7 @@ import {
 	provisionWalkedState,
 	runCli,
 	snapshotOf,
+	tableNames,
 	tempDir as makeTempDir
 } from './cli-helpers';
 import { expectEmptySchemaStateIsRunnable } from './helpers';
@@ -36,11 +37,11 @@ function runInit(
 /** Names every user table SQLite currently stores, excluding its internal tables. */
 function userTables(file: string): string[] {
 	const { db, close } = openDatabase(file);
-	const rows = db.all<{ name: string }>(
-		sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
-	);
-	close();
-	return rows.map((row) => row.name);
+	try {
+		return tableNames(db);
+	} finally {
+		close();
+	}
 }
 
 describe('the init flag contract', () => {
