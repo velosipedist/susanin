@@ -3,10 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { AdminPeopleResponse } from '@susanin/shared';
 import { accounts, topics } from '../src/db/schema';
 import { writeTopicFieldStates } from '../src/store/field-states';
-import { createTestApi, onboardLearner, signIn, type TestApi } from './helpers';
+import {
+	cookieForLearner,
+	createTestApi,
+	onboardLearner,
+	signIn,
+	type TestApi
+} from './helpers';
 
 const ADMIN_TELEGRAM_ID = 9001;
-const LEARNER_TELEGRAM_ID = 9002;
 
 function put(
 	api: TestApi,
@@ -22,16 +27,7 @@ function put(
 }
 
 async function adminSession(api: TestApi): Promise<string> {
-	await onboardLearner(api, {
-		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko',
-		group: 'A'
-	});
-	const { cookie } = await signIn(api, {
-		telegramId: ADMIN_TELEGRAM_ID,
-		firstName: 'Niko'
-	});
-	return cookie;
+	return cookieForLearner(api, ADMIN_TELEGRAM_ID, 'A', 'Niko');
 }
 
 async function readPeople(api: TestApi, cookie: string): Promise<AdminPeopleResponse> {
@@ -131,22 +127,10 @@ describe('admin people list over HTTP', () => {
 });
 
 describe('admin rights over HTTP', () => {
-	async function learnerSession(
-		api: TestApi,
-		input: { telegramId?: number; firstName?: string } = {}
-	): Promise<string> {
-		const telegramId = input.telegramId ?? LEARNER_TELEGRAM_ID;
-		const firstName = input.firstName ?? 'Mei';
-
-		await onboardLearner(api, { telegramId, firstName, group: 'B' });
-		const { cookie } = await signIn(api, { telegramId, firstName });
-		return cookie;
-	}
-
 	it('promotes and demotes an account, enforcing the change on the next request', async () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] });
 		const cookie = await adminSession(api);
-		const learner = await learnerSession(api, { telegramId: 9006 });
+		const learner = await cookieForLearner(api, 9006);
 
 		const refused = await api.app.request('/api/admin/people', { headers: { cookie: learner } });
 		expect(refused.status).toBe(403);
@@ -206,7 +190,7 @@ describe('admin rights over HTTP', () => {
 	it('refuses a non-admin every remaining people route', async () => {
 		const api = createTestApi({ adminIds: [ADMIN_TELEGRAM_ID] });
 		await adminSession(api);
-		const learner = await learnerSession(api, { telegramId: 9007 });
+		const learner = await cookieForLearner(api, 9007);
 
 		const attempts = await Promise.all([
 			api.app.request('/api/admin/people', { headers: { cookie: learner } }),

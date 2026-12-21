@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
-	import {
-		type AdminSectionDraft,
-		type AdminSectionOrderResponse,
-		type AdminSectionSaveResponse
+	import type {
+		AdminSectionDraft,
+		AdminSectionOrderResponse,
+		AdminSectionSaveResponse
 	} from '@susanin/shared';
 	import { parseRouteId, putApi, request } from '../../../lib/api';
 	import { sideLabel } from '../../../lib/sides';

@@ -27,21 +27,14 @@
 	}
 
 	async function toggleAdmin(person: AdminPerson): Promise<void> {
-		await updatePeople(
-			`/api/admin/accounts/${person.telegramId}/admin`,
-			{ isAdmin: !person.isAdmin },
-			`Could not change admin rights for ${person.displayName}. Try again.`
-		);
-	}
-
-	/** Sends one account change and replaces the list with the server's response. */
-	async function updatePeople(path: string, body: unknown, failureMessage: string): Promise<void> {
 		const current = view;
 		if (current.status !== 'ready') return;
 
-		const response = await putApi(path, body);
+		const response = await putApi(`/api/admin/accounts/${person.telegramId}/admin`, {
+			isAdmin: !person.isAdmin
+		});
 		if (!response || !response.ok) {
-			actionMessage = failureMessage;
+			actionMessage = `Could not change admin rights for ${person.displayName}. Try again.`;
 			return;
 		}
 
