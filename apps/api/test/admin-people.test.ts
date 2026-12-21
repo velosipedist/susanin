@@ -53,11 +53,6 @@ describe('admin people list over HTTP', () => {
 		const cookie = await adminSession(api);
 		await onboardLearner(api, { telegramId: 9004, firstName: 'Mei' });
 		await onboardLearner(api, { telegramId: 9008, firstName: 'Una' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 9008))
-			.run();
 
 		const learner = api.db
 			.select({ id: accounts.id })

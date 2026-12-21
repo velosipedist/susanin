@@ -83,7 +83,8 @@ function countFilledSections(db: SusaninDatabase): number {
 	return row?.count ?? 0;
 }
 
-export function loadHome(
+/** One account's payload shared by the home and all-sections routes. */
+function loadAccountProgress(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string }
 ): HomeResponse {
@@ -94,14 +95,17 @@ export function loadHome(
 	};
 }
 
+export function loadHome(
+	db: SusaninDatabase,
+	account: { id: number; displayName: string }
+): HomeResponse {
+	return loadAccountProgress(db, account);
+}
+
 /** Every filled section in route order for one account. */
 export function loadSectionList(
 	db: SusaninDatabase,
 	account: { id: number; displayName: string }
 ): SectionListResponse {
-	return {
-		account: { firstName: account.displayName },
-		sections: accumulateProgress(loadProgressRows(db, account.id)),
-		totalSections: countFilledSections(db)
-	};
+	return loadAccountProgress(db, account);
 }

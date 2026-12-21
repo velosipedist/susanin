@@ -195,11 +195,6 @@ describe('admin Learners home list over HTTP', () => {
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		await onboardLearner(api, { telegramId: 8703, firstName: 'Arjun' });
 		await onboardLearner(api, { telegramId: 8704, firstName: 'Una' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8704))
-			.run();
 
 		const list = await readLearnerList(api, cookie);
 
@@ -351,11 +346,6 @@ describe('admin learner summary over HTTP', () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: 8704, firstName: 'Una' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8704))
-			.run();
 
 		const ungrouped = await readSummary(api, cookie, 8704);
 		expect(ungrouped.learner).toEqual({ telegramId: 8704, displayName: 'Una' });

@@ -547,11 +547,6 @@ describe('admin Quiz detail learner roster', () => {
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		await onboardLearner(api, { telegramId: 8603, firstName: 'Arjun' });
 		await onboardLearner(api, { telegramId: 8604, firstName: 'Una' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8604))
-			.run();
 
 		const detail = await readDetail(api, cookie);
 
@@ -1150,11 +1145,6 @@ describe("one learner's Quiz stats detail over HTTP", () => {
 		const cookie = await adminCookie(api);
 		await onboardLearner(api, { telegramId: LEARNER_TELEGRAM_ID, firstName: 'Mei' });
 		await onboardLearner(api, { telegramId: 8603, firstName: 'Una' });
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, 8603))
-			.run();
 
 		const ungrouped = await learnerDetail(api, cookie, 8603);
 		expect(ungrouped.learner).toEqual({ telegramId: 8603, displayName: 'Una' });

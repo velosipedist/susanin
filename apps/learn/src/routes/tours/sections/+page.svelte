@@ -44,9 +44,7 @@
 					href={resolve(`/tours?section=${row.number}`)}
 					aria-label="Train section {row.number}, {row.name}"
 				>
-					<span class="section-number">
-						{row.number}
-					</span>
+					<span class="section-number">{row.number}</span>
 					<span class="section-body">
 						<span class="section-line">
 							<span class="section-name">{row.name}</span>

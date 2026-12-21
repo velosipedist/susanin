@@ -8,7 +8,7 @@ import type {
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
-import { accounts, topicFields, topics } from '../src/db/schema';
+import { topicFields, topics } from '../src/db/schema';
 import {
 	createTestApi,
 	extractCookie,
@@ -162,11 +162,6 @@ describe('admin sign-in over HTTP', () => {
 			telegramId: ADMIN_TELEGRAM_ID,
 			firstName: 'Niko'
 		});
-		api.db
-			.update(accounts)
-			.set({ groupName: null })
-			.where(eq(accounts.telegramId, ADMIN_TELEGRAM_ID))
-			.run();
 
 		const started = await startAdminLogin(api);
 		const callback = await completeAdminLogin(api, {

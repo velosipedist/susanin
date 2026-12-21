@@ -171,7 +171,7 @@ export async function getHome(api: TestApi, cookie: string): Promise<Response> {
 }
 
 /**
- * Asserts a schema-only database is runnable through the real HTTP seam:
+ * Asserts a Groups-only database is runnable through the real HTTP seam:
  * Onboarding completes without any Group membership, home is empty and a run
  * serves no cards.
  */

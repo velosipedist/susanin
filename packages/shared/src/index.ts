@@ -96,14 +96,17 @@ export function isQuizRunStatus(value: unknown): value is QuizRunStatus {
 	return isOneOf(QUIZ_RUN_STATUSES, value);
 }
 
+export const TOUR_RUN_KINDS = ['learn-new', 'repeat-gaps'] as const;
+
+export type TourRunKind = (typeof TOUR_RUN_KINDS)[number];
+
 /** How a run was started: the whole Tour, its gaps, or one section on its own. */
-export const RUN_KINDS = ['learn-new', 'repeat-gaps', 'section'] as const;
+export const RUN_KINDS = [...TOUR_RUN_KINDS, 'section'] as const;
 
 export type RunKind = (typeof RUN_KINDS)[number];
-export type TourRunKind = Exclude<RunKind, 'section'>;
 
 export function isTourRunKind(value: unknown): value is TourRunKind {
-	return isOneOf(RUN_KINDS, value) && value !== 'section';
+	return isOneOf(TOUR_RUN_KINDS, value);
 }
 
 /** One card in a flat run, carrying the section it belongs to. */
@@ -517,15 +520,8 @@ export type HomeResponse = {
 	totalSections: number;
 };
 
-/** Every filled section in route order for one account. */
-export type SectionListResponse = {
-	account: {
-		firstName: string;
-	};
-	sections: SectionProgress[];
-	/** How many sections have at least one authored, applicable field. */
-	totalSections: number;
-};
+/** The all-sections list shares the home response shape. */
+export type SectionListResponse = HomeResponse;
 
 /** An account as the admin app sees it. Admin rights may be granted by env or in-app. */
 export type AdminAccount = {

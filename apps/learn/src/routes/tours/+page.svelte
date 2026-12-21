@@ -14,9 +14,9 @@
 	} from '@susanin/shared';
 	import {
 		loadHomeForSession,
-		loadTourRun,
 		loadLearnerHome,
 		loadSectionRun,
+		loadTourRun,
 		saveTopicProgress,
 		type HomeResult
 	} from '#lib/api';

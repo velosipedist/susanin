@@ -24,13 +24,7 @@ import {
 } from '../src/db/schema';
 import { parseQuiz } from '../src/quiz/format';
 import { persistQuiz } from '../src/quiz/persist';
-import {
-	cookieForLearner,
-	createTestApi,
-	onboardLearner,
-	signIn,
-	type TestApi
-} from './helpers';
+import { cookieForLearner, createTestApi, signIn, type TestApi } from './helpers';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/quiz.yaml', import.meta.url));
 
@@ -625,15 +619,7 @@ describe('Quiz list over HTTP', () => {
 		expect(notOnboarded.response.status).toBe(403);
 		expect(await notOnboarded.response.json()).toEqual({ error: 'onboarding-required' });
 
-		await onboardLearner(api, { telegramId: 8311, firstName: 'Mei' });
-		const { cookie } = await signIn(api, { telegramId: 8311, firstName: 'Mei' });
-		const account = api.db
-			.select({ groupName: accounts.groupName })
-			.from(accounts)
-			.where(eq(accounts.telegramId, 8311))
-			.get();
-		expect(account?.groupName).toBeNull();
-
+		const cookie = await cookieForLearner(api, 8311);
 		const quizzesResponse = await api.app.request('/api/quizzes', { headers: { cookie } });
 		const homeResponse = await api.app.request('/api/home', { headers: { cookie } });
 		expect(quizzesResponse.status).toBe(200);

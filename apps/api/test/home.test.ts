@@ -58,20 +58,9 @@ describe('home over HTTP', () => {
 
 	it('serves every filled section to an account with no Group membership', async () => {
 		const api = createTestApi();
-		await onboardLearner(api, { telegramId: 7002, firstName: 'Mei' });
-		const { cookie } = await signIn(api, { telegramId: 7002, firstName: 'Mei' });
 
-		const account = api.db
-			.select({ groupName: accounts.groupName })
-			.from(accounts)
-			.where(eq(accounts.telegramId, 7002))
-			.get();
-		expect(account?.groupName).toBeNull();
+		const home = await homeFor(api, 7002);
 
-		const response = await getHome(api, cookie);
-		const home = (await response.json()) as HomeResponse;
-
-		expect(response.status).toBe(200);
 		expect(home.account).toEqual({ firstName: 'Mei' });
 		expect('group' in home.account).toBe(false);
 		expect(home.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5]);
