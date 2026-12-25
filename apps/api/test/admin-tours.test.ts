@@ -327,6 +327,80 @@ describe('admin Tour detail and hidden Tours', () => {
 		api.close();
 	});
 
+	it('sets Admin-touched on hidden Tours through save, no-op save and reorder per Tour', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		persistHiddenTour(api, 'HIDDEN-EDIT', 'Hidden Edit');
+		persistHiddenTour(api, 'HIDDEN-NOOP', 'Hidden Noop');
+		persistHiddenTour(api, 'HIDDEN-ORDER', 'Hidden Order');
+		persistHiddenTour(api, 'HIDDEN-UNTOUCHED', 'Hidden Untouched');
+
+		async function flags(): Promise<Map<string, boolean>> {
+			const response = await api.app.request('/api/admin/tours', { headers: { cookie } });
+			expect(response.status).toBe(200);
+			const body = (await response.json()) as AdminTourListResponse;
+			return new Map(body.tours.map((tour) => [tour.alias, tour.adminTouched]));
+		}
+
+		async function hiddenDraft(alias: string): Promise<AdminSectionDraft> {
+			const response = await api.app.request(`/api/admin/tours/${alias}/sections/1`, {
+				headers: { cookie }
+			});
+			expect(response.status).toBe(200);
+			return (await response.json()) as AdminSectionDraft;
+		}
+
+		async function putDraft(alias: string, draft: AdminSectionDraft): Promise<Response> {
+			return api.app.request(`/api/admin/tours/${alias}/sections/1`, {
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ name: draft.section.name, topics: draft.topics })
+			});
+		}
+
+		const initial = await flags();
+		expect(initial.get('HIDDEN-EDIT')).toBe(false);
+		expect(initial.get('HIDDEN-NOOP')).toBe(false);
+		expect(initial.get('HIDDEN-ORDER')).toBe(false);
+		expect(initial.get('HIDDEN-UNTOUCHED')).toBe(false);
+
+		const edited = await hiddenDraft('HIDDEN-EDIT');
+		edited.section.name = 'Edited hidden Section';
+		edited.topics[0].milestones[0].fields[0].text = 'Authored hidden fact.';
+		expect((await putDraft('HIDDEN-EDIT', edited)).status).toBe(200);
+
+		const noop = await hiddenDraft('HIDDEN-NOOP');
+		const preview = await api.app.request('/api/admin/tours/HIDDEN-NOOP/sections/1/review', {
+			method: 'POST',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ name: noop.section.name, topics: noop.topics })
+		});
+		expect(preview.status).toBe(200);
+		expect((await flags()).get('HIDDEN-NOOP')).toBe(false);
+		expect((await putDraft('HIDDEN-NOOP', noop)).status).toBe(200);
+
+		const ordered = await hiddenDraft('HIDDEN-ORDER');
+		const orderResponse = await api.app.request(
+			'/api/admin/tours/HIDDEN-ORDER/sections/1/order',
+			{
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({
+					topicIds: ordered.topics.map((topic) => topic.id).reverse()
+				})
+			}
+		);
+		expect(orderResponse.status).toBe(200);
+
+		const final = await flags();
+		expect(final.get('HIDDEN-EDIT')).toBe(true);
+		expect(final.get('HIDDEN-NOOP')).toBe(true);
+		expect(final.get('HIDDEN-ORDER')).toBe(true);
+		expect(final.get('HIDDEN-UNTOUCHED')).toBe(false);
+		expect(final.get('HARTCO-2026')).toBe(false);
+		api.close();
+	});
+
 	it('keeps section content, topic lookup, save, reorder and progress scoped to one Tour', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);

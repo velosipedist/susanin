@@ -8,6 +8,7 @@ import {
 	type AdminSectionDraft,
 	type AdminSectionReview,
 	type AdminSectionSaveResponse,
+	type AdminTourListResponse,
 	type HomeResponse,
 	type SectionRun
 } from '@susanin/shared';
@@ -53,6 +54,12 @@ async function draftFor(api: TestApi, cookie: string, section = 1): Promise<Admi
 
 function bodyFor(draft: AdminSectionDraft) {
 	return { name: draft.section.name, topics: draft.topics };
+}
+
+async function adminTours(api: TestApi, cookie: string): Promise<AdminTourListResponse> {
+	const response = await api.app.request('/api/admin/tours', { headers: { cookie } });
+	expect(response.status).toBe(200);
+	return (await response.json()) as AdminTourListResponse;
 }
 
 async function review(
@@ -753,26 +760,95 @@ describe('choosing Keep or Reset after a refused save', () => {
 });
 
 describe('marking a Tour Admin-touched', () => {
-	it('sets the flag on a successful save or reorder even when nothing changed, but not on review', async () => {
+	function adminTouched(api: TestApi): boolean | undefined {
+		return api.db
+			.select({ adminTouched: tours.adminTouched })
+			.from(tours)
+			.where(eq(tours.id, tourIdFor(api)))
+			.get()?.adminTouched;
+	}
+
+	async function expectAdminTouched(
+		api: TestApi,
+		cookie: string,
+		expected: boolean
+	): Promise<void> {
+		expect(adminTouched(api)).toBe(expected);
+		const list = await adminTours(api, cookie);
+		expect(list.tours.find((tour) => tour.alias === 'HARTCO-2026')?.adminTouched).toBe(
+			expected
+		);
+	}
+
+	it('sets the flag on a Section draft save that changes Section content', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		await expectAdminTouched(api, cookie, false);
+
+		draft.section.name = 'Renamed section';
+		const response = await save(api, cookie, 1, draft);
+		expect(response.status).toBe(200);
+		await expectAdminTouched(api, cookie, true);
+		api.close();
+	});
+
+	it('sets the flag on a Topic edit', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		await expectAdminTouched(api, cookie, false);
+
+		draft.topics[0].name = 'Renamed topic';
+		const response = await save(api, cookie, 1, draft);
+		expect(response.status).toBe(200);
+		await expectAdminTouched(api, cookie, true);
+		api.close();
+	});
+
+	it('sets the flag on a Milestone edit', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		await expectAdminTouched(api, cookie, false);
+
+		const milestone = milestoneOf(draft.topics[0]);
+		milestone.name = 'Renamed milestone';
+		milestone.fields[0].text = 'Corrected milestone fact.';
+		const response = await save(api, cookie, 1, draft);
+		expect(response.status).toBe(200);
+		await expectAdminTouched(api, cookie, true);
+		api.close();
+	});
+
+	it('sets the flag on a Topic reorder', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		await expectAdminTouched(api, cookie, false);
+
+		const orderResponse = await api.app.request(
+			'/api/admin/tours/HARTCO-2026/sections/1/order',
+			{
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ topicIds: draft.topics.map((topic) => topic.id).reverse() })
+			}
+		);
+		expect(orderResponse.status).toBe(200);
+		await expectAdminTouched(api, cookie, true);
+		api.close();
+	});
+
+	it('sets the flag on a no-op save and a no-op reorder', async () => {
 		const api = createAdminApi();
 		const cookie = await adminCookie(api);
 		const draft = await draftFor(api, cookie);
 		const tourId = tourIdFor(api);
-		const adminTouched = () =>
-			api.db
-				.select({ adminTouched: tours.adminTouched })
-				.from(tours)
-				.where(eq(tours.id, tourId))
-				.get()?.adminTouched;
-
-		expect(adminTouched()).toBe(false);
-		const preview = await review(api, cookie, 1, draft);
-		expect(preview.status).toBe(200);
-		expect(adminTouched()).toBe(false);
 
 		const response = await save(api, cookie, 1, draft);
 		expect(response.status).toBe(200);
-		expect(adminTouched()).toBe(true);
+		await expectAdminTouched(api, cookie, true);
 
 		api.db.update(tours).set({ adminTouched: false }).where(eq(tours.id, tourId)).run();
 		const orderResponse = await api.app.request(
@@ -784,7 +860,94 @@ describe('marking a Tour Admin-touched', () => {
 			}
 		);
 		expect(orderResponse.status).toBe(200);
-		expect(adminTouched()).toBe(true);
+		await expectAdminTouched(api, cookie, true);
+		api.close();
+	});
+
+	it('does not set the flag on review-only requests', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		draft.topics[0].milestones[0].fields[0].text = 'Only in the reviewed draft';
+
+		const preview = await review(api, cookie, 1, draft);
+		expect(preview.status).toBe(200);
+		await expectAdminTouched(api, cookie, false);
+
+		const invalid = structuredClone(draft);
+		invalid.topics[0].milestones[0].fields.pop();
+		const rejected = await review(api, cookie, 1, invalid);
+		expect(rejected.status).toBe(400);
+		await expectAdminTouched(api, cookie, false);
+		api.close();
+	});
+
+	it('does not set the flag on rejected saves or reorders', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const original = await draftFor(api, cookie);
+
+		const missingField = structuredClone(original);
+		missingField.topics[0].milestones[0].fields.pop();
+		expect((await save(api, cookie, 1, missingField)).status).toBe(400);
+
+		const missingTopic = structuredClone(original);
+		missingTopic.topics.pop();
+		expect((await save(api, cookie, 1, missingTopic)).status).toBe(400);
+
+		expect((await save(api, cookie, 999, original)).status).toBe(404);
+
+		const invalidReset = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
+			method: 'PUT',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ ...bodyFor(original), resetProgress: 'yes' })
+		});
+		expect(invalidReset.status).toBe(400);
+
+		const badOrder = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1/order', {
+			method: 'PUT',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ topicIds: [original.topics[0].id, original.topics[0].id] })
+		});
+		expect(badOrder.status).toBe(400);
+
+		const malformedOrder = await api.app.request(
+			'/api/admin/tours/HARTCO-2026/sections/1/order',
+			{
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ topicIds: 'all' })
+			}
+		);
+		expect(malformedOrder.status).toBe(400);
+
+		const learner = await cookieForLearner(api, LEARNER_ONE);
+		const nonAdmin = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1', {
+			method: 'PUT',
+			headers: { cookie: learner, 'content-type': 'application/json' },
+			body: JSON.stringify(bodyFor(original))
+		});
+		expect(nonAdmin.status).toBe(403);
+
+		await expectAdminTouched(api, cookie, false);
+		expect(await draftFor(api, cookie)).toEqual(original);
+		api.close();
+	});
+
+	it('does not set the flag when a save is refused because progress is affected', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const draft = await draftFor(api, cookie);
+		const first = draft.topics[0];
+		const firstMilestone = milestoneOf(first);
+
+		const learner = await cookieForLearner(api, LEARNER_ONE);
+		await gradeTopic(api, learner, first.id);
+		firstMilestone.fields[0].text = `${firstMilestone.fields[0].text} corrected`;
+
+		const response = await save(api, cookie, 1, draft);
+		expect(response.status).toBe(409);
+		await expectAdminTouched(api, cookie, false);
 		api.close();
 	});
 });
