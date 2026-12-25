@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	ContentFormatError,
-	parseContent,
-	parseLegacyContent
-} from '../src/content';
+import { ContentFormatError, parseContent } from '../src/content';
 
 const HEADER = 'tour_alias: HARTCO-2026\nname: HARTCO-2026\n';
 const parse = (body: string) => parseContent(`${HEADER}sections:\n${body}`);
@@ -141,31 +137,5 @@ describe('the Content-file schema', () => {
 			ContentFormatError
 		);
 		expect(() => parseContent('sections: [')).toThrow(/YAML syntax error/);
-	});
-
-	it('legacy parsing defaults a missing header to HARTCO-2026 and drops group keys', () => {
-		const content = parseLegacyContent(
-			[
-				'sections:',
-				'  - number: 1',
-				'    name: One',
-				'    group: A',
-				'    topics: []',
-				''
-			].join('\n')
-		);
-
-		expect(content.tour_alias).toBe('HARTCO-2026');
-		expect(content.name).toBe('HARTCO-2026');
-		expect(content.sections).toEqual([{ number: 1, name: 'One', topics: [] }]);
-	});
-
-	it('legacy parsing keeps a present header strict and rejects other unknown keys', () => {
-		expect(() =>
-			parseLegacyContent('tour_alias: bad--alias\nname: Tour\nsections: []\n')
-		).toThrow(ContentFormatError);
-		expect(() =>
-			parseLegacyContent('tour_alias: HARTCO-2026\nname: Tour\nextra: value\nsections: []\n')
-		).toThrow(ContentFormatError);
 	});
 });

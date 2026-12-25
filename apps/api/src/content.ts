@@ -31,10 +31,6 @@ export type ContentFile = ContentHeader & {
 	sections: ContentSection[];
 };
 
-/** The fixed Tour that legacy Content files and pre-Tour databases adopt. */
-export const LEGACY_TOUR_ALIAS = 'HARTCO-2026';
-export const LEGACY_TOUR_NAME = 'HARTCO-2026';
-
 /**
  * The Milestone name used when existing Topic Fields move into Milestone storage
  * and when legacy single-card Content is persisted. Migration SQL backfills this
@@ -68,14 +64,6 @@ export class ContentFormatError extends Error {
 	}
 }
 
-/** A Tour header flag is missing, invalid or mismatched; nothing may be written. */
-export class ContentHeaderError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = 'ContentHeaderError';
-	}
-}
-
 /**
  * A field entry distinguishes unwritten text from Marked not applicable with an
  * explicit flag. An omitted key, a null entry, an empty mapping and empty text
@@ -104,20 +92,8 @@ const topicSchema = z.strictObject({
 	fields: fieldsSchema.optional()
 });
 
-/** The generic Section-number bound shared by the Content file, Brief and Syllabus parsers. */
+/** The Section-number bound shared by the Content file and validation. */
 export const MAX_SECTION_NUMBER = 999;
-
-/**
- * Parses a Section number written in a Brief heading or Syllabus row, applying
- * the Content file's bound so every document accepts the same range. Returns
- * null for anything that is not an integer from 1 through MAX_SECTION_NUMBER.
- */
-export function parseSectionNumber(token: string): number | null {
-	const trimmed = token.trim();
-	if (!/^\d+$/.test(trimmed)) return null;
-	const number = Number(trimmed);
-	return Number.isInteger(number) && number >= 1 && number <= MAX_SECTION_NUMBER ? number : null;
-}
 
 const sectionSchema = z.strictObject({
 	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),
@@ -157,30 +133,11 @@ const contentFileSchema = z
 
 /**
  * Parses and validates the single YAML content file. Topic position is its
- * array order; a Side is null when the Syllabus does not name the topic. Every
- * topic leaves with all six fields materialised so persist writes each one.
+ * array order; an omitted Side is null. Every topic leaves with all six fields
+ * materialised so persist writes each one.
  */
 export function parseContent(text: string): ContentFile {
 	return validateContent(parseYaml(text));
-}
-
-/**
- * Reads an existing Content file for `tour:parse:topics`. Legacy files may
- * still carry section-level `group:` keys and lack a Tour header; groups are
- * dropped and a missing header defaults to HARTCO-2026 before strict validation
- * so rewriting the file migrates it. Every other unknown key stays an error.
- */
-export function parseLegacyContent(text: string): ContentFile {
-	return validateContent(withLegacyTourHeader(stripLegacySectionGroups(parseYaml(text))));
-}
-
-/** Validates Tour header values supplied to `tour:parse:topics`. */
-export function validateContentHeader(input: ContentHeader): ContentHeader {
-	const result = contentHeaderSchema.safeParse(input);
-	if (!result.success) {
-		throw new ContentHeaderError(formatIssues(result.error));
-	}
-	return { tour_alias: result.data.tour_alias, name: result.data.name };
 }
 
 /** Decodes YAML syntax errors into the Content format error type. */
@@ -217,32 +174,6 @@ function formatIssues(error: z.ZodError): string {
 	return error.issues
 		.map((issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`)
 		.join('\n');
-}
-
-/** Removes legacy section-level `group:` keys while leaving everything else intact. */
-function stripLegacySectionGroups(raw: unknown): unknown {
-	if (!isRecord(raw) || !Array.isArray(raw.sections)) return raw;
-	return {
-		...raw,
-		sections: raw.sections.map((section) => {
-			if (!isRecord(section) || !('group' in section)) return section;
-			const { group: _legacyGroup, ...withoutGroup } = section;
-			return withoutGroup;
-		})
-	};
-}
-
-/** Defaults each missing legacy header key to HARTCO-2026; present keys stay strict. */
-function withLegacyTourHeader(raw: unknown): unknown {
-	if (!isRecord(raw)) return raw;
-	const migrated: Record<string, unknown> = { ...raw };
-	if (!('tour_alias' in raw)) migrated.tour_alias = LEGACY_TOUR_ALIAS;
-	if (!('name' in raw)) migrated.name = LEGACY_TOUR_NAME;
-	return migrated;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Normalises one validated section. */

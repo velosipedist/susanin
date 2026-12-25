@@ -39,7 +39,7 @@ export function contentReport(content: ContentFile): ContentReport {
 }
 
 /** The past-tense verb a content command prefixes its report with. */
-export type ContentReportVerb = 'Parsed' | 'Persisted';
+export type ContentReportVerb = 'Persisted';
 
 /** The two report lines every content command shares, prefixed by its verb. */
 export function formatContentReport(report: ContentReport, verb: ContentReportVerb): string {

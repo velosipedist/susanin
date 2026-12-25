@@ -36,7 +36,7 @@ sections:
           who:
             notApplicable: true
           how: {}
-      # Side unset: the example Syllabus does not name this topic.
+      # Side unset: the example Content file does not name this topic's side.
       - name: Unnamed Statue
         fields:
           what:

@@ -33,7 +33,8 @@ network. Dev never prompts. On prod it names the Tour and shows the exact
 progress and content counts it will destroy or replace, and requires typing
 "prod"; any other answer or EOF aborts nonzero with nothing written. There is
 no admin-touched guard and no Tour delete command. Real content stays in
-gitignored _local/; the YAML shape is specified in docs/content-format.md.`;
+gitignored _local/. The Content YAML is validated against the shape specified
+in docs/content-format.md before anything is written.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Content');
@@ -57,17 +58,12 @@ async function main(argv: string[]): Promise<void> {
 		} else {
 			reportInvalidContent(options.filePath, loaded.error);
 		}
-		console.error('');
 		console.error(
-			formatPipelineChecklist({
-				completed: ['db-init'],
-				current: 'persist',
-				missing: {
-					step: 'parse-topics',
-					detail: `the Content file at ${options.filePath} is ${loaded.status}`
-				}
-			})
+			'Validate the Content YAML against docs/content-format.md, then run ' +
+				`pnpm tour:persist --${options.instance} --file ${options.filePath}.`
 		);
+		console.error('');
+		console.error(formatPipelineChecklist({ completed: ['db-init'], current: 'persist' }));
 		process.exitCode = 1;
 		return;
 	}
@@ -89,9 +85,7 @@ async function main(argv: string[]): Promise<void> {
 		const report = persistContent({ db, content: loaded.content });
 		console.log(formatPersistReport(report));
 		console.log('');
-		console.log(
-			formatPipelineChecklist({ completed: ['db-init', 'parse-topics', 'persist'] })
-		);
+		console.log(formatPipelineChecklist({ completed: ['db-init', 'persist'] }));
 	} finally {
 		close();
 	}

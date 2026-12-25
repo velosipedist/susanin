@@ -10,8 +10,7 @@ provisioning and Groups are removed. `db:init` applies schema and migrations
 only with no seed rows, readiness checks the schema only, and `db:init --wipe`
 reports and destroys data without Groups. Content files carry required Tour
 identity (`tour_alias` and `name`), `tour:persist` replaces and resets one named
-Tour only, and legacy pre-Tour databases and legacy Content reads adopt
-`HARTCO-2026`. The instance, prod-confirmation, no-startup-seeding and no-demo
+Tour only, and legacy pre-Tour databases adopt `HARTCO-2026`. The instance, prod-confirmation, no-startup-seeding and no-demo
 decisions stand; the Group references below are superseded._
 
 Every entry point that opens a database — the full-stack runner, the standalone
@@ -38,7 +37,7 @@ database is runnable: onboarding completes, scope is empty, no cards appear.
 Tour content is installed from a single content file (the
 [content-format specification](../content-format.md)) carrying sections,
 group assignments, topics, sides, all six field answers and per-field
-marked-not-applicable flags, through the four-step pipeline in ADR-0009. The
+marked-not-applicable flags, through the installation pipeline in ADR-0009. The
 file is the source of truth: `tour:persist` overwrites admin UI edits, applies
 the file's group map, deletes sections absent from the file, and resets every
 field state. Persist follows the group structure and never creates groups; when

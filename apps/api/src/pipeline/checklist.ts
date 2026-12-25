@@ -1,5 +1,5 @@
-/** The four commands that install a Tour, in dependency order. */
-export type PipelineStep = 'db-init' | 'parse-sides' | 'parse-topics' | 'persist';
+/** The commands that install a Tour, in dependency order. */
+export type PipelineStep = 'db-init' | 'persist';
 
 type StepDefinition = {
 	id: PipelineStep;
@@ -14,36 +14,14 @@ export const PIPELINE_STEPS: readonly StepDefinition[] = [
 		summary: 'database schema'
 	},
 	{
-		id: 'parse-sides',
-		command: 'pnpm tour:parse:sides --syllabus <pdf> --out <json>',
-		summary: 'Sides cache from the Syllabus PDF'
-	},
-	{
-		id: 'parse-topics',
-		command:
-			'pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>',
-		summary: 'Content file from the Brief PDF'
-	},
-	{
 		id: 'persist',
 		command: 'pnpm tour:persist --dev|--prod --file <yaml>',
-		summary: 'install the Content file'
+		summary: 'validate and install the Content YAML (docs/content-format.md)'
 	}
 ];
 
 const STEP_INDEX = new Map(PIPELINE_STEPS.map((step, index) => [step.id, index]));
 const STEP_BY_ID = new Map(PIPELINE_STEPS.map((step) => [step.id, step]));
-
-/** A missing or invalid artifact that blocks the command that needs it. */
-export class PipelinePrerequisiteError extends Error {
-	constructor(
-		readonly pipelineStep: PipelineStep,
-		message: string
-	) {
-		super(message);
-		this.name = 'PipelinePrerequisiteError';
-	}
-}
 
 export type PipelineChecklist = {
 	/** Steps the command verified as ready. */
@@ -79,10 +57,10 @@ const SUFFIXES: Record<Status, string> = {
 };
 
 /**
- * Renders the same four-step installation checklist from freshly checked
- * artifacts. Only the command's direct prerequisites are marked complete;
- * earlier steps it did not inspect stay explicitly unchecked, so the checklist
- * never claims a state that was not read from an artifact.
+ * Renders the same installation checklist from freshly checked artifacts. Only
+ * the command's direct prerequisites are marked complete; earlier steps it did
+ * not inspect stay explicitly unchecked, so the checklist never claims a state
+ * that was not read from an artifact.
  */
 export function formatPipelineChecklist(checklist: PipelineChecklist = {}): string {
 	const completed = new Set(checklist.completed ?? []);

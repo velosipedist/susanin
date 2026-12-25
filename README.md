@@ -12,7 +12,7 @@ learner Tour home reading from the database, topic cards that write a complete
 card atomically, Learn new / Repeat gaps runs across a Tour, the no-pagination
 Section list, and an entity-first admin app behind Telegram OIDC sign-in whose
 Section and Topic editor protects graded progress with a save-time Keep/Reset
-choice — plus two named database instances (`--dev` / `--prod`), the four-step
+choice — plus two named database instances (`--dev` / `--prod`), the explicit
 Tour installation pipeline, and no browser demo mode. Multiple Tours (PRD #81)
 add the Tour entity with case-sensitive Tour Alias identity, the learner Tours
 directory and Tour-scoped study routes, Tours in the admin directory with nested
@@ -103,14 +103,13 @@ start with [Installing the Tour](#installing-the-tour) and the
   `/tours/[alias]/sections` without pagination. Every row shows its number, name,
   progress bar and counts and starts the same single-section run when tapped.
   Sections with no authored content are not shown to learners.
-- Content is installed explicitly through the four-step pipeline: `db:init`
-  applies schema and migrations only (no seed rows or Tours),
-  `tour:parse:sides` and `tour:parse:topics` build the Content file, and
-  `tour:persist` replaces one named Tour's content and resets only that Tour's
-  Field States. New Content files require `tour_alias` and `name` headers and
-  explicit `--alias`/`--name` flags on creation; legacy headerless files default
-  to `HARTCO-2026` when rewritten by `tour:parse:topics`. The API itself seeds
-  nothing; admins correct content in the editor between persist runs.
+- Content is installed explicitly through the installation pipeline: `db:init`
+  applies schema and migrations only (no seed rows or Tours), the Content YAML
+  is authored and validated against [docs/content-format.md](docs/content-format.md),
+  and `tour:persist` replaces one named Tour's content and resets only that
+  Tour's Field States. Content files require `tour_alias` and `name` headers.
+  The PDF parse commands are retired. The API itself seeds nothing; admins
+  correct content in the editor between persist runs.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
@@ -414,10 +413,10 @@ The whole lifecycle is walked by hand with real Telegram — the browser demo
 mode is gone, so there is no fake-account shortcut
 ([ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md)):
 
-1. **Install.** Run the four-step pipeline against the dev instance
-   ([details](#installing-the-tour)): `pnpm db:init --dev`, then
-   `pnpm tour:parse:sides`, `pnpm tour:parse:topics --alias <alias> --name <name>`
-   and `pnpm tour:persist --dev --file <content.yaml>`
+1. **Install.** Run the installation pipeline against the dev instance
+   ([details](#installing-the-tour)): `pnpm db:init --dev`, author and validate
+   the Content YAML against [docs/content-format.md](docs/content-format.md),
+   then `pnpm tour:persist --dev --file <content.yaml>`
    ([shape](docs/content-format.md)). With a Content file the result is
    walkthrough-ready; an empty schema database is still runnable — Onboarding
    completes, the Tours directory is empty, and only Quizzes is offered.
@@ -494,12 +493,13 @@ Rating is derived from the latest completed Blind Run and is never stored.
 
 ## Installing the Tour
 
-Four commands are the only installation path, and every file argument is
-required — no command reads or writes a `_local` default. The two parse steps run
-locally, never open a database and take no instance flag; `db:init` and
-`tour:persist` each target exactly one instance. Each Content file carries the
-required top-level `tour_alias` and `name` header and installs one named Tour.
-The file shapes and every rerun rule are specified in
+`db:init` and `tour:persist` are the only installation commands, and every file
+argument is required — no command reads or writes a `_local` default. Both target
+exactly one instance. The PDF parse commands are retired: the Content YAML is
+authored and validated against [docs/content-format.md](docs/content-format.md)
+before persistence. Each Content file carries the required top-level
+`tour_alias` and `name` header and installs one named Tour. The file shape and
+every rerun rule are specified in
 [docs/content-format.md](docs/content-format.md).
 
 ### 1. Provision schema: `db:init`
@@ -527,72 +527,20 @@ shows exact destruction counts (Accounts, Field States, invite attempts, Tours,
 Sections, Topics, Fields) and requires typing `prod`. A wrong answer or EOF
 aborts nonzero with nothing touched and never creates the file.
 
-### 2. Parse the Syllabus: `tour:parse:sides`
+### 2. Author and validate the Content YAML
 
-```sh
-pnpm tour:parse:sides --syllabus path/to/syllabus.pdf --out path/to/sides.json
-```
+Write or update the Content YAML against
+[docs/content-format.md](docs/content-format.md). The committed example
+[`apps/api/test/fixtures/content.yaml`](apps/api/test/fixtures/content.yaml)
+shows the shape. `tour:persist` validates the whole file before writing and
+refuses a missing Tour header, an invalid Tour Alias or display name, a legacy
+`group:` key, or any unknown key; it writes nothing when validation fails. A
+missing or invalid file prints the validation error and points back at
+[docs/content-format.md](docs/content-format.md) and `tour:persist`. The
+copyrighted research documents stay gitignored; nothing else is required on the
+server.
 
-The Syllabus table gives each Topic its Side. The row number is the Section, the
-vertical rulings give the column boundaries, and each numbered commentary item is
-assigned left, supplementary or right by its x-position; sub-bullets and
-continuation lines are excluded. The flat cache (`<section>.<item>` → side or
-null) is hand-editable. An existing cache is left untouched unless `--force` is
-passed, so corrections survive an accidental rerun. This step is identity-free
-and file-only: it writes no Tour header and never opens a database.
-
-### 3. Parse the Brief: `tour:parse:topics`
-
-```sh
-pnpm tour:parse:topics \
-  --brief path/to/brief.pdf \
-  --sides path/to/sides.json \
-  --out path/to/content.yaml \
-  --alias <alias> \
-  --name <name>
-```
-
-This performs Extraction. It detects Sections from standalone `Section N – name`
-lines and Topics from underlined headings, takes every Side from the Sides cache,
-authors the six Fields per new Topic with one sequential DeepSeek call each, and
-writes the Content file — the durable Field cache and the only persist input.
-A new output requires both `--alias` and `--name` with no defaults; the alias
-must satisfy the Tour Alias rules (2–64 ASCII letters, digits or single internal
-hyphens, starting and ending alphanumeric) and `--name` is trimmed non-empty up
-to 200 characters. On an existing file the stored header is preserved, and any
-supplied `--alias` or `--name` must match it exactly (including case) or the
-command errors without writing. A legacy file without a header defaults each
-missing key to `HARTCO-2026`; legacy section-level `group:` keys are dropped
-when it is rewritten, while strict `tour:persist` rejects a missing header and
-any `group:` key. Existing Topics under the same Section number and name keep
-their authored Fields, so a rerun spends no model calls;
-`--force-regenerate-fields` re-authors them. Every Side is re-derived from the
-cache on every run. The file is merged, never replaced: Sections and Topics the
-Brief does not detect survive verbatim, while detected Topics keep their authored
-Fields and re-derive their Side from the cache. The file is written through a
-temporary file and atomic rename after each completed Topic, so a crash keeps
-every finished Topic and loses at most the in-flight one.
-
-Set `DEEPSEEK_API_KEY` in the root `.env` (see `.env.example`);
-`DEEPSEEK_API_BASE` defaults to the provider's public endpoint. Per-Topic
-progress goes to stderr and the final report to stdout. A long run retries HTTP
-errors, connection failures and timeouts per Topic with 2s/4s/8s backoff,
-honouring `Retry-After`; the fourth error on one Topic crashes the run. Malformed
-or whitespace-only model JSON, and any Field answer over the 500-character hard
-limit, get exactly one re-attempt; a second failure crashes immediately. On a
-crash the completed work is preserved, a stderr summary names what is missing and
-the exit code is nonzero, so a rerun picks up where it stopped.
-
-Detection handles the Brief's layout: table-of-contents leaders never become
-Sections, wrapped Section names join, front and back matter are ignored,
-multi-line underlined headings join into one Topic name, and PDF artifacts such
-as split superscripts are cleaned. A Topic the Syllabus does not name keeps its
-Side unset — distinct from supplementary — and is listed in a stderr warning so
-an admin can fix the cache. The copyrighted Brief/Syllabus PDFs stay gitignored;
-only synthetic and forged fixtures are committed under
-`apps/api/test/fixtures/pdf/`.
-
-### 4. Persist the Content file: `tour:persist`
+### 3. Persist the Content file: `tour:persist`
 
 ```sh
 pnpm tour:persist --dev --file path/to/content.yaml
@@ -610,13 +558,14 @@ Fields and Sides. Other Tours and their progress, Accounts, invite attempts,
 Quizzes, and quiz progress are kept. The file is the whole truth for that Tour:
 a partial file produces a partial Tour, and persist overwrites admin content
 edits for that Tour made since the previous persist. It is always-resetting with
-no `admin_touched` guard and no Tour delete command; strict validation refuses a
-missing header or legacy `group:` key and points at `tour:parse:topics`.
+no `admin_touched` guard and no Tour delete command; validation refuses a
+missing header or legacy `group:` key and directs the operator to Content YAML
+validation and `tour:persist`.
 
 Dev never prompts. On prod, persist names the Tour alias and display name, shows
 the exact progress and content counts for that Tour only that it will destroy or
 replace, and requires typing `prod`; any other answer or EOF aborts nonzero with
-nothing written. On success, each command prints the four-step checklist with
+nothing written. On success, each command prints the installation checklist with
 the next command; a missing prerequisite is marked with the command to run
 first.
 
@@ -717,11 +666,12 @@ DATABASE_FILE=/var/lib/susanin/susanin.db pnpm db:init --prod
 DATABASE_FILE=/var/lib/susanin/susanin.db pnpm tour:persist --prod --file /path/to/content.yaml
 ```
 
-Parse the documents locally, upload only the Content file, and keep the Sides
-cache off the server. Prepare each Content file with its required `tour_alias`
-and `name` header (a legacy headerless file can be rewritten with
-`tour:parse:topics` first). The persist prompt names the Tour, shows that Tour's
-exact counts, and requires typing `prod`; an aborted confirmation changes
+Author and validate the Content YAML locally against
+[content-format.md](docs/content-format.md) and upload only the Content file.
+Every Content file carries its required `tour_alias` and `name` header; a legacy
+headerless file must first be corrected to the current Content YAML shape. The
+persist prompt names the Tour, shows that Tour's exact counts, and requires
+typing `prod`; an aborted confirmation changes
 nothing. Without a Content file the database stays an empty schema with zero
 Tours, and Onboarding still completes. The systemd unit supplies
 `SUSANIN_INSTANCE=prod` and the same `DATABASE_FILE`, so the running API opens
@@ -833,19 +783,6 @@ directories:
   state walked through the real Onboarding routes (empty Tours directory, no Tour
   to open), and the prod typed confirmation's accept/reject/abort flows
   including an aborted first boot that never creates the file.
-- `tour:parse:sides`: cache written, overwrite refused without `--force` and
-  rewritten with it, missing or unreadable PDFs fail without writing, and no
-  database file is touched; the cache is identity-free.
-- `tour:parse:topics`: required arguments, `--alias`/`--name` required with no
-  defaults for a new file, alias/name validation, existing files preserving
-  their header and rejecting mismatched flags, legacy headerless files
-  defaulting to `HARTCO-2026` while dropping legacy section `group:` keys,
-  missing or invalid cache, the one-call-per-new-Topic DeepSeek wire contract
-  with citation stripping, existing Topics skipped and re-derived Sides,
-  `--force-regenerate-fields`, crash-safe completed work, the retry budgets,
-  and every detection edge case — TOC decoys, wrapped Section names, front and
-  back matter, multi-line underlined headings, the 3–90 character bounds,
-  duplicate Section numbers, zero-topic warnings and cleaned PDF artifacts.
 - `tour:persist`: newly created, renamed-in-place and alias-changed Tours,
   full, partial and empty replacement scoped to the named Tour, deletion of
   that Tour's absent Sections, per-Tour progress reset with other Tours,
@@ -875,9 +812,10 @@ directories:
 The learner API client tests stub fetch for the Tour-scoped paths and
 hidden/unknown not-found states; the bot tests cover invite-only onboarding
 without a retired second stage and the Open Susanin keyboard. A shared pipeline
-test asserts each command's checklist and prerequisite errors, and a retirement
-test asserts the old scripts and CLI entry points are gone while the four new
-scripts are exposed. The OIDC unit tests verify a signed `id_token` against a
+test asserts the installation checklist and prerequisite errors, and a
+retirement test asserts the retired parse and old provisioning scripts, CLI
+entry points, dependencies and fixtures are gone while the remaining scripts are
+exposed. The OIDC unit tests verify a signed `id_token` against a
 local test JWKS and reject a wrong issuer, wrong audience, expiry and a bad
 signature. All tests assert observable behaviour, not private helpers or SQL
 shapes.
@@ -885,8 +823,9 @@ shapes.
 ## Deliberately not in this build
 
 - Verified Tour content: the committed example fixture is invented, and real
-  facts arrive through the parse pipeline. The operator verifies real deployment
-  execution, command run-throughs and file uploads manually.
+  facts arrive through Content YAML authored and validated against
+  [docs/content-format.md](docs/content-format.md). The operator verifies real
+  deployment execution, command run-throughs and file uploads manually.
 - An automated E2E suite: the walkthrough above is manual.
 - Deploy automation: production deployment is manual per ADR 0004 (build off
   the VPS, rsync, Caddy + systemd). The temporary Piku instance at
@@ -912,9 +851,7 @@ shapes.
 | `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:init --dev\|--prod [--wipe]` | Apply schema and migrations only (no seed rows); `--wipe` rebuilds an empty schema from scratch |
-| `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable, identity-free Sides cache |
-| `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>` | Author one Tour's Content file from the Brief, Sides cache and DeepSeek |
-| `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the named Tour's content and reset only its Field States from the Content file |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | Validate the Content YAML and deterministically replace the named Tour's content and reset only its Field States |
 | `pnpm tour:progress:reset --dev\|--prod` | Delete every Field State for every Tour and Account in one instance while keeping content, Accounts, Quizzes and Admin-touched flags; prod shows counts and requires typing `prod` in a terminal |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers and guarding Admin-touched Quizzes behind a typed `quiz_code` confirmation |

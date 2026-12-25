@@ -8,7 +8,7 @@ sections:
     topics:                   # array order is the route order
       - name: Sample Ferry Pier
         side: left            # left | supplementary | right; null/omitted when
-                              # the Syllabus does not name the Topic
+                              # unset (deprecated compatibility metadata)
         fields:
           what:
             text: A fictional pier where the example ferry docks.
@@ -21,7 +21,7 @@ sections:
             notApplicable: true
           how:
             text: Walk the example promenade to the pier gate.
-      - name: Unnamed Statue  # no side: the Syllabus is silent
+      - name: Unnamed Statue  # no side set
         fields:
           what:
             text: A statue of an invented person.

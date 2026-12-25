@@ -13,18 +13,14 @@ import {
 } from './cli-helpers';
 
 const INIT = fileURLToPath(new URL('../src/init/cli.ts', import.meta.url));
-const SIDES = fileURLToPath(new URL('../src/sides/cli.ts', import.meta.url));
-const TOPICS = fileURLToPath(new URL('../src/topics/cli.ts', import.meta.url));
 const PERSIST = fileURLToPath(new URL('../src/persist/cli.ts', import.meta.url));
-const SYLLABUS = fileURLToPath(new URL('./fixtures/pdf/syllabus-forged.pdf', import.meta.url));
-const BRIEF = fileURLToPath(new URL('./fixtures/pdf/brief-sample.pdf', import.meta.url));
 
 function tempDir(): string {
 	return makeTempDir('susanin-pipeline-');
 }
 
-describe('the four-step pipeline checklist', () => {
-	it('db:init marks its step complete and names tour:parse:sides next', () => {
+describe('the installation pipeline checklist', () => {
+	it('db:init marks its step complete and names tour:persist next with Content YAML validation', () => {
 		const cwd = tempDir();
 
 		const { status, stdout } = runCli(INIT, cwd, ['--dev']);
@@ -32,57 +28,10 @@ describe('the four-step pipeline checklist', () => {
 		expect(status).toBe(0);
 		expect(stdout).toContain('Tour installation checklist:');
 		expect(stdout).toMatch(/\[x\] 1\. pnpm db:init/);
-		expect(stdout).toContain('pnpm tour:parse:sides --syllabus <pdf> --out <json>');
-		expect(stdout).toContain(
-			'pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>'
-		);
 		expect(stdout).toContain('pnpm tour:persist --dev|--prod --file <yaml>');
-		expect(stdout).toContain('Next: pnpm tour:parse:sides');
-	});
-
-	it('tour:parse:sides marks its step complete and names tour:parse:topics next', () => {
-		const cwd = tempDir();
-		const out = join(cwd, 'sides.json');
-
-		const { status, stdout } = runCli(SIDES, cwd, ['--syllabus', SYLLABUS, '--out', out]);
-
-		expect(status).toBe(0);
-		expect(stdout).toContain('Tour installation checklist:');
-		expect(stdout).toMatch(/\[x\] 2\. pnpm tour:parse:sides/);
-		expect(stdout).toContain('Next: pnpm tour:parse:topics');
-	});
-
-	it('tour:parse:topics marks a missing or invalid Sides cache and writes nothing', () => {
-		for (const [label, cacheText] of [
-			['missing', null],
-			['invalid', 'this is not json']
-		] as const) {
-			const cwd = tempDir();
-			const cache = join(cwd, 'sides.json');
-			if (cacheText !== null) writeFileSync(cache, cacheText);
-			const out = join(cwd, 'content.yaml');
-
-			const { status, stderr } = runCli(TOPICS, cwd, [
-				'--brief',
-				BRIEF,
-				'--sides',
-				cache,
-				'--out',
-				out,
-				'--alias',
-				'HARTCO-2026',
-				'--name',
-				'HARTCO-2026'
-			]);
-
-			expect(status, label).toBe(1);
-			expect(stderr).toContain('Tour installation checklist:');
-			expect(stderr).toMatch(/\[!\] 2\. pnpm tour:parse:sides/);
-			expect(stderr).toContain('(missing:');
-			expect(stderr).toContain('Run pnpm tour:parse:sides');
-			expect(existsSync(out), label).toBe(false);
-			expect(existsSync(devFile(cwd)), label).toBe(false);
-		}
+		expect(stdout).toContain('docs/content-format.md');
+		expect(stdout).toContain('Next: pnpm tour:persist --dev|--prod --file <yaml>');
+		expect(stdout).not.toMatch(/tour:parse/);
 	});
 
 	it('tour:persist against an uninitialized database marks db:init and writes nothing', () => {
@@ -97,6 +46,7 @@ describe('the four-step pipeline checklist', () => {
 		expect(stderr).toContain('Tour installation checklist:');
 		expect(stderr).toMatch(/\[!\] 1\. pnpm db:init/);
 		expect(stderr).toContain('Run pnpm db:init --dev first.');
+		expect(stderr).not.toMatch(/tour:parse/);
 		expect(existsSync(devFile(cwd))).toBe(false);
 		expect(readFileSync(content, 'utf8')).toBe(before);
 	});
@@ -111,9 +61,10 @@ describe('the four-step pipeline checklist', () => {
 		expect(status).toBe(0);
 		expect(stdout).toContain('Tour installation checklist:');
 		expect(stdout).toContain('Persisted 5 sections and 8 topics.');
+		expect(stdout).not.toMatch(/tour:parse/);
 	});
 
-	it('tour:persist marks a missing or invalid Content file and leaves the database untouched', () => {
+	it('tour:persist marks a missing or invalid Content file and points at Content YAML validation', () => {
 		for (const [label, contentText] of [
 			['missing', null],
 			['invalid', 'sections:\n  - number: 1\n    name: One\n  - number: 1\n    name: Two\n']
@@ -128,9 +79,10 @@ describe('the four-step pipeline checklist', () => {
 
 			expect(status, label).toBe(1);
 			expect(stderr).toContain('Tour installation checklist:');
-			expect(stderr).toMatch(/\[!\] 3\. pnpm tour:parse:topics/);
-			expect(stderr).toContain('(missing:');
-			expect(stderr).toContain('Run pnpm tour:parse:topics');
+			expect(stderr).toMatch(/\[x\] 1\. pnpm db:init/);
+			expect(stderr).toContain('docs/content-format.md');
+			expect(stderr).toContain(`pnpm tour:persist --dev --file ${content}`);
+			expect(stderr).not.toMatch(/tour:parse/);
 			expect(snapshotOf(devFile(cwd)), label).toEqual(before);
 		}
 	});
@@ -144,7 +96,8 @@ describe('the four-step pipeline checklist', () => {
 		expect(status).toBe(0);
 		expect(stdout).toContain('Tour installation checklist:');
 		expect(stdout).toMatch(/\[x\] 1\. pnpm db:init/);
-		expect(stdout).toMatch(/\[x\] 3\. pnpm tour:parse:topics/);
-		expect(stdout).toMatch(/\[x\] 4\. pnpm tour:persist/);
+		expect(stdout).toMatch(/\[x\] 2\. pnpm tour:persist/);
+		expect(stdout).toContain('docs/content-format.md');
+		expect(stdout).not.toMatch(/tour:parse/);
 	});
 });

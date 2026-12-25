@@ -16,18 +16,6 @@ _Avoid_: id, code, slug, key
 A Tour with at least one Section containing at least one Topic with at least one authored, applicable Field. Only Showable Tours are listed or open in the learner app; a hidden Tour stays stored with its progress.
 _Avoid_: visible tour, active tour, complete tour
 
-**Syllabus**:
-The table document that assigns each section's required items to the passengers' left, the supplementary column, or the passengers' right. It is the only source of a topic's side.
-_Avoid_: table, plan, outline
-
-**Sides cache**:
-The hand-editable record of which side the Syllabus assigns to each of its items. It is the only source of a topic's side; a Content file's sides are derived from it.
-_Avoid_: syllabus cache, sides table
-
-**Brief**:
-The detailed commentary document: prose entries, one per heading, carrying the facts and figures a guide says at that point.
-_Avoid_: script, description, notes
-
 **Content file**:
 The single document that defines one Tour's identity (`tour_alias` and `name`), Sections, Topics, Sides, and Fields. It is the durable record of authored Fields and the source from which a Tour's content is installed.
 _Avoid_: export, seed file, fixture
@@ -41,7 +29,7 @@ One item of a section's commentary, at a fixed position in the route's order —
 _Avoid_: object, item, card, POI, entry, heading
 
 **Side**:
-Which column of the syllabus a topic belongs to — passengers' left, supplementary, or passengers' right. It tells the guide where to look or when to speak; it is displayed, never graded, and is unset when the syllabus does not name the topic.
+Which part of the coach a topic belongs to — passengers' left, supplementary, or passengers' right. It is deprecated compatibility metadata retained in storage and Content files; it is never graded.
 _Avoid_: direction, position, column
 
 **Field**:
@@ -49,7 +37,7 @@ One of the six prompts a topic is answered by: What, When, Where, Why, Who, How.
 _Avoid_: sub-card, point, sub-item, question, detail
 
 **Marked not applicable**:
-A field an admin has declared permanently unaskable for its topic — directly, or through the extraction tooling acting on the admin's behalf — as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
+A field an admin has declared permanently unaskable for its topic, as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
 _Avoid_: empty, missing, N/A (as a value), placeholder
 
 **Field State**:
@@ -115,10 +103,6 @@ _Avoid_: review, correction, session, feedback stage
 **Rating**:
 The share of a Quiz's Questions answered right in its latest completed Blind Result, derived over the Questions currently installed. Feedback Runs never change it; a Quiz without a completed Blind Run has no Rating. Reset or added Questions count as unanswered.
 _Avoid_: knowledge rate, score, progress
-
-**Extraction**:
-The admin job of turning the Brief PDF into the content YAML: detecting Sections and Topics, authoring the six Fields from the Brief text, filling askable gaps from the web, and marking unaskable Fields not applicable. Its output is verified later by Fact check.
-_Avoid_: scraping, conversion, export
 
 **Fact check**:
 The one-time admin job of verifying every imported topic's facts against current sources, tracked per topic in an admin-only worklist that learners never see.

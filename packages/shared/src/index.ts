@@ -22,7 +22,7 @@ export function isFieldKey(value: unknown): value is FieldKey {
 }
 
 /**
- * Which part of the coach a topic belongs to; null when the syllabus is silent.
+ * Which part of the coach a topic belongs to; null when unset.
  * @deprecated Retained for stored Topic data and Content file compatibility;
  * accepted values are unchanged, but new code must not rely on Side.
  */

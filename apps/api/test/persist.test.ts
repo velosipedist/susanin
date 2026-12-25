@@ -922,7 +922,7 @@ describe('tour:persist prod safety', () => {
 });
 
 describe('tour:persist prerequisites leave everything untouched', () => {
-	it('a missing Content file fails nonzero and points at tour:parse:topics', () => {
+	it('a missing Content file fails nonzero and points at Content YAML validation and tour:persist', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -935,11 +935,13 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 
 		expect(status).toBe(1);
 		expect(stderr).toMatch(/not found/i);
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('an invalid Content file fails nonzero and points at tour:parse:topics', () => {
+	it('an invalid Content file fails nonzero and points at Content YAML validation and tour:persist', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -954,7 +956,9 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toContain('duplicate section number');
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
@@ -971,7 +975,9 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toMatch(/group/);
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
@@ -988,7 +994,9 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toContain('tour_alias');
 		expect(stderr).toContain('name');
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
