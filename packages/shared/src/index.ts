@@ -620,8 +620,9 @@ export function gradeMilestoneField(
 	if (!milestone) return state;
 
 	const study = milestoneStudyState(state, milestone.id);
-	const revealed =
-		value === 'unlearned' ? key : study.revealed === key ? null : study.revealed;
+	let revealed = study.revealed;
+	if (value === 'unlearned') revealed = key;
+	else if (study.revealed === key) revealed = null;
 
 	return {
 		...state,
@@ -678,10 +679,14 @@ export type LeaveAction = 'write' | 'confirm' | 'advance';
  * partly graded one asks first, and an untouched one advances silently.
  */
 export function leaveAction(fields: readonly CardField[], verdicts: Verdicts): LeaveAction {
-	const status = classifyMilestone(fields, verdicts);
-	if (status === 'untouched') return 'advance';
-	if (status === 'complete') return 'write';
-	return 'confirm';
+	switch (classifyMilestone(fields, verdicts)) {
+		case 'untouched':
+			return 'advance';
+		case 'complete':
+			return 'write';
+		case 'partial':
+			return 'confirm';
+	}
 }
 
 export type MilestoneLeaveWrite = {

@@ -32,45 +32,47 @@ export function authoredFieldCondition() {
 }
 
 /**
- * A Showable Tour has at least one Topic, every Topic has at least one
- * Milestone, and at least one authored, applicable Milestone Field exists.
- * Empty Sections are allowed; a Tour with no Topics or a milestone-less Topic
- * is hidden.
+ * A Showable Tour has at least one authored, applicable Milestone Field and
+ * every Topic has at least one Milestone. The authored Field implies at least
+ * one Topic; empty Sections are allowed, while a milestone-less Topic hides
+ * the Tour.
  */
 function showableTourCondition() {
 	return sql`(
-		exists (
-			select 1 from topics t
-			where t.tour_id = tours.id
-		)
-		and not exists (
-			select 1 from topics t
-			where t.tour_id = tours.id
+		not exists (
+			select 1 from topics
+			where topics.tour_id = tours.id
 				and not exists (
-					select 1 from milestones m
-					where m.topic_id = t.id
+					select 1 from milestones
+					where milestones.topic_id = topics.id
 				)
 		)
 		and exists (
-			select 1 from topics t
-			inner join milestones m on m.topic_id = t.id
-			inner join milestone_fields f on f.milestone_id = m.id
-			where t.tour_id = tours.id
-				and f.not_applicable = 0
-				and f.text <> ''
+			select 1 from topics
+			inner join milestones on milestones.topic_id = topics.id
+			inner join milestone_fields on milestone_fields.milestone_id = milestones.id
+			where topics.tour_id = tours.id
+				and ${authoredFieldCondition()}
 		)
 	)`;
 }
 
-/** The Showable Tours' stored rows, derived on read. */
-function selectShowableTours(db: SusaninDatabase) {
-	return db.select({ id: tours.id, alias: tours.alias, name: tours.name }).from(tours);
+/** Showable Tour rows derived on read, optionally narrowed to one exact alias. */
+function selectShowableTours(db: SusaninDatabase, alias?: string) {
+	const condition =
+		alias === undefined
+			? showableTourCondition()
+			: and(showableTourCondition(), eq(tours.alias, alias));
+
+	return db
+		.select({ id: tours.id, alias: tours.alias, name: tours.name })
+		.from(tours)
+		.where(condition);
 }
 
 /** Showable Tours ordered by display name with alias tiebreak; hidden Tours are omitted. */
 export function loadShowableTourList(db: SusaninDatabase): TourListResponse {
 	const rows = selectShowableTours(db)
-		.where(showableTourCondition())
 		.all()
 		.map(({ alias, name }) => ({ alias, name }));
 	rows.sort(compareTourSummaries);
@@ -82,8 +84,5 @@ export function resolveShowableTour(
 	db: SusaninDatabase,
 	alias: string
 ): StoredTour | undefined {
-	return selectShowableTours(db)
-		.where(and(showableTourCondition(), eq(tours.alias, alias)))
-		.limit(1)
-		.get();
+	return selectShowableTours(db, alias).limit(1).get();
 }

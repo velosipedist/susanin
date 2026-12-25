@@ -4,6 +4,7 @@ import {
 	buildSectionRun,
 	gradeableFields,
 	isFieldKey,
+	isFieldStateValue,
 	selectedSectionNumbers,
 	verdictsMatchCard,
 	type CardFieldInput,
@@ -109,7 +110,7 @@ function addTopicMilestoneRow(
 
 	milestone.fields.push(field);
 
-	if (row.state === 'learned' || row.state === 'unlearned') {
+	if (isFieldStateValue(row.state)) {
 		const verdicts = accumulator.verdicts[row.milestoneId] ?? {};
 		verdicts[field.key] = row.state;
 		accumulator.verdicts[row.milestoneId] = verdicts;
