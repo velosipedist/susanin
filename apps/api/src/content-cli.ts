@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { ContentFormatError, parseContent, type ContentFile } from './content';
+import type { DatabaseReadiness } from './db';
 import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
 
 export type InstanceFileCliOptions = {
@@ -70,6 +71,24 @@ export function reportUsageError(error: unknown, usage: string): void {
 	console.error(error instanceof Error ? error.message : String(error));
 	console.error('');
 	console.error(usage);
+	process.exitCode = 1;
+}
+
+/**
+ * Reports a missing or uninitialized instance database and points at db:init.
+ * The caller returns without creating or migrating anything.
+ */
+export function reportDatabaseNotReady(
+	instance: Instance,
+	file: string,
+	readiness: Exclude<DatabaseReadiness, { status: 'ready' }>
+): void {
+	const detail =
+		readiness.status === 'missing'
+			? `The ${instance} database does not exist at ${file}.`
+			: `The ${instance} database is not initialized: ${readiness.reason}.`;
+	console.error(detail);
+	console.error(`Run pnpm db:init --${instance} first.`);
 	process.exitCode = 1;
 }
 

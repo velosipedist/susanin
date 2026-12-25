@@ -2,6 +2,7 @@ import { confirmTypedProd } from '../confirm';
 import {
 	exitOnHelp,
 	rejectUnexpectedArgument,
+	reportDatabaseNotReady,
 	reportUsageError
 } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
@@ -37,10 +38,8 @@ non-interactive input aborts nonzero with nothing changed.
 Options:
   --help            Show this message`;
 
-type ProgressResetOptions = { instance: Instance };
-
 /** Reads exactly one instance flag and no other argument; --help prints usage. */
-function parseArgs(argv: string[]): ProgressResetOptions | null {
+function parseArgs(argv: string[]): Instance | null {
 	exitOnHelp(argv, USAGE);
 
 	try {
@@ -52,51 +51,46 @@ function parseArgs(argv: string[]): ProgressResetOptions | null {
 		if (!instance) {
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
-		return { instance };
+		return instance;
 	} catch (error) {
 		reportUsageError(error, USAGE);
 		return null;
 	}
 }
 
-async function main(argv: string[]): Promise<void> {
-	const options = parseArgs(argv);
-	if (!options) return;
+/** On prod, shows the exact destruction counts and requires typing "prod" in a TTY. */
+async function confirmProdReset(file: string): Promise<boolean> {
+	const counts = withExistingDatabase(file, progressResetCounts);
+	const summary = formatProgressResetSummary(counts);
+	if (!process.stdin.isTTY) {
+		console.log(summary);
+		console.log('This confirmation requires an interactive terminal.');
+		return false;
+	}
+	return confirmTypedProd(summary);
+}
 
-	const file = databaseFileFor(options.instance, process.env);
+async function main(argv: string[]): Promise<void> {
+	const instance = parseArgs(argv);
+	if (!instance) return;
+
+	const file = databaseFileFor(instance, process.env);
 	const readiness = databaseReadiness(file);
 	if (readiness.status !== 'ready') {
-		const detail =
-			readiness.status === 'missing'
-				? `The ${options.instance} database does not exist at ${file}.`
-				: `The ${options.instance} database is not initialized: ${readiness.reason}.`;
-		console.error(detail);
-		console.error(`Run pnpm db:init --${options.instance} first.`);
-		process.exitCode = 1;
+		reportDatabaseNotReady(instance, file, readiness);
 		return;
 	}
 
-	if (options.instance === 'prod') {
-		const counts = withExistingDatabase(file, progressResetCounts);
-		const summary = formatProgressResetSummary(counts);
-		let confirmed = false;
-		if (process.stdin.isTTY) {
-			confirmed = await confirmTypedProd(summary);
-		} else {
-			console.log(summary);
-			console.log('This confirmation requires an interactive terminal.');
-		}
-		if (!confirmed) {
-			console.error('Aborted: nothing was changed.');
-			process.exitCode = 1;
-			return;
-		}
+	if (instance === 'prod' && !(await confirmProdReset(file))) {
+		console.error('Aborted: nothing was changed.');
+		process.exitCode = 1;
+		return;
 	}
 
 	const { db, close } = openDatabase(file);
 	try {
 		const counts = resetProgress(db);
-		console.log(formatProgressResetReport(counts, options.instance));
+		console.log(formatProgressResetReport(counts, instance));
 	} finally {
 		close();
 	}

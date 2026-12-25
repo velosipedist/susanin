@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -241,13 +242,22 @@ describe('tour:progress:reset argument contract', () => {
 		expect(existsSync(prodFile(cwd))).toBe(false);
 	});
 
-	it('fails nonzero without creating a database when the instance is missing or uninitialized', () => {
+	it('fails nonzero without creating or migrating a database when the instance is missing or uninitialized', () => {
 		const cwd = tempDir();
 
 		const missing = runReset(cwd, ['--dev']);
 		expect(missing.status).toBe(1);
 		expect(missing.stderr).toMatch(/db:init/);
 		expect(existsSync(devFile(cwd))).toBe(false);
+
+		const file = devFile(cwd);
+		mkdirSync(join(cwd, 'data'), { recursive: true });
+		writeFileSync(file, '');
+		const uninitialized = runReset(cwd, ['--dev']);
+		expect(uninitialized.status).toBe(1);
+		expect(uninitialized.stderr).toMatch(/not initialized/);
+		expect(uninitialized.stderr).toMatch(/db:init/);
+		expect(readFileSync(file, 'utf8')).toBe('');
 	});
 });
 
@@ -264,6 +274,9 @@ describe('tour:progress:reset on dev', () => {
 		const { status, stdout } = runReset(cwd, ['--dev'], { stdin: '' });
 
 		expect(status).toBe(0);
+		expect(stdout).toMatch(
+			/Deleted 5 Field States from the dev database \(3 learned, 2 unlearned\)/
+		);
 		expect(stdout).not.toContain('Type "prod" to proceed');
 		expect(stdout).not.toMatch(/Field States to destroy/);
 
