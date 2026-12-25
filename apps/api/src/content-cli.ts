@@ -74,6 +74,17 @@ export function reportUsageError(error: unknown, usage: string): void {
 	process.exitCode = 1;
 }
 
+/** Explains why an instance database cannot be used yet. */
+export function databaseNotReadyDetail(
+	instance: Instance,
+	file: string,
+	readiness: Exclude<DatabaseReadiness, { status: 'ready' }>
+): string {
+	return readiness.status === 'missing'
+		? `The ${instance} database does not exist at ${file}.`
+		: `The ${instance} database is not initialized: ${readiness.reason}.`;
+}
+
 /**
  * Reports a missing or uninitialized instance database and points at db:init.
  * The caller returns without creating or migrating anything.
@@ -83,11 +94,7 @@ export function reportDatabaseNotReady(
 	file: string,
 	readiness: Exclude<DatabaseReadiness, { status: 'ready' }>
 ): void {
-	const detail =
-		readiness.status === 'missing'
-			? `The ${instance} database does not exist at ${file}.`
-			: `The ${instance} database is not initialized: ${readiness.reason}.`;
-	console.error(detail);
+	console.error(databaseNotReadyDetail(instance, file, readiness));
 	console.error(`Run pnpm db:init --${instance} first.`);
 	process.exitCode = 1;
 }
@@ -122,16 +129,11 @@ export function readContentFile(filePath: string): ContentLoadResult {
 	}
 }
 
-/** The value following a flag; a missing value or another flag is an error. */
-export function nextValue(
-	argv: string[],
-	index: number,
-	flag: string,
-	noun = 'path'
-): string {
+/** The path following a flag; a missing path or another flag is an error. */
+export function nextValue(argv: string[], index: number, flag: string): string {
 	const value = argv[index];
 	if (!value || value.startsWith('--')) {
-		throw new Error(`${flag} needs a ${noun}.`);
+		throw new Error(`${flag} needs a path.`);
 	}
 	return value;
 }

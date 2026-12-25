@@ -92,7 +92,7 @@ const topicSchema = z.strictObject({
 	fields: fieldsSchema.optional()
 });
 
-/** The Section-number bound shared by the Content file and validation. */
+/** The highest Section number accepted in a Content file. */
 export const MAX_SECTION_NUMBER = 999;
 
 const sectionSchema = z.strictObject({

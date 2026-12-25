@@ -210,7 +210,7 @@ export function persistContent(input: {
 export function formatPersistReport(report: PersistReport): string {
 	return [
 		`Tour "${report.tourName}" (${report.tourAlias})`,
-		formatContentReport(report, 'Persisted'),
+		formatContentReport(report),
 		`Reset ${report.previousFieldStateCount} Field State(s); ${KEPT_DATA} were kept.`
 	].join('\n');
 }

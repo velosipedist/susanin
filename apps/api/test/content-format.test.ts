@@ -121,14 +121,23 @@ describe('the Content-file schema', () => {
 		).toThrow(ContentFormatError);
 	});
 
-	it('refuses an out-of-range, non-integer or duplicate Section number', () => {
+	it('accepts Section numbers 1–999 and refuses out-of-range, non-integer or duplicate ones', () => {
+		for (const number of [1, 999]) {
+			expect(
+				parse([`  - number: ${number}`, '    name: One', ''].join('\n')).sections[0].number
+			).toBe(number);
+		}
 		for (const number of ['0', '-1', '2.5', '1000']) {
 			expect(() => parse([`  - number: ${number}`, '    name: One', ''].join('\n'))).toThrow(
 				ContentFormatError
 			);
 		}
 		expect(() =>
-			parse(['  - number: 1', '    name: One', '  - number: 1', '    name: Duplicate', ''].join('\n'))
+			parse(
+				['  - number: 1', '    name: One', '  - number: 1', '    name: Duplicate', ''].join(
+					'\n'
+				)
+			)
 		).toThrow(/duplicate section number/);
 	});
 

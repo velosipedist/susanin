@@ -1,7 +1,7 @@
 import { FIELD_KEYS } from '@susanin/shared';
 import type { ContentFile } from './content';
 
-/** The Section, Topic and Field counts every content command reports. */
+/** The Section, Topic and Field counts a persist report includes. */
 export type ContentReport = {
 	sectionCount: number;
 	topicCount: number;
@@ -38,13 +38,10 @@ export function contentReport(content: ContentFile): ContentReport {
 	};
 }
 
-/** The past-tense verb a content command prefixes its report with. */
-export type ContentReportVerb = 'Persisted';
-
-/** The two report lines every content command shares, prefixed by its verb. */
-export function formatContentReport(report: ContentReport, verb: ContentReportVerb): string {
+/** The two report lines describing a persisted Content file. */
+export function formatContentReport(report: ContentReport): string {
 	return [
-		`${verb} ${report.sectionCount} sections and ${report.topicCount} topics.`,
+		`Persisted ${report.sectionCount} sections and ${report.topicCount} topics.`,
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
 	].join('\n');
 }

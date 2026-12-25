@@ -10,8 +10,9 @@ provisioning and Groups are removed. `db:init` applies schema and migrations
 only with no seed rows, readiness checks the schema only, and `db:init --wipe`
 reports and destroys data without Groups. Content files carry required Tour
 identity (`tour_alias` and `name`), `tour:persist` replaces and resets one named
-Tour only, and legacy pre-Tour databases adopt `HARTCO-2026`. The instance, prod-confirmation, no-startup-seeding and no-demo
-decisions stand; the Group references below are superseded._
+Tour only, and legacy pre-Tour databases adopt `HARTCO-2026`. The instance,
+prod-confirmation, no-startup-seeding and no-demo decisions stand; the Group
+references below are superseded._
 
 Every entry point that opens a database — the full-stack runner, the standalone
 API, `db:init` and `tour:persist` — requires exactly one instance flag,
