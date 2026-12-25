@@ -383,9 +383,16 @@ describe('admin Tour sections over HTTP', () => {
 			.run();
 		api.db
 			.update(milestoneFields)
-			.set({ text: '' })
+			.set({ text: '   ' })
 			.where(
 				and(eq(milestoneFields.milestoneId, secondMilestoneId), eq(milestoneFields.key, 'when'))
+			)
+			.run();
+		api.db
+			.update(milestoneFields)
+			.set({ text: '\t\n' })
+			.where(
+				and(eq(milestoneFields.milestoneId, secondMilestoneId), eq(milestoneFields.key, 'where'))
 			)
 			.run();
 		api.db
@@ -407,9 +414,9 @@ describe('admin Tour sections over HTTP', () => {
 			number: 2,
 			name: 'Sample Old Town',
 			topicCount: 2,
-			authoredFields: 8,
+			authoredFields: 7,
 			notApplicableFields: 2,
-			emptyFields: 2,
+			emptyFields: 3,
 			status: 'partial'
 		});
 		expect(third).toEqual({

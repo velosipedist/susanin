@@ -294,7 +294,7 @@ sections:
           - name: Overview
             fields:
               what:
-                text: '   '
+                text: "\\t \\n"
               when: {}
               where: {}
               why: {}

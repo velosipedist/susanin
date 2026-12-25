@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { TourListResponse, TourSummary } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import { milestoneFields, tours } from './db/schema';
@@ -26,12 +26,27 @@ export function compareTourSummaries(left: TourSummary, right: TourSummary): num
 	return 0;
 }
 
+/**
+ * SQLite's single-argument trim removes only spaces, while JavaScript trim
+ * (used by Content reports and learner cards) strips every ECMAScript
+ * whitespace code point. Name them explicitly so both sides agree.
+ */
+const ECMASCRIPT_WHITESPACE_SQL = sql.raw(
+	'char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)'
+);
+
+function trimmedFieldText() {
+	return sql`trim(${milestoneFields.text}, ${ECMASCRIPT_WHITESPACE_SQL})`;
+}
+
 /** A field is authored when it has non-whitespace text and is not marked not applicable. */
-export function authoredFieldCondition() {
-	return and(
-		eq(milestoneFields.notApplicable, false),
-		sql`trim(${milestoneFields.text}) <> ''`
-	);
+export function authoredFieldCondition(): SQL {
+	return sql`(${eq(milestoneFields.notApplicable, false)} and ${trimmedFieldText()} <> '')`;
+}
+
+/** A field is empty when it is applicable and its text contains only whitespace. */
+export function emptyFieldCondition(): SQL {
+	return sql`(${eq(milestoneFields.notApplicable, false)} and ${trimmedFieldText()} = '')`;
 }
 
 /**

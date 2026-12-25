@@ -26,28 +26,39 @@ export function parseFileOnlyCliArgs(
 	exitOnHelp(argv, usage);
 
 	try {
-		let filePath: string | null = null;
-		for (let index = 0; index < argv.length; index += 1) {
-			const argument = argv[index];
-			if (argument === '--file') {
-				if (filePath !== null) {
-					throw new Error('--file may be passed only once.');
-				}
-				filePath = nextValue(argv, ++index, '--file');
-				continue;
-			}
-			rejectUnexpectedArgument(argument);
-		}
-
-		if (filePath === null) {
-			throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
-		}
-
-		return { filePath };
+		return { filePath: parseRequiredFilePath(argv, fileKind, rejectUnexpectedArgument) };
 	} catch (error) {
 		reportUsageError(error, usage);
 		return null;
 	}
+}
+
+/**
+ * Reads the single required --file path. Every other argument is passed to
+ * `reject`; a repeated or missing --file is a usage error.
+ */
+function parseRequiredFilePath(
+	argv: string[],
+	fileKind: string,
+	reject: (argument: string) => void
+): string {
+	let filePath: string | null = null;
+	for (let index = 0; index < argv.length; index += 1) {
+		const argument = argv[index];
+		if (argument === '--file') {
+			if (filePath !== null) {
+				throw new Error('--file may be passed only once.');
+			}
+			filePath = nextValue(argv, ++index, '--file');
+			continue;
+		}
+		reject(argument);
+	}
+
+	if (filePath === null) {
+		throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
+	}
+	return filePath;
 }
 
 /**
@@ -70,26 +81,13 @@ export function parseInstanceFileCliArgs(
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
 
-		let filePath: string | null = null;
-		for (let index = 0; index < argv.length; index += 1) {
-			const argument = argv[index];
+		const filePath = parseRequiredFilePath(argv, fileKind, (argument) => {
 			if (INSTANCE_FLAGS.includes(argument)) {
 				// Already consumed by instanceFromArgv above.
-				continue;
-			}
-			if (argument === '--file') {
-				if (filePath !== null) {
-					throw new Error('--file may be passed only once.');
-				}
-				filePath = nextValue(argv, ++index, '--file');
-				continue;
+				return;
 			}
 			throw new Error(`Unknown argument: ${argument}`);
-		}
-
-		if (filePath === null) {
-			throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
-		}
+		});
 
 		return { instance, filePath };
 	} catch (error) {
