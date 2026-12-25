@@ -1,6 +1,7 @@
 import { createInterface, type Interface } from 'node:readline';
 
 const PROD_PROMPT = 'Type "prod" to proceed: ';
+const TERMINAL_REQUIRED = 'This confirmation requires an interactive terminal.';
 
 /**
  * Prints a destruction summary and requires the operator to type `prod`.
@@ -16,6 +17,20 @@ export async function confirmTypedProd(summary: string): Promise<boolean> {
 	} finally {
 		input.close();
 	}
+}
+
+/**
+ * Requires an interactive terminal before `confirmTypedProd`. Non-interactive
+ * stdin still prints the destruction summary and the terminal requirement, then
+ * returns false so the caller writes nothing.
+ */
+export async function confirmTypedProdInTerminal(summary: string): Promise<boolean> {
+	if (!process.stdin.isTTY) {
+		console.log(summary);
+		console.log(TERMINAL_REQUIRED);
+		return false;
+	}
+	return confirmTypedProd(summary);
 }
 
 /**
@@ -75,7 +90,7 @@ async function confirmAdminTouched(input: {
 	);
 
 	if (!process.stdin.isTTY) {
-		process.stdout.write('This confirmation requires an interactive terminal.\n');
+		process.stdout.write(`${TERMINAL_REQUIRED}\n`);
 		return false;
 	}
 

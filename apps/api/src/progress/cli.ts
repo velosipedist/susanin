@@ -1,4 +1,4 @@
-import { confirmTypedProd } from '../confirm';
+import { confirmTypedProdInTerminal } from '../confirm';
 import {
 	exitOnHelp,
 	rejectUnexpectedArgument,
@@ -61,13 +61,7 @@ function parseArgs(argv: string[]): Instance | null {
 /** On prod, shows the exact destruction counts and requires typing "prod" in a TTY. */
 async function confirmProdReset(file: string): Promise<boolean> {
 	const counts = withExistingDatabase(file, progressResetCounts);
-	const summary = formatProgressResetSummary(counts);
-	if (!process.stdin.isTTY) {
-		console.log(summary);
-		console.log('This confirmation requires an interactive terminal.');
-		return false;
-	}
-	return confirmTypedProd(summary);
+	return confirmTypedProdInTerminal(formatProgressResetSummary(counts));
 }
 
 async function main(argv: string[]): Promise<void> {

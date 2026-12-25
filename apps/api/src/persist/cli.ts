@@ -1,4 +1,4 @@
-import { confirmAdminTouchedTour, confirmTypedProd } from '../confirm';
+import { confirmAdminTouchedTour, confirmTypedProdInTerminal } from '../confirm';
 import {
 	databaseNotReadyDetail,
 	parseInstanceFileCliArgs,
@@ -88,7 +88,7 @@ async function main(argv: string[]): Promise<void> {
 			prodSummary
 		});
 	} else if (prodSummary !== undefined) {
-		confirmed = await confirmProdPersist(prodSummary);
+		confirmed = await confirmTypedProdInTerminal(prodSummary);
 	}
 	if (!confirmed) {
 		console.error('Aborted: nothing was changed.');
@@ -105,16 +105,6 @@ async function main(argv: string[]): Promise<void> {
 	} finally {
 		close();
 	}
-}
-
-/** On prod, shows the exact destruction counts and requires typing "prod" in a TTY. */
-async function confirmProdPersist(summary: string): Promise<boolean> {
-	if (!process.stdin.isTTY) {
-		console.log(summary);
-		console.log('This confirmation requires an interactive terminal.');
-		return false;
-	}
-	return confirmTypedProd(summary);
 }
 
 /** Marks db:init as the missing prerequisite and points at the instance-specific command. */

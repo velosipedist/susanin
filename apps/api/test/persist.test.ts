@@ -64,11 +64,11 @@ function runPersistTty(
 	return runCliAsync(CLI, cwd, args, { ...options, tty: true });
 }
 
-/** Sets or clears one Tour's Admin-touched flag directly. */
-function setAdminTouched(file: string, alias: string, adminTouched = true): void {
+/** Sets one Tour's Admin-touched flag directly. */
+function setAdminTouched(file: string, alias: string): void {
 	const { db, close } = openDatabase(file);
 	try {
-		db.update(tours).set({ adminTouched }).where(eq(tours.alias, alias)).run();
+		db.update(tours).set({ adminTouched: true }).where(eq(tours.alias, alias)).run();
 	} finally {
 		close();
 	}
@@ -1295,12 +1295,11 @@ describe('tour:persist Admin-touched guard', () => {
 		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 
-		for (const [index, [stdin, name]] of (
-			[
-				['prod\nHARTCO-2026\n', 'Prod Guard Replacement'],
-				['HARTCO-2026\nprod\n', 'Prod Guard Replacement Again']
-			] as const
-		).entries()) {
+		const confirmations = [
+			{ stdin: 'prod\nHARTCO-2026\n', name: 'Prod Guard Replacement' },
+			{ stdin: 'HARTCO-2026\nprod\n', name: 'Prod Guard Replacement Again' }
+		] as const;
+		for (const [index, { stdin, name }] of confirmations.entries()) {
 			setAdminTouched(prodFile(cwd), 'HARTCO-2026');
 			const confirmationFile = writeContent(
 				cwd,
