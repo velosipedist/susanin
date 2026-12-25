@@ -350,7 +350,7 @@ describe('admin Tour detail and hidden Tours', () => {
 			return (await response.json()) as AdminSectionDraft;
 		}
 
-		async function putDraft(alias: string, draft: AdminSectionDraft): Promise<Response> {
+		async function saveDraft(alias: string, draft: AdminSectionDraft): Promise<Response> {
 			return api.app.request(`/api/admin/tours/${alias}/sections/1`, {
 				method: 'PUT',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -367,7 +367,7 @@ describe('admin Tour detail and hidden Tours', () => {
 		const edited = await hiddenDraft('HIDDEN-EDIT');
 		edited.section.name = 'Edited hidden Section';
 		edited.topics[0].milestones[0].fields[0].text = 'Authored hidden fact.';
-		expect((await putDraft('HIDDEN-EDIT', edited)).status).toBe(200);
+		expect((await saveDraft('HIDDEN-EDIT', edited)).status).toBe(200);
 
 		const noop = await hiddenDraft('HIDDEN-NOOP');
 		const preview = await api.app.request('/api/admin/tours/HIDDEN-NOOP/sections/1/review', {
@@ -377,7 +377,7 @@ describe('admin Tour detail and hidden Tours', () => {
 		});
 		expect(preview.status).toBe(200);
 		expect((await flags()).get('HIDDEN-NOOP')).toBe(false);
-		expect((await putDraft('HIDDEN-NOOP', noop)).status).toBe(200);
+		expect((await saveDraft('HIDDEN-NOOP', noop)).status).toBe(200);
 
 		const ordered = await hiddenDraft('HIDDEN-ORDER');
 		const orderResponse = await api.app.request(

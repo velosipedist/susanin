@@ -92,6 +92,19 @@ async function save(
 	});
 }
 
+async function reorder(
+	api: TestApi,
+	cookie: string,
+	section: number,
+	topicIds: unknown
+): Promise<Response> {
+	return api.app.request(`/api/admin/tours/HARTCO-2026/sections/${section}/order`, {
+		method: 'PUT',
+		headers: { cookie, 'content-type': 'application/json' },
+		body: JSON.stringify({ topicIds })
+	});
+}
+
 function milestoneOf(topic: AdminDraftTopic, index = 0): AdminDraftMilestone {
 	const milestone = topic.milestones[index];
 	expect(milestone).toBeDefined();
@@ -827,13 +840,11 @@ describe('marking a Tour Admin-touched', () => {
 		const draft = await draftFor(api, cookie);
 		await expectAdminTouched(api, cookie, false);
 
-		const orderResponse = await api.app.request(
-			'/api/admin/tours/HARTCO-2026/sections/1/order',
-			{
-				method: 'PUT',
-				headers: { cookie, 'content-type': 'application/json' },
-				body: JSON.stringify({ topicIds: draft.topics.map((topic) => topic.id).reverse() })
-			}
+		const orderResponse = await reorder(
+			api,
+			cookie,
+			1,
+			draft.topics.map((topic) => topic.id).reverse()
 		);
 		expect(orderResponse.status).toBe(200);
 		await expectAdminTouched(api, cookie, true);
@@ -851,13 +862,12 @@ describe('marking a Tour Admin-touched', () => {
 		await expectAdminTouched(api, cookie, true);
 
 		api.db.update(tours).set({ adminTouched: false }).where(eq(tours.id, tourId)).run();
-		const orderResponse = await api.app.request(
-			'/api/admin/tours/HARTCO-2026/sections/1/order',
-			{
-				method: 'PUT',
-				headers: { cookie, 'content-type': 'application/json' },
-				body: JSON.stringify({ topicIds: draft.topics.map((topic) => topic.id) })
-			}
+		await expectAdminTouched(api, cookie, false);
+		const orderResponse = await reorder(
+			api,
+			cookie,
+			1,
+			draft.topics.map((topic) => topic.id)
 		);
 		expect(orderResponse.status).toBe(200);
 		await expectAdminTouched(api, cookie, true);
@@ -904,21 +914,13 @@ describe('marking a Tour Admin-touched', () => {
 		});
 		expect(invalidReset.status).toBe(400);
 
-		const badOrder = await api.app.request('/api/admin/tours/HARTCO-2026/sections/1/order', {
-			method: 'PUT',
-			headers: { cookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ topicIds: [original.topics[0].id, original.topics[0].id] })
-		});
+		const badOrder = await reorder(api, cookie, 1, [
+			original.topics[0].id,
+			original.topics[0].id
+		]);
 		expect(badOrder.status).toBe(400);
 
-		const malformedOrder = await api.app.request(
-			'/api/admin/tours/HARTCO-2026/sections/1/order',
-			{
-				method: 'PUT',
-				headers: { cookie, 'content-type': 'application/json' },
-				body: JSON.stringify({ topicIds: 'all' })
-			}
-		);
+		const malformedOrder = await reorder(api, cookie, 1, 'all');
 		expect(malformedOrder.status).toBe(400);
 
 		const learner = await cookieForLearner(api, LEARNER_ONE);
