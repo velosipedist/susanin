@@ -540,9 +540,20 @@ or Milestone name, a missing required Field key, or an invalid value; superset
 keys are tolerated and ignored at every object level, and every invalid path is
 reported in one pass. It writes nothing when validation fails. A missing or
 invalid file prints the validation error and points back at
-[docs/content-format.md](docs/content-format.md) and `tour:persist`. The
-copyrighted research documents stay gitignored; nothing else is required on the
-server.
+[docs/content-format.md](docs/content-format.md) and `tour:persist`.
+
+Check a Content file offline before importing it; the command uses the same
+validation unit, needs no database or network, accepts only `--file` and
+`--help`, and rejects instance flags:
+
+```sh
+pnpm tour:persist:validate --file path/to/content.yaml
+```
+
+On success it prints the Tour Alias and display name plus Section, Topic,
+Milestone and Field counts and exits zero. A missing or invalid file exits
+nonzero and lists every invalid path in one pass. The copyrighted research
+documents stay gitignored; nothing else is required on the server.
 
 ### 3. Persist the Content file: `tour:persist`
 
@@ -857,6 +868,7 @@ shapes.
 | `pnpm deploy:tmp` | Deploy HEAD to the temporary Piku instance at isusanin.konev.hk |
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:init --dev\|--prod [--wipe]` | Apply schema and migrations only (no seed rows); `--wipe` rebuilds an empty schema from scratch |
+| `pnpm tour:persist:validate --file <yaml>` | Validate one Content YAML file offline with no database, instance flag or network; print the Tour and content summary on success or every invalid path on failure |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Validate the Content YAML and deterministically replace the named Tour's content and reset only its Field States |
 | `pnpm tour:progress:reset --dev\|--prod` | Delete every Field State for every Tour and Account in one instance while keeping content, Accounts, Quizzes and Admin-touched flags; prod shows counts and requires typing `prod` in a terminal |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |

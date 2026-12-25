@@ -63,6 +63,9 @@ async function main(argv: string[]): Promise<void> {
 			'Validate the Content YAML against docs/content-format.md, then run ' +
 				`pnpm tour:persist --${options.instance} --file ${options.filePath}.`
 		);
+		console.error(
+			`Check it offline first with: pnpm tour:persist:validate --file ${options.filePath}`
+		);
 		console.error('');
 		console.error(formatPipelineChecklist({ completed: ['db-init'], current: 'persist' }));
 		process.exitCode = 1;

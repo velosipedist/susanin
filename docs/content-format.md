@@ -21,7 +21,10 @@ Every path argument is required; no command reads or writes a `_local` default.
 # 1. Schema and migrations only: no Tours, content or seed rows.
 pnpm db:init --dev|--prod
 
-# 2. Validate the Content YAML against this document, then install one Tour.
+# 2. Optionally check the Content YAML offline; no database or instance flag.
+pnpm tour:persist:validate --file path/to/content.yaml
+
+# 3. Validate the Content YAML against this document, then install one Tour.
 pnpm tour:persist --dev|--prod --file path/to/content.yaml
 ```
 
@@ -30,6 +33,14 @@ against this specification before persistence. Only `db:init` and `tour:persist`
 target an instance and require exactly one of `--dev` or `--prod`. Dev is the
 fixed local file; prod honours `DATABASE_FILE` and otherwise uses
 `data/susanin-prod.db`.
+
+`tour:persist:validate --file <yaml>` checks one file with the same validation
+unit as `tour:persist`. It is file-only: it needs no database, no network and no
+instance flag; it accepts only `--file` (required) and `--help`, and rejects
+unknown arguments including `--dev` and `--prod`. On success it prints the Tour
+Alias and display name plus Section, Topic and Milestone counts and authored,
+not-applicable and unwritten Field counts, then exits zero. On a missing or
+invalid file it exits nonzero and lists every invalid path in one pass.
 
 Every step is rerunnable:
 
@@ -127,8 +138,9 @@ rules, name bounds and the six canonical Field keys are still validated.
 Validation reports every invalid path in one pass, including multiple missing
 Field keys across different Topics and Milestones and duplicate Section numbers;
 a missing required key is an error even if a misspelled extra key sits beside
-it. `tour:persist` validates the whole file first and writes nothing when it is
-invalid.
+it. `tour:persist:validate` and `tour:persist` share this validation unit and
+accept or reject the same file; `tour:persist` validates the whole file first
+and writes nothing when it is invalid.
 
 ## What tour:persist writes
 
@@ -193,10 +205,10 @@ with a nonzero exit and nothing touched. Dev never prompts.
 
 - A missing or invalid Content file — including a missing Tour header, an
   invalid Tour Alias or display name, a missing Milestone list or Milestone
-  name, a missing Field key, or an invalid value — makes `tour:persist` exit
-  nonzero, names every invalid path, and directs the operator to validate the
-  Content YAML against this document before running `tour:persist`; nothing is
-  written.
+  name, a missing Field key, or an invalid value — makes both
+  `tour:persist:validate` and `tour:persist` exit nonzero and name every invalid
+  path; `tour:persist` also directs the operator to validate the Content YAML
+  against this document before running `tour:persist`, and nothing is written.
 - An uninitialised database makes `tour:persist` exit nonzero and point at
   `db:init`; the database file is not created or migrated.
 - On success, each command prints the installation checklist with the next

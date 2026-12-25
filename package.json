@@ -16,6 +16,7 @@
     "api": "pnpm --filter @susanin/api dev",
     "db:init": "pnpm --filter @susanin/api db:init",
     "tour:persist": "pnpm --filter @susanin/api tour:persist",
+    "tour:persist:validate": "pnpm --filter @susanin/api tour:persist:validate",
     "tour:progress:reset": "pnpm --filter @susanin/api tour:progress:reset",
     "quiz:parse:distractors": "pnpm --filter @susanin/api quiz:parse:distractors",
     "quiz:persist": "pnpm --filter @susanin/api quiz:persist",

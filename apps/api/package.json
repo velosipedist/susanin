@@ -10,6 +10,7 @@
 		"test": "vitest run",
 		"db:init": "node --env-file-if-exists=../../.env --import tsx src/init/cli.ts",
 		"tour:persist": "node --env-file-if-exists=../../.env --import tsx src/persist/cli.ts",
+		"tour:persist:validate": "node --import tsx src/persist/validate-cli.ts",
 		"tour:progress:reset": "node --env-file-if-exists=../../.env --import tsx src/progress/cli.ts",
 		"quiz:parse:distractors": "node --env-file-if-exists=../../.env --import tsx src/quiz/distractors-cli.ts",
 		"quiz:persist": "node --env-file-if-exists=../../.env --import tsx src/quiz/persist-cli.ts",

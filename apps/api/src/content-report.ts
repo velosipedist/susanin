@@ -51,3 +51,13 @@ export function formatContentReport(report: ContentReport): string {
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
 	].join('\n');
 }
+
+/** The validation CLI's success summary: Tour identity and content counts. */
+export function formatValidationSummary(content: ContentFile): string {
+	const report = contentReport(content);
+	return [
+		`Valid Content file: Tour "${content.name}" (${content.tour_alias})`,
+		`Sections: ${report.sectionCount}, Topics: ${report.topicCount}, Milestones: ${report.milestoneCount}`,
+		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} not applicable, ${report.unwrittenFieldCount} unwritten`
+	].join('\n');
+}
