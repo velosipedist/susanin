@@ -572,18 +572,25 @@ Topics, Milestones and verdicts, upserts the file's Sections, and replaces their
 Topics, Milestones, Fields and Sides. Other Tours and their progress, Accounts,
 invite attempts, Quizzes, and quiz progress are kept. The file is the whole
 truth for that Tour: a partial file produces a partial Tour, and persist
-overwrites admin content edits for that Tour made since the previous persist. It
-is always-resetting with no `admin_touched` guard and no Tour delete command;
-validation refuses a missing header or missing required Milestone/Field
-structure and directs the operator to Content YAML validation and
-`tour:persist`.
+overwrites admin content edits for that Tour made since the previous persist,
+after the Admin-touched guard below. It is always-resetting with no partial
+keep/overwrite merging and no Tour delete command; validation refuses a missing
+header or missing required Milestone/Field structure and directs the operator to
+Content YAML validation and `tour:persist`.
 
-Dev never prompts. On prod, persist names the Tour alias and display name, shows
-the exact progress and content counts for that Tour only that it will destroy or
-replace, and requires typing `prod`; any other answer or EOF aborts nonzero with
-nothing written. On success, each command prints the installation checklist with
-the next command; a missing prerequisite is marked with the command to run
-first.
+Dev never prompts for a Tour that is not Admin-touched. On prod, persist names
+the Tour alias and display name, shows the exact progress and content counts for
+that Tour only that it will destroy or replace, and requires typing `prod` in an
+interactive terminal; any other answer, EOF or non-interactive input aborts
+nonzero with nothing written. When the Tour is Admin-touched (its `admin_touched`
+flag was set by an admin content save or reorder), persist writes nothing until
+the operator types the exact Tour Alias in an interactive terminal on dev and
+prod; prod also still requires typing `prod`, in either order. A wrong value,
+EOF or non-interactive input aborts nonzero with the database and flag
+unchanged. A confirmed persist clears the flag and resets only that Tour's Field
+States in the same transaction as the content replacement. On success, each
+command prints the installation checklist with the next command; a missing
+prerequisite is marked with the command to run first.
 
 ### The destructive paths stay distinct
 
@@ -806,7 +813,9 @@ directories:
   of missing headers, missing Milestones and missing Field keys, invalid
   Content files, superset-key tolerance, dev without a prompt, and the prod
   typed confirmation naming the Tour and showing only that Tour's counts with
-  accept/reject/abort flows.
+  accept/reject/abort flows, and the Admin-touched Tour Alias guard on dev and
+  prod including non-TTY, EOF, wrong-alias aborts, unrelated-data preservation
+  and clearing the flag on confirmation.
 - `quiz:parse:distractors`: help and file-only flag validation, invalid YAML
   naming the path, missing-only generation with exactly the missing count,
   existing Distractors preserved, complete Questions skipped without model
@@ -869,7 +878,7 @@ shapes.
 | `pnpm bot` | Run the Telegram bot (loads the root `.env`) |
 | `pnpm db:init --dev\|--prod [--wipe]` | Apply schema and migrations only (no seed rows); `--wipe` rebuilds an empty schema from scratch |
 | `pnpm tour:persist:validate --file <yaml>` | Validate one Content YAML file offline with no database, instance flag or network; print the Tour and content summary on success or every invalid path on failure |
-| `pnpm tour:persist --dev\|--prod --file <yaml>` | Validate the Content YAML and deterministically replace the named Tour's content and reset only its Field States |
+| `pnpm tour:persist --dev\|--prod --file <yaml>` | Validate the Content YAML and deterministically replace the named Tour's content and reset only its Field States, guarding Admin-touched Tours behind a typed Tour Alias confirmation |
 | `pnpm tour:progress:reset --dev\|--prod` | Delete every Field State for every Tour and Account in one instance while keeping content, Accounts, Quizzes and Admin-touched flags; prod shows counts and requires typing `prod` in a terminal |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers and guarding Admin-touched Quizzes behind a typed `quiz_code` confirmation |

@@ -24,17 +24,53 @@ export async function confirmTypedProd(summary: string): Promise<boolean> {
  * A wrong value, EOF or non-interactive stdin returns false so the caller writes
  * nothing.
  */
-export async function confirmAdminTouchedQuiz(input: {
+export function confirmAdminTouchedQuiz(input: {
 	name: string;
 	code: string;
 	prodSummary?: string;
 }): Promise<boolean> {
-	const prodSummary = input.prodSummary;
+	return confirmAdminTouched({
+		kind: 'Quiz',
+		name: input.name,
+		identifier: input.code,
+		identifierLabel: 'Quiz Code',
+		prodSummary: input.prodSummary
+	});
+}
+
+/**
+ * Requires an interactive terminal to overwrite an Admin-touched Tour. Dev asks
+ * only for the exact Tour Alias; prod also asks for `prod`, in either order.
+ * A wrong value, EOF or non-interactive stdin returns false so the caller writes
+ * nothing.
+ */
+export function confirmAdminTouchedTour(input: {
+	name: string;
+	alias: string;
+	prodSummary?: string;
+}): Promise<boolean> {
+	return confirmAdminTouched({
+		kind: 'Tour',
+		name: input.name,
+		identifier: input.alias,
+		identifierLabel: 'Tour Alias',
+		prodSummary: input.prodSummary
+	});
+}
+
+async function confirmAdminTouched(input: {
+	kind: 'Quiz' | 'Tour';
+	name: string;
+	identifier: string;
+	identifierLabel: string;
+	prodSummary?: string;
+}): Promise<boolean> {
+	const { kind, name, identifier, identifierLabel, prodSummary } = input;
 	if (prodSummary !== undefined) {
 		process.stdout.write(`${prodSummary}\n`);
 	}
 	process.stdout.write(
-		`WARNING: "${input.name}" (${input.code}) is an Admin-touched Quiz.\n` +
+		`WARNING: "${name}" (${identifier}) is an Admin-touched ${kind}.\n` +
 			'The database is authoritative for it until a confirmed persist overwrites it.\n'
 	);
 
@@ -43,18 +79,18 @@ export async function confirmAdminTouchedQuiz(input: {
 		return false;
 	}
 
-	const codePrompt = `Type the exact Quiz Code "${input.code}" to overwrite this Admin-touched Quiz: `;
+	const identifierPrompt = `Type the exact ${identifierLabel} "${identifier}" to overwrite this Admin-touched ${kind}: `;
 	const lines = createLineConfirmation();
 	try {
 		if (prodSummary === undefined) {
-			return matchesTypedExactly(await lines.ask(codePrompt), input.code);
+			return matchesTypedExactly(await lines.ask(identifierPrompt), identifier);
 		}
 
 		const first = await lines.ask(PROD_PROMPT);
 		if (matchesTyped(first, 'prod')) {
-			return matchesTypedExactly(await lines.ask(codePrompt), input.code);
+			return matchesTypedExactly(await lines.ask(identifierPrompt), identifier);
 		}
-		if (matchesTypedExactly(first, input.code)) {
+		if (matchesTypedExactly(first, identifier)) {
 			return matchesTyped(await lines.ask(PROD_PROMPT), 'prod');
 		}
 		return false;

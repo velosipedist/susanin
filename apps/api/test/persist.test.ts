@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { FIELD_KEYS } from '@susanin/shared';
@@ -34,6 +34,7 @@ import {
 	provisionSchema,
 	provisionWalkedState,
 	runCli,
+	runCliAsync,
 	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
@@ -52,6 +53,25 @@ function runPersist(
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ) {
 	return runCli(CLI, cwd, args, options);
+}
+
+/** Runs the persist CLI under a pseudo-terminal for interactive confirmations. */
+function runPersistTty(
+	cwd: string,
+	args: string[],
+	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
+) {
+	return runCliAsync(CLI, cwd, args, { ...options, tty: true });
+}
+
+/** Sets or clears one Tour's Admin-touched flag directly. */
+function setAdminTouched(file: string, alias: string, adminTouched = true): void {
+	const { db, close } = openDatabase(file);
+	try {
+		db.update(tours).set({ adminTouched }).where(eq(tours.alias, alias)).run();
+	} finally {
+		close();
+	}
 }
 
 /** Writes a Content file into the temp directory with a valid Tour header. */
@@ -789,13 +809,13 @@ describe('tour:persist prod safety', () => {
 		});
 	}
 
-	it('shows exact database and Content-file counts and proceeds on the typed word prod', () => {
+	it('shows exact database and Content-file counts and proceeds on the typed word prod', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout } = runPersist(cwd, ['--prod', '--file', file], {
+		const { status, stdout } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			stdin: 'prod\n',
 			env: prodEnv(cwd)
 		});
@@ -811,6 +831,7 @@ describe('tour:persist prod safety', () => {
 			/Content file: Sections 1, Topics 2, Milestones 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
 		);
 		expect(stdout).not.toMatch(/group/i);
+		expect(stdout).not.toContain('Admin-touched Tour');
 		expect(stdout).toMatch(/Type "prod" to proceed/);
 
 		const { db, close } = openDatabase(prodFile(cwd));
@@ -823,37 +844,55 @@ describe('tour:persist prod safety', () => {
 		close();
 	});
 
-	it('a wrong answer aborts nonzero with nothing written', () => {
+	it('a wrong answer aborts nonzero with nothing written', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+		const { status, stdout, stderr } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			stdin: 'yes\n',
 			env: prodEnv(cwd)
 		});
 
 		expect(status).toBe(1);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
-		expect(stderr).toMatch(/[Aa]borted/);
+		expect(`${stdout}${stderr}`).toMatch(/[Aa]borted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 	});
 
-	it('EOF on stdin aborts nonzero with nothing written', () => {
+	it('EOF in an interactive terminal aborts nonzero with nothing written', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
-			stdin: '',
+		const { status, stdout, stderr } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			env: prodEnv(cwd)
 		});
 
 		expect(status).toBe(1);
 		expect(stdout).toMatch(/Field States to destroy: 4/);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
+		expect(`${stdout}${stderr}`).toMatch(/[Aa]borted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+	});
+
+	it('non-interactive input aborts nonzero even when it contains prod', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		const before = snapshotOf(prodFile(cwd));
+		const file = replacementContent(cwd);
+
+		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+			stdin: 'prod\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(1);
+		expect(stdout).toMatch(/Field States to destroy: 4/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(stdout).toMatch(/interactive terminal/i);
 		expect(stderr).toMatch(/[Aa]borted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 	});
@@ -868,11 +907,12 @@ describe('tour:persist prod safety', () => {
 		expect(status).toBe(0);
 		expect(stdout).not.toContain('Type "prod" to proceed');
 		expect(stdout).not.toContain('Field States to destroy');
+		expect(stdout).not.toContain('Admin-touched Tour');
 		expect(snapshotOf(devFile(cwd)).states).toEqual([]);
 		expect(snapshotOf(devFile(cwd)).accounts).toEqual(before.accounts);
 	});
 
-	it('names the target Tour and reports destruction counts scoped to that Tour only', () => {
+	it('names the target Tour and reports destruction counts scoped to that Tour only', async () => {
 		const cwd = tempDir();
 		const fileA = writeContent(
 			cwd,
@@ -941,7 +981,7 @@ describe('tour:persist prod safety', () => {
 			},
 			'tour-a-replacement.yaml'
 		);
-		const { status, stdout } = runPersist(cwd, ['--prod', '--file', replacement], {
+		const { status, stdout } = await runPersistTty(cwd, ['--prod', '--file', replacement], {
 			stdin: 'prod\n',
 			env: prodEnv(cwd)
 		});
@@ -975,6 +1015,330 @@ describe('tour:persist prod safety', () => {
 		);
 		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
 		after.close();
+	});
+});
+
+describe('tour:persist Admin-touched guard', () => {
+	it('dev flagged Tour aborts with wrong alias, EOF and non-interactive input without writing', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		setAdminTouched(devFile(cwd), 'HARTCO-2026');
+		const before = snapshotOf(devFile(cwd));
+
+		const noStdin = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(noStdin.status).toBe(1);
+		expect(noStdin.stdout).toContain('Admin-touched Tour');
+		expect(noStdin.stdout).toContain('HARTCO-2026');
+		expect(noStdin.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const nonTty = runPersist(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: 'HARTCO-2026\n'
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		for (const answer of ['hartco-2026\n', 'HARTCO-2026-extra\n', '\n']) {
+			const wrong = await runPersistTty(cwd, ['--dev', '--file', FIXTURE], {
+				stdin: answer
+			});
+			expect(wrong.status, answer).toBe(1);
+			expect(wrong.stdout).toContain('HARTCO-2026');
+			expect(`${wrong.stdout}${wrong.stderr}`).toMatch(/Aborted/);
+			expect(snapshotOf(devFile(cwd))).toEqual(before);
+		}
+
+		const eof = await runPersistTty(cwd, ['--dev', '--file', FIXTURE]);
+		expect(eof.status).toBe(1);
+		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('dev flagged Tour confirmed with the exact Tour Alias replaces only it, resets only its progress and clears its flag', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Beta Tour',
+				sections: [
+					{
+						number: 1,
+						name: 'Beta Waterfront',
+						topics: [
+							contentTopic('Beta Pier', {
+								side: 'right',
+								fields: { what: { text: 'A fictional second-Tour pier.' } }
+							})
+						]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		persistFileContent(devFile(cwd), fileB);
+
+		const setup = openDatabase(devFile(cwd));
+		const tourA = tourByAlias(setup.db, 'HARTCO-2026');
+		const tourB = tourByAlias(setup.db, 'TOUR-B');
+		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
+		const learner = setup.db
+			.select()
+			.from(accounts)
+			.where(eq(accounts.telegramId, 9100))
+			.get();
+		if (!learner) throw new Error('Fixture learner is missing.');
+		writeMilestoneFieldStates(setup.db, {
+			accountId: learner.id,
+			milestoneId: milestoneB.id,
+			gradedAt: 3,
+			states: { what: 'learned', when: 'unlearned' }
+		});
+		addQuizProgress(setup.db, learner.id);
+		setup.db.update(tours).set({ adminTouched: true }).where(eq(tours.id, tourA.id)).run();
+		setup.db.update(tours).set({ adminTouched: true }).where(eq(tours.id, tourB.id)).run();
+		setup.close();
+		const before = snapshotOf(devFile(cwd));
+		expect(before.states).toHaveLength(6);
+		expect(before.tours.every((tour) => tour.adminTouched)).toBe(true);
+
+		const replacement = writeContent(
+			cwd,
+			{
+				name: 'HARTCO Replaced',
+				sections: [
+					{
+						number: 2,
+						name: 'Replacement Bay',
+						topics: [
+							contentTopic('Replacement Pier', {
+								side: 'right',
+								milestones: [
+									contentMilestone('Built', {
+										what: { text: 'A replacement fictional pier.' },
+										why: { notApplicable: true }
+									}),
+									contentMilestone('Reopened')
+								]
+							}),
+							contentTopic('Replacement Tower', {
+								side: 'left',
+								fields: { what: { text: 'A replacement fictional tower.' } }
+							})
+						]
+					}
+				]
+			},
+			'hartco-replacement.yaml'
+		);
+
+		const { status, stdout, stderr } = await runPersistTty(
+			cwd,
+			['--dev', '--file', replacement],
+			{ stdin: 'HARTCO-2026\n' }
+		);
+
+		expect(status).toBe(0);
+		expect(stderr).toBe('');
+		expect(stdout).toContain('Admin-touched Tour');
+		expect(stdout).toContain('WARNING: "HARTCO Replaced" (HARTCO-2026) is an Admin-touched Tour.');
+		expect(stdout).not.toContain('Type "prod" to proceed');
+		expect(stdout).toContain('Tour "HARTCO Replaced" (HARTCO-2026)');
+		expect(stdout).toContain('Persisted 1 sections, 2 topics and 3 milestones.');
+		expect(stdout).toContain('Fields: 2 authored, 1 marked not applicable, 15 unwritten.');
+		expect(stdout).toContain(
+			'Reset 4 Field State(s); Accounts, invite attempts, other Tours, Quizzes and quiz progress were kept.'
+		);
+
+		const after = openDatabase(devFile(cwd));
+		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
+			{ id: tourA.id, alias: 'HARTCO-2026', name: 'HARTCO Replaced', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour', adminTouched: true }
+		]);
+		expect(sectionsOf(after.db, tourA.id)).toEqual([
+			{ tourId: tourA.id, number: 2, name: 'Replacement Bay' }
+		]);
+		const replacementTopics = topicsOf(after.db, tourA.id);
+		expect(replacementTopics.map((topic) => [topic.position, topic.name, topic.side])).toEqual([
+			[1, 'Replacement Pier', 'right'],
+			[2, 'Replacement Tower', 'left']
+		]);
+		const replacementMilestones = milestonesOfTopic(after.db, replacementTopics[0].id);
+		expect(replacementMilestones.map((milestone) => milestone.name)).toEqual([
+			'Built',
+			'Reopened'
+		]);
+		const builtFields = fieldsOfMilestone(after.db, replacementMilestones[0].id);
+		expect(builtFields.find((field) => field.key === 'what')).toEqual(
+			expect.objectContaining({ text: 'A replacement fictional pier.', notApplicable: false })
+		);
+		expect(builtFields.find((field) => field.key === 'why')).toEqual(
+			expect.objectContaining({ text: '', notApplicable: true })
+		);
+		expect(after.db.select().from(fieldStates).all()).toEqual(
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
+		);
+		expect(sectionsOf(after.db, tourB.id)).toEqual(
+			before.sections.filter((section) => section.tourId === tourB.id)
+		);
+		expect(topicsOf(after.db, tourB.id)).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourB.id)
+		);
+		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
+		expect(after.db.select().from(inviteAttempts).all()).toEqual(before.attempts);
+		expect(after.db.select().from(quizzes).all()).toEqual(before.quizzes);
+		expect(after.db.select().from(quizQuestions).all()).toEqual(before.quizQuestions);
+		expect(after.db.select().from(quizOptions).all()).toEqual(before.quizOptions);
+		expect(after.db.select().from(blindRuns).all()).toEqual(before.blindRuns);
+		expect(after.db.select().from(blindReplyChoices).all()).toEqual(before.blindReplies);
+		after.close();
+	});
+
+	it('a failed confirmed persist rolls back the Admin-touched clear and every other change', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		setAdminTouched(devFile(cwd), 'HARTCO-2026');
+		const { db, close } = openDatabase(devFile(cwd));
+		try {
+			db.run(
+				sql.raw(
+					"CREATE TRIGGER fail_topic_insert BEFORE INSERT ON topics " +
+						"BEGIN SELECT RAISE(ABORT, 'forced persist failure'); END"
+				)
+			);
+		} finally {
+			close();
+		}
+		const before = snapshotOf(devFile(cwd));
+
+		const result = await runPersistTty(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: 'HARTCO-2026\n'
+		});
+
+		expect(result.status).toBe(1);
+		expect(`${result.stdout}${result.stderr}`).toContain('forced persist failure');
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+		const after = openDatabase(devFile(cwd));
+		try {
+			expect(tourByAlias(after.db, 'HARTCO-2026').adminTouched).toBe(true);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('prod flagged Tour requires the exact Tour Alias and prod in an interactive terminal before writing', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		setAdminTouched(prodFile(cwd), 'HARTCO-2026');
+		const before = snapshotOf(prodFile(cwd));
+
+		const changedFile = writeContent(
+			cwd,
+			{
+				name: 'Prod Guard Replacement',
+				sections: [
+					{
+						number: 1,
+						name: 'Prod Guard Bay',
+						topics: [contentTopic('Prod Guard Pier')]
+					}
+				]
+			},
+			'flagged-prod.yaml'
+		);
+
+		const aliasOnly = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: 'HARTCO-2026\n', env: prodEnv(cwd) }
+		);
+		expect(aliasOnly.status).toBe(1);
+		expect(aliasOnly.stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
+		expect(aliasOnly.stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(`${aliasOnly.stdout}${aliasOnly.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		for (const [label, stdin] of [
+			['prod only', 'prod\n'],
+			['wrong alias then prod', 'wrong-alias\nprod\n'],
+			['alias then wrong prod', 'HARTCO-2026\nyes\n'],
+			['lowercase alias then prod', 'hartco-2026\nprod\n']
+		] as const) {
+			const wrong = await runPersistTty(
+				cwd,
+				['--prod', '--file', changedFile],
+				{ stdin, env: prodEnv(cwd) }
+			);
+			expect(wrong.status, label).toBe(1);
+			expect(`${wrong.stdout}${wrong.stderr}`).toMatch(/Aborted/);
+			expect(snapshotOf(prodFile(cwd)), label).toEqual(before);
+		}
+
+		const nonTty = runPersist(cwd, ['--prod', '--file', changedFile], {
+			stdin: 'HARTCO-2026\nprod\n',
+			env: prodEnv(cwd)
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const eof = await runPersistTty(cwd, ['--prod', '--file', changedFile], {
+			env: prodEnv(cwd)
+		});
+		expect(eof.status).toBe(1);
+		expect(eof.stdout).toMatch(/Field States to destroy: 4/);
+		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		for (const [index, [stdin, name]] of (
+			[
+				['prod\nHARTCO-2026\n', 'Prod Guard Replacement'],
+				['HARTCO-2026\nprod\n', 'Prod Guard Replacement Again']
+			] as const
+		).entries()) {
+			setAdminTouched(prodFile(cwd), 'HARTCO-2026');
+			const confirmationFile = writeContent(
+				cwd,
+				{
+					name,
+					sections: [
+						{
+							number: 1,
+							name: 'Prod Guard Bay',
+							topics: [contentTopic('Prod Guard Pier')]
+						}
+					]
+				},
+				`confirmed-prod-${index}.yaml`
+			);
+			const confirmed = await runPersistTty(
+				cwd,
+				['--prod', '--file', confirmationFile],
+				{ stdin, env: prodEnv(cwd) }
+			);
+			expect(confirmed.status, stdin).toBe(0);
+			expect(confirmed.stdout).toContain('Admin-touched Tour');
+			expect(confirmed.stdout).toMatch(
+				/Content file: Sections 1, Topics 1, Milestones 1; Fields: 0 authored, 0 not applicable, 6 unwritten/
+			);
+			expect(confirmed.stdout).toContain(`Tour "${name}" (HARTCO-2026)`);
+			expect(confirmed.stdout).toContain('Persisted 1 sections, 1 topics and 1 milestones.');
+
+			const after = openDatabase(prodFile(cwd));
+			try {
+				const updated = tourByAlias(after.db, 'HARTCO-2026');
+				expect(updated.name).toBe(name);
+				expect(updated.adminTouched).toBe(false);
+				expect(after.db.select().from(fieldStates).all()).toEqual([]);
+			} finally {
+				after.close();
+			}
+		}
 	});
 });
 

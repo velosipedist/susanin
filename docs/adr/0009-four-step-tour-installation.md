@@ -36,10 +36,14 @@ directly.
 
 `tour:persist` trusts the validated file: it upserts sections, deletes sections
 absent from the file with their topics and verdicts, and never touches accounts
-or memberships. It always resets the named Tour's field states — prod shows
-exact counts and requires typing `prod`, dev does not prompt. The file is the
-source of truth, so persist overwrites admin content edits made since the
-previous persist.
+or memberships. It always resets the named Tour's field states. When the Tour is
+Admin-touched, persist writes nothing until the operator types the exact Tour
+Alias in an interactive terminal on dev and prod, plus `prod` on prod; a
+confirmed persist clears the flag in the same transaction. For an unflagged
+Tour, prod shows exact counts and requires typing `prod` in an interactive
+terminal, dev does not prompt. The file is the source of truth, so persist
+overwrites admin content edits made since the previous persist after that
+guard.
 
 State is derived, never stored: each command re-validates its direct
 prerequisites from the schema and the Content file and, on failure, prints the

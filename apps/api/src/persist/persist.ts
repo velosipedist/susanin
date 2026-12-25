@@ -40,7 +40,20 @@ function findTourId(db: PersistDatabase, alias: string): number | undefined {
 	return db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get()?.id;
 }
 
-/** Creates a Tour or renames the existing one with the same alias; returns its id. */
+/** Whether an installed Tour carries the Admin-touched flag; a missing Tour is unflagged. */
+export function isTourAdminTouched(db: SusaninDatabase, alias: string): boolean {
+	const stored = db
+		.select({ adminTouched: tours.adminTouched })
+		.from(tours)
+		.where(eq(tours.alias, alias))
+		.get();
+	return stored?.adminTouched ?? false;
+}
+
+/**
+ * Creates a Tour or renames the existing one with the same alias, clearing its
+ * Admin-touched flag; returns its id.
+ */
 function upsertTour(tx: PersistDatabase, content: ContentFile): number {
 	const existing = tx
 		.select({ id: tours.id })
@@ -48,12 +61,15 @@ function upsertTour(tx: PersistDatabase, content: ContentFile): number {
 		.where(eq(tours.alias, content.tour_alias))
 		.get();
 	if (existing) {
-		tx.update(tours).set({ name: content.name }).where(eq(tours.id, existing.id)).run();
+		tx.update(tours)
+			.set({ name: content.name, adminTouched: false })
+			.where(eq(tours.id, existing.id))
+			.run();
 		return existing.id;
 	}
 	const inserted = tx
 		.insert(tours)
-		.values({ alias: content.tour_alias, name: content.name })
+		.values({ alias: content.tour_alias, name: content.name, adminTouched: false })
 		.returning({ id: tours.id })
 		.get();
 	if (!inserted) {
@@ -149,9 +165,10 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
  * old one intact. Every Field State belonging to this Tour's Milestones is
  * reset; Sections of this Tour absent from the file are deleted with their
  * Topics, Milestones and verdicts; the file's Sections are upserted and their
- * Topics, Milestones, Fields and Sides replaced. Other Tours, Accounts, invite
- * attempts, Quizzes and quiz progress are never touched, and no model or
- * network is used.
+ * Topics, Milestones, Fields and Sides replaced. The Tour's `admin_touched`
+ * flag clears in the same transaction as the content write. Other Tours,
+ * Accounts, invite attempts, Quizzes and quiz progress are never touched, and
+ * no model or network is used.
  */
 export function persistContent(input: {
 	db: SusaninDatabase;

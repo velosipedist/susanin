@@ -1,4 +1,4 @@
-import { confirmTypedProd } from '../confirm';
+import { confirmAdminTouchedTour, confirmTypedProd } from '../confirm';
 import {
 	databaseNotReadyDetail,
 	parseInstanceFileCliArgs,
@@ -11,6 +11,7 @@ import { formatPipelineChecklist } from '../pipeline/checklist';
 import {
 	formatPersistReport,
 	formatPersistSummary,
+	isTourAdminTouched,
 	persistContent,
 	persistCounts
 } from './persist';
@@ -30,13 +31,17 @@ Field States, deletes that Tour's Sections absent from the file with their
 Topics, Milestones and verdicts, upserts the file's Sections, and replaces
 their Topics, Milestones, Fields and Sides. Other Tours, Accounts, invite
 attempts, Quizzes and quiz progress are kept. The command is deterministic: it
-calls no model and needs no network. Dev never prompts. On prod it names the
-Tour and shows the exact progress and content counts it will destroy or
-replace, and requires typing
-"prod"; any other answer or EOF aborts nonzero with nothing written. There is
-no admin-touched guard and no Tour delete command. Real content stays in
-gitignored _local/. The Content YAML is validated against the shape specified
-in docs/content-format.md before anything is written.`;
+calls no model and needs no network. Dev never prompts for a Tour that is not
+Admin-touched. On prod it names the Tour and shows the exact progress and
+content counts it will destroy or replace, and requires typing "prod" in an
+interactive terminal; any other answer, EOF or non-interactive input aborts
+nonzero with nothing written. When the Tour is Admin-touched (its admin_touched
+flag is set), persist writes nothing until the operator types the exact Tour
+Alias in an interactive terminal, on dev and prod; prod also still requires
+typing "prod". Both confirmations must pass, and a confirmed persist clears the
+flag in the same transaction. There is no Tour delete command. Real content
+stays in gitignored _local/. The Content YAML is validated against the shape
+specified in docs/content-format.md before anything is written.`;
 
 async function main(argv: string[]): Promise<void> {
 	const options = parseInstanceFileCliArgs(argv, USAGE, 'Content');
@@ -67,16 +72,28 @@ async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	if (options.instance === 'prod') {
-		const counts = withExistingDatabase(file, (db) => persistCounts(db, loaded.content));
-		const confirmed = await confirmTypedProd(
-			formatPersistSummary(counts, loaded.content)
-		);
-		if (!confirmed) {
-			console.error('Aborted: nothing was changed.');
-			process.exitCode = 1;
-			return;
-		}
+	const { adminTouched, prodSummary } = withExistingDatabase(file, (db) => {
+		const prodSummary =
+			options.instance === 'prod'
+				? formatPersistSummary(persistCounts(db, loaded.content), loaded.content)
+				: undefined;
+		return { adminTouched: isTourAdminTouched(db, loaded.content.tour_alias), prodSummary };
+	});
+
+	let confirmed = true;
+	if (adminTouched) {
+		confirmed = await confirmAdminTouchedTour({
+			name: loaded.content.name,
+			alias: loaded.content.tour_alias,
+			prodSummary
+		});
+	} else if (prodSummary !== undefined) {
+		confirmed = await confirmProdPersist(prodSummary);
+	}
+	if (!confirmed) {
+		console.error('Aborted: nothing was changed.');
+		process.exitCode = 1;
+		return;
 	}
 
 	const { db, close } = openDatabase(file);
@@ -88,6 +105,16 @@ async function main(argv: string[]): Promise<void> {
 	} finally {
 		close();
 	}
+}
+
+/** On prod, shows the exact destruction counts and requires typing "prod" in a TTY. */
+async function confirmProdPersist(summary: string): Promise<boolean> {
+	if (!process.stdin.isTTY) {
+		console.log(summary);
+		console.log('This confirmation requires an interactive terminal.');
+		return false;
+	}
+	return confirmTypedProd(summary);
 }
 
 /** Marks db:init as the missing prerequisite and points at the instance-specific command. */

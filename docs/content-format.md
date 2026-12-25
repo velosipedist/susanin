@@ -167,8 +167,20 @@ A partial file therefore produces a partial Tour for the named Tour only: the
 file is the whole truth for that Tour, and small fixes between reinstallations
 belong in the admin app. Because the file is the source of truth, persist
 overwrites admin UI edits to that Tour's names, sides, milestone names, field
-texts, and flags. The Fact check workflow (admin corrections between persists)
-is unaffected.
+texts, and flags after the Admin-touched guard below. The Fact check workflow
+(admin corrections between persists) is unaffected.
+
+## Admin-touched Tour guard
+
+An Admin-touched Tour is a Tour whose content was changed through the admin app:
+any successful content save or Topic reorder sets its `admin_touched` flag.
+`tour:persist` checks only that flag, not a content diff. When the flag is set,
+persist writes nothing until the operator types the exact Tour Alias in an
+interactive terminal, on both dev and prod; prod also still requires typing
+`prod`, in either order. A wrong value, EOF or non-interactive input aborts
+nonzero with the database and flag unchanged. A confirmed persist clears the
+flag in the same transaction as the content replacement and progress reset.
+There are no partial keep/overwrite controls and no content diff for the guard.
 
 ## What tour:persist never touches
 
@@ -180,7 +192,8 @@ is unaffected.
 - **Quizzes and quiz progress.** Quizzes are global and independent of Tours.
 - **The Tour itself when its alias changes.** A different alias creates a new
   Tour; the old Tour remains stored with its content and progress. There is no
-  Tour delete command and no `admin_touched` guard on Tour persist.
+  Tour delete command. A confirmed persist clears only the named Tour's
+  Admin-touched flag; other Tours' flags are untouched.
 
 ## Destructive operations, kept distinct
 
@@ -193,13 +206,17 @@ ADR 0009, and ADR 0014):
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | The named Tour's content, its Field States and progress | Other Tours and their progress, Accounts, invite attempts, Quizzes, and quiz progress; the named Tour is rebuilt from the file |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
-On prod both `db:init --wipe` and `tour:persist` first show exact destruction
-counts and require the operator to type `prod`. The persist summary names the
-Tour alias and display name and shows counts for that Tour only, including
-Section, Topic, Milestone and Field counts for both the stored Tour and the
-Content file; the wipe summary counts Accounts, Field States, invite attempts,
-Tours, Sections, Topics, Milestones, and Fields. A wrong answer or EOF aborts
-with a nonzero exit and nothing touched. Dev never prompts.
+On prod `db:init --wipe` and `tour:persist` first show exact destruction counts
+and require the operator to type `prod`; `tour:persist` requires that typing in
+an interactive terminal. The persist summary names the Tour alias and display
+name and shows counts for that Tour only, including Section, Topic, Milestone
+and Field counts for both the stored Tour and the Content file; the wipe
+summary counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
+Milestones, and Fields. For `tour:persist`, a wrong answer, EOF or
+non-interactive input aborts with a nonzero exit and nothing touched. Dev never
+prompts for a Tour that is not Admin-touched; an Admin-touched Tour requires the
+exact Tour Alias in an interactive terminal on both dev and prod, with prod also
+requiring `prod` as above.
 
 ## Warnings and errors
 
