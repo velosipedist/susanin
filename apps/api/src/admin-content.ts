@@ -17,6 +17,7 @@ import {
 	type FieldKey
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
+import { primaryMilestoneIdsByTopic } from './db/milestones';
 import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
 
 const fieldDraftSchema = z.object({
@@ -96,24 +97,10 @@ export function loadSectionDraft(
 		return { section, topics: [] };
 	}
 
-	const milestoneRows = db
-		.select({ id: milestones.id, topicId: milestones.topicId })
-		.from(milestones)
-		.where(
-			inArray(
-				milestones.topicId,
-				topicRows.map((topic) => topic.id)
-			)
-		)
-		.orderBy(milestones.topicId, milestones.position)
-		.all();
-	const primaryMilestoneByTopic = new Map<number, number>();
-	for (const milestone of milestoneRows) {
-		if (!primaryMilestoneByTopic.has(milestone.topicId)) {
-			primaryMilestoneByTopic.set(milestone.topicId, milestone.id);
-		}
-	}
-
+	const primaryMilestoneByTopic = primaryMilestoneIdsByTopic(
+		db,
+		topicRows.map((topic) => topic.id)
+	);
 	const primaryMilestoneIds = [...primaryMilestoneByTopic.values()];
 	const fieldRows =
 		primaryMilestoneIds.length === 0
@@ -149,19 +136,15 @@ export function loadSectionDraft(
 		section,
 		topics: topicRows.map((topic) => {
 			const milestoneId = primaryMilestoneByTopic.get(topic.id);
+			const fields =
+				milestoneId === undefined ? undefined : fieldsByMilestone.get(milestoneId);
 			return {
 				id: topic.id,
 				name: topic.name,
 				side: isSide(topic.side) ? topic.side : null,
 				fields: FIELD_KEYS.map(
 					(key): AdminDraftField =>
-						(milestoneId === undefined
-							? undefined
-							: fieldsByMilestone.get(milestoneId)?.get(key)) ?? {
-							key,
-							text: '',
-							notApplicable: false
-						}
+						fields?.get(key) ?? { key, text: '', notApplicable: false }
 				)
 			};
 		})
@@ -408,21 +391,17 @@ export function writeSectionDraft(
 ): void {
 	db.transaction((tx) => {
 		if (resetTopicIds.length > 0) {
-			const resetMilestones = tx
-				.select({ id: milestones.id })
-				.from(milestones)
-				.where(inArray(milestones.topicId, [...resetTopicIds]))
-				.all();
-			if (resetMilestones.length > 0) {
-				tx.delete(fieldStates)
-					.where(
-						inArray(
-							fieldStates.milestoneId,
-							resetMilestones.map((milestone) => milestone.id)
-						)
+			tx.delete(fieldStates)
+				.where(
+					inArray(
+						fieldStates.milestoneId,
+						tx
+							.select({ id: milestones.id })
+							.from(milestones)
+							.where(inArray(milestones.topicId, [...resetTopicIds]))
 					)
-					.run();
-			}
+				)
+				.run();
 		}
 
 		tx.update(sections)
@@ -430,21 +409,10 @@ export function writeSectionDraft(
 			.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 			.run();
 
-		const topicIds = draft.topics.map((topic) => topic.id);
-		const primaryMilestoneByTopic = new Map<number, number>();
-		if (topicIds.length > 0) {
-			const milestoneRows = tx
-				.select({ id: milestones.id, topicId: milestones.topicId })
-				.from(milestones)
-				.where(inArray(milestones.topicId, topicIds))
-				.orderBy(milestones.topicId, milestones.position)
-				.all();
-			for (const milestone of milestoneRows) {
-				if (!primaryMilestoneByTopic.has(milestone.topicId)) {
-					primaryMilestoneByTopic.set(milestone.topicId, milestone.id);
-				}
-			}
-		}
+		const primaryMilestoneByTopic = primaryMilestoneIdsByTopic(
+			tx,
+			draft.topics.map((topic) => topic.id)
+		);
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)

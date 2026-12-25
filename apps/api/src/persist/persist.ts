@@ -162,19 +162,19 @@ export function persistContent(input: {
 	const previousFieldStateCount = db.transaction((tx) => {
 		const tourId = upsertTour(tx, content);
 		const stateCount = tourFieldStateCounts(tx, tourId).total;
-		const tourMilestoneIds = tx
-			.select({ id: milestones.id })
-			.from(milestones)
-			.innerJoin(topics, eq(topics.id, milestones.topicId))
-			.where(eq(topics.tourId, tourId))
-			.all()
-			.map((milestone) => milestone.id);
 
-		if (tourMilestoneIds.length > 0) {
-			tx.delete(fieldStates)
-				.where(inArray(fieldStates.milestoneId, tourMilestoneIds))
-				.run();
-		}
+		tx.delete(fieldStates)
+			.where(
+				inArray(
+					fieldStates.milestoneId,
+					tx
+						.select({ id: milestones.id })
+						.from(milestones)
+						.innerJoin(topics, eq(topics.id, milestones.topicId))
+						.where(eq(topics.tourId, tourId))
+				)
+			)
+			.run();
 
 		// Every retained Section of this Tour comes from the file, so its Topic
 		// set is rebuilt from scratch. Deleting Topics cascades their Milestones,

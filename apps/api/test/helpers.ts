@@ -9,7 +9,7 @@ import { openDatabase, type SusaninDatabase } from '../src/db';
 import { milestoneFields, milestones, topics, tours } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
-import { expectEmptySchema, fixtureText } from './cli-helpers';
+import { expectEmptySchema, firstMilestoneOf, fixtureText } from './cli-helpers';
 
 export const BASE_NOW = Date.UTC(2026, 4, 1, 12, 0, 0);
 
@@ -256,16 +256,7 @@ export function topicIn(
 
 /** Finds the first ordered Milestone of one stored Topic. */
 export function milestoneForTopic(api: TestApi, topicId: number) {
-	const milestone = api.db
-		.select()
-		.from(milestones)
-		.where(eq(milestones.topicId, topicId))
-		.orderBy(milestones.position)
-		.get();
-	if (!milestone) {
-		throw new Error(`No Milestone exists for Topic ${topicId}.`);
-	}
-	return milestone;
+	return firstMilestoneOf(api.db, topicId);
 }
 
 /** Finds the first ordered Milestone of the Topic at one route position. */
@@ -280,17 +271,18 @@ export function milestoneIn(
 
 function clearTopicFields(api: TestApi, topicIds: number[]): void {
 	if (topicIds.length === 0) return;
-	const milestoneIds = api.db
-		.select({ id: milestones.id })
-		.from(milestones)
-		.where(inArray(milestones.topicId, topicIds))
-		.all()
-		.map((milestone) => milestone.id);
-	if (milestoneIds.length === 0) return;
 	api.db
 		.update(milestoneFields)
 		.set({ text: '', notApplicable: false })
-		.where(inArray(milestoneFields.milestoneId, milestoneIds))
+		.where(
+			inArray(
+				milestoneFields.milestoneId,
+				api.db
+					.select({ id: milestones.id })
+					.from(milestones)
+					.where(inArray(milestones.topicId, topicIds))
+			)
+		)
 		.run();
 }
 

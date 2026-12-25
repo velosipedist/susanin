@@ -29,7 +29,7 @@ export function insertSectionTopics(
 	section: ContentSection
 ): void {
 	for (const [index, topic] of section.topics.entries()) {
-		const inserted = tx
+		const insertedTopic = tx
 			.insert(topics)
 			.values({
 				tourId,
@@ -41,14 +41,14 @@ export function insertSectionTopics(
 			.returning({ id: topics.id })
 			.get();
 
-		if (!inserted) {
+		if (!insertedTopic) {
 			throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
 		}
 
 		const milestone = tx
 			.insert(milestones)
 			.values({
-				topicId: inserted.id,
+				topicId: insertedTopic.id,
 				position: 1,
 				name: LEGACY_MILESTONE_NAME
 			})

@@ -26,6 +26,7 @@ import { persistContent } from '../src/persist/persist';
 import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	devFile,
+	firstMilestoneOf,
 	FIXTURE,
 	prodEnv,
 	prodFile,
@@ -118,17 +119,6 @@ function addQuizProgress(db: SusaninDatabase, accountId: number): void {
 			optionId: options[0].id
 		})
 		.run();
-}
-
-function firstMilestoneOf(db: SusaninDatabase, topicId: number) {
-	const milestone = db
-		.select()
-		.from(milestones)
-		.where(eq(milestones.topicId, topicId))
-		.orderBy(milestones.position)
-		.get();
-	if (!milestone) throw new Error(`No Milestone exists for Topic ${topicId}.`);
-	return milestone;
 }
 
 function fieldsOf(db: SusaninDatabase, topicId: number) {

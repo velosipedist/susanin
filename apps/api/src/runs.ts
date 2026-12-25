@@ -17,6 +17,7 @@ import {
 	type Verdicts
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
+import { primaryMilestoneId } from './db/milestones';
 import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
 import { writeMilestoneFieldStates } from './store/field-states';
 
@@ -55,7 +56,10 @@ function toCardFieldInput(row: TopicFieldRow): CardFieldInput | null {
 	};
 }
 
-/** Adds one joined row's field to its topic, creating the topic on first sight. */
+/**
+ * Adds one joined row's field to its topic, creating the topic on first sight
+ * and keeping the first Milestone's field per key.
+ */
 function addTopicFieldRow(byTopic: Map<number, TopicInput>, row: TopicRow): void {
 	if (row.topicId === null) return;
 
@@ -252,14 +256,8 @@ export function gradeTopic(
 		.get();
 	if (!topic) return { status: 'not-found' };
 
-	const milestone = db
-		.select({ id: milestones.id })
-		.from(milestones)
-		.where(eq(milestones.topicId, input.topicId))
-		.orderBy(milestones.position)
-		.limit(1)
-		.get();
-	if (!milestone) return { status: 'no-fields' };
+	const milestoneId = primaryMilestoneId(db, input.topicId);
+	if (milestoneId === undefined) return { status: 'no-fields' };
 
 	const fieldRows = db
 		.select({
@@ -268,7 +266,7 @@ export function gradeTopic(
 			notApplicable: milestoneFields.notApplicable
 		})
 		.from(milestoneFields)
-		.where(eq(milestoneFields.milestoneId, milestone.id))
+		.where(eq(milestoneFields.milestoneId, milestoneId))
 		.all();
 
 	const fields = gradeableFields(
@@ -282,7 +280,7 @@ export function gradeTopic(
 
 	writeMilestoneFieldStates(db, {
 		accountId: input.accountId,
-		milestoneId: milestone.id,
+		milestoneId,
 		gradedAt: input.gradedAt,
 		states: input.verdicts
 	});

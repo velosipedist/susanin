@@ -197,6 +197,18 @@ export function firstTourId(db: SusaninDatabase): number {
 	return tour.id;
 }
 
+/** Finds the first ordered Milestone of one stored Topic. */
+export function firstMilestoneOf(db: SusaninDatabase, topicId: number) {
+	const milestone = db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topicId))
+		.orderBy(milestones.position)
+		.get();
+	if (!milestone) throw new Error(`No Milestone exists for Topic ${topicId}.`);
+	return milestone;
+}
+
 /** Adds one onboarded account and grades its first topic's what/when fields. */
 export function addLearnerWithStates(
 	db: SusaninDatabase,
@@ -217,13 +229,7 @@ export function addLearnerWithStates(
 		.where(and(eq(topics.tourId, firstTourId(db)), eq(topics.sectionNumber, 1)))
 		.get();
 	if (!account || !topic) throw new Error('Fixture content is missing.');
-	const milestone = db
-		.select()
-		.from(milestones)
-		.where(eq(milestones.topicId, topic.id))
-		.orderBy(milestones.position)
-		.get();
-	if (!milestone) throw new Error('Fixture content has no Milestone.');
+	const milestone = firstMilestoneOf(db, topic.id);
 	const verdict = input.learned ? 'learned' : 'unlearned';
 	writeMilestoneFieldStates(db, {
 		accountId: account.id,
