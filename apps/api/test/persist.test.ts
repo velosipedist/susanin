@@ -37,6 +37,7 @@ import {
 	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
+import { contentMilestone, contentTopic } from './content-builders';
 
 const CLI = fileURLToPath(new URL('../src/persist/cli.ts', import.meta.url));
 
@@ -62,33 +63,6 @@ function writeContent(
 	const path = join(cwd, name);
 	writeFileSync(path, stringify({ tour_alias: 'HARTCO-2026', name: 'HARTCO-2026', ...content }));
 	return path;
-}
-
-/** All six required Field keys, with empty entries unless overridden. */
-function contentFields(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return { what: {}, when: {}, where: {}, why: {}, who: {}, how: {}, ...overrides };
-}
-
-function contentMilestone(
-	name = 'Overview',
-	fieldOverrides: Record<string, unknown> = {}
-): Record<string, unknown> {
-	return { name, fields: contentFields(fieldOverrides) };
-}
-
-function contentTopic(
-	name: string,
-	input: {
-		side?: string;
-		fields?: Record<string, unknown>;
-		milestones?: Record<string, unknown>[];
-	} = {}
-): Record<string, unknown> {
-	return {
-		name,
-		...(input.side === undefined ? {} : { side: input.side }),
-		milestones: input.milestones ?? [contentMilestone('Overview', input.fields)]
-	};
 }
 
 /** Persists a Content file in-process, for multi-Tour database setup. */

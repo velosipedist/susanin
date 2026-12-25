@@ -8,11 +8,13 @@ export type ContentField = {
 	notApplicable: boolean;
 };
 
+/** One ordered Milestone of a Topic with all six Field answers materialised. */
 export type ContentMilestone = {
 	name: string;
 	fields: Record<FieldKey, ContentField>;
 };
 
+/** One Topic of a Section with its ordered Milestones. */
 export type ContentTopic = {
 	name: string;
 	/** @deprecated Retained as an optional Content key; accepted values are unchanged. */
@@ -240,7 +242,7 @@ function toContentMilestone(milestone: z.infer<typeof milestoneSchema>): Content
 	};
 }
 
-/** An omitted, null or empty entry means unwritten and applicable. */
+/** A null or empty entry means unwritten and applicable. */
 function toContentField(entry: z.infer<typeof fieldEntrySchema>): ContentField {
 	return { text: entry?.text ?? '', notApplicable: entry?.notApplicable ?? false };
 }

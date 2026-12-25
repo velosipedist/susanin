@@ -2,46 +2,10 @@ import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { ContentFormatError, parseContent } from '../src/content';
 import { contentReport, formatContentReport } from '../src/content-report';
+import { contentFields, contentMilestone, contentTopic } from './content-builders';
 
 const HEADER = 'tour_alias: HARTCO-2026\nname: HARTCO-2026\n';
 const parse = (body: string) => parseContent(`${HEADER}sections:\n${body}`);
-
-const EMPTY_FIELDS = {
-	what: {},
-	when: {},
-	where: {},
-	why: {},
-	who: {},
-	how: {}
-};
-
-function fields(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return { ...EMPTY_FIELDS, ...overrides };
-}
-
-function milestone(
-	name = 'Overview',
-	fieldOverrides: Record<string, unknown> = {}
-): Record<string, unknown> {
-	return { name, fields: fields(fieldOverrides) };
-}
-
-function topic(
-	name: string,
-	input: {
-		side?: string | null;
-		milestones?: unknown[];
-		fields?: Record<string, unknown>;
-		extra?: Record<string, unknown>;
-	} = {}
-): Record<string, unknown> {
-	const result: Record<string, unknown> = {
-		name,
-		milestones: input.milestones ?? [milestone('Overview', input.fields)]
-	};
-	if (input.side !== undefined) result.side = input.side;
-	return { ...result, ...input.extra };
-}
 
 function docWithTopics(topics: unknown[]): string {
 	return stringify({
@@ -152,7 +116,7 @@ describe('the Content-file schema', () => {
 
 	it('requires a trimmed non-empty Milestone name of at most 200 characters and fields', () => {
 		const trimmed = parseContent(
-			docWithTopics([topic('T', { milestones: [{ name: '  Creation  ', fields: fields() }] })])
+			docWithTopics([contentTopic('T', { milestones: [{ name: '  Creation  ', fields: contentFields() }] })])
 		);
 		expect(trimmed.sections[0].topics[0].milestones[0].name).toBe('Creation');
 
@@ -161,7 +125,7 @@ describe('the Content-file schema', () => {
 				() =>
 					parseContent(
 						docWithTopics([
-							topic('T', { milestones: [{ name, fields: fields() }] })
+							contentTopic('T', { milestones: [{ name, fields: contentFields() }] })
 						])
 					),
 				JSON.stringify(name)
@@ -169,12 +133,12 @@ describe('the Content-file schema', () => {
 		}
 
 		const missingName = validationMessage(
-			docWithTopics([topic('T', { milestones: [{ fields: fields() }] })])
+			docWithTopics([contentTopic('T', { milestones: [{ fields: contentFields() }] })])
 		);
 		expect(missingName).toContain('sections.0.topics.0.milestones.0.name');
 
 		const missingFields = validationMessage(
-			docWithTopics([topic('T', { milestones: [{ name: 'Period' }] })])
+			docWithTopics([contentTopic('T', { milestones: [{ name: 'Period' }] })])
 		);
 		expect(missingFields).toContain('sections.0.topics.0.milestones.0.fields');
 	});
@@ -182,10 +146,10 @@ describe('the Content-file schema', () => {
 	it('requires all six explicit Field keys under every Milestone', () => {
 		const content = parseContent(
 			docWithTopics([
-				topic('T', {
+				contentTopic('T', {
 					milestones: [
-						milestone('First', { what: { text: 'One fact.' } }),
-						milestone('Second', { how: {} })
+						contentMilestone('First', { what: { text: 'One fact.' } }),
+						contentMilestone('Second', { how: {} })
 					]
 				})
 			])
@@ -202,7 +166,7 @@ describe('the Content-file schema', () => {
 
 		const missing = validationMessage(
 			docWithTopics([
-				topic('T', {
+				contentTopic('T', {
 					milestones: [{ name: 'Partial', fields: { what: {}, when: {} } }]
 				})
 			])
@@ -216,7 +180,7 @@ describe('the Content-file schema', () => {
 	it('accepts null, empty mappings and empty text as unwritten and applicable Fields', () => {
 		const content = parseContent(
 			docWithTopics([
-				topic('Sparse Topic', {
+				contentTopic('Sparse Topic', {
 					fields: {
 						what: { text: 'The only authored fact.' },
 						when: null,
@@ -241,7 +205,7 @@ describe('the Content-file schema', () => {
 	it('hides a Field only when notApplicable is explicitly true', () => {
 		const content = parseContent(
 			docWithTopics([
-				topic('T', {
+				contentTopic('T', {
 					fields: {
 						what: { text: 'Visible fact.', notApplicable: false },
 						when: { notApplicable: true },
@@ -330,7 +294,7 @@ describe('the Content-file schema', () => {
 	it('still reports a missing required Field key even when a misspelled superset key exists', () => {
 		const message = validationMessage(
 			docWithTopics([
-				topic('T', {
+				contentTopic('T', {
 					milestones: [
 						{
 							name: 'M',
@@ -359,12 +323,12 @@ describe('the Content-file schema', () => {
 			[null, null],
 			[undefined, null]
 		] as const) {
-			const content = parseContent(docWithTopics([topic('T', { side })]));
+			const content = parseContent(docWithTopics([contentTopic('T', { side })]));
 			expect(content.sections[0].topics[0].side).toBe(expected);
 		}
 
 		expect(() =>
-			parseContent(docWithTopics([topic('T', { side: 'north' })]))
+			parseContent(docWithTopics([contentTopic('T', { side: 'north' })]))
 		).toThrow(/side/);
 	});
 
@@ -372,11 +336,11 @@ describe('the Content-file schema', () => {
 		expect(() =>
 			parseContent(
 				docWithTopics([
-					topic('T', {
+					contentTopic('T', {
 						milestones: [
 							{
 								name: 'M',
-								fields: fields({ why: { notApplicable: 'yes' } })
+								fields: contentFields({ why: { notApplicable: 'yes' } })
 							}
 						]
 					})
@@ -386,11 +350,11 @@ describe('the Content-file schema', () => {
 		expect(() =>
 			parseContent(
 				docWithTopics([
-					topic('T', {
+					contentTopic('T', {
 						milestones: [
 							{
 								name: 'M',
-								fields: fields({ why: { text: 42 } })
+								fields: contentFields({ why: { text: 42 } })
 							}
 						]
 					})
@@ -400,8 +364,8 @@ describe('the Content-file schema', () => {
 		expect(() =>
 			parseContent(
 				docWithTopics([
-					topic('T', {
-						milestones: [{ name: 'M', fields: fields({ why: 'not an object' }) }]
+					contentTopic('T', {
+						milestones: [{ name: 'M', fields: contentFields({ why: 'not an object' }) }]
 					})
 				])
 			)
@@ -443,7 +407,7 @@ describe('the Content-file schema', () => {
 								milestones: [
 									{
 										name: 'Complete',
-										fields: fields()
+										fields: contentFields()
 									},
 									{
 										name: 'Missing How',
@@ -488,7 +452,7 @@ describe('the Content-file schema', () => {
 	it('refuses a topic without a name and broken YAML', () => {
 		expect(() =>
 			parseContent(
-				docWithTopics([{ milestones: [milestone('Overview')] }])
+				docWithTopics([{ milestones: [contentMilestone('Overview')] }])
 			)
 		).toThrow(ContentFormatError);
 		expect(() => parseContent('sections: [')).toThrow(/YAML syntax error/);
@@ -509,15 +473,15 @@ describe('Content reports', () => {
 							{
 								name: 'First',
 								milestones: [
-									milestone('M1', {
+									contentMilestone('M1', {
 										what: { text: 'Authored.' },
 										when: { notApplicable: true },
 										where: { text: '' }
 									}),
-									milestone('M2', { why: { text: 'Also authored.' } })
+									contentMilestone('M2', { why: { text: 'Also authored.' } })
 								]
 							},
-							topic('Second')
+							contentTopic('Second')
 						]
 					}
 				]

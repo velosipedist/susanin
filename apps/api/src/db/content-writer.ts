@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { FIELD_KEYS } from '@susanin/shared';
-import type { ContentSection } from '../content';
+import type { ContentMilestone, ContentSection, ContentTopic } from '../content';
 import type { SusaninDatabase } from './index';
 import { milestoneFields, milestones, sections, topics } from './schema';
 
@@ -45,35 +45,44 @@ export function insertSectionTopics(
 			throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
 		}
 
-		for (const [milestoneIndex, milestone] of topic.milestones.entries()) {
-			const insertedMilestone = tx
-				.insert(milestones)
-				.values({
-					topicId: insertedTopic.id,
-					position: milestoneIndex + 1,
-					name: milestone.name
-				})
-				.returning({ id: milestones.id })
-				.get();
+		insertTopicMilestones(tx, insertedTopic.id, topic);
+	}
+}
 
-			if (!insertedMilestone) {
-				throw new Error(
-					`Could not insert Milestone ${milestone.name} for Topic ${topic.name}.`
-				);
-			}
+/** Inserts one Topic's Milestones in array order and writes each one's Fields. */
+function insertTopicMilestones(tx: ContentWriter, topicId: number, topic: ContentTopic): void {
+	for (const [index, milestone] of topic.milestones.entries()) {
+		const insertedMilestone = tx
+			.insert(milestones)
+			.values({
+				topicId,
+				position: index + 1,
+				name: milestone.name
+			})
+			.returning({ id: milestones.id })
+			.get();
 
-			for (const key of FIELD_KEYS) {
-				const field = milestone.fields[key];
-				tx.update(milestoneFields)
-					.set({ text: field.text, notApplicable: field.notApplicable })
-					.where(
-						and(
-							eq(milestoneFields.milestoneId, insertedMilestone.id),
-							eq(milestoneFields.key, key)
-						)
-					)
-					.run();
-			}
+		if (!insertedMilestone) {
+			throw new Error(`Could not insert Milestone ${milestone.name} for Topic ${topic.name}.`);
 		}
+
+		writeMilestoneFields(tx, insertedMilestone.id, milestone);
+	}
+}
+
+/** Writes the six Field answers onto the rows the milestone insert trigger created. */
+function writeMilestoneFields(
+	tx: ContentWriter,
+	milestoneId: number,
+	milestone: ContentMilestone
+): void {
+	for (const key of FIELD_KEYS) {
+		const field = milestone.fields[key];
+		tx.update(milestoneFields)
+			.set({ text: field.text, notApplicable: field.notApplicable })
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, key))
+			)
+			.run();
 	}
 }
