@@ -22,6 +22,7 @@ const RETIRED_SCRIPTS = [
 const REMAINING_SCRIPTS = [
 	'db:init',
 	'tour:persist',
+	'tour:persist:validate',
 	'tour:progress:reset',
 	'quiz:parse:distractors',
 	'quiz:persist'

@@ -3,10 +3,52 @@ import { ContentFormatError, parseContent, type ContentFile } from './content';
 import type { DatabaseReadiness } from './db';
 import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
 
-export type InstanceFileCliOptions = {
-	instance: Instance;
+export type FileCliOptions = {
 	filePath: string;
 };
+
+export type InstanceFileCliOptions = FileCliOptions & {
+	instance: Instance;
+};
+
+/**
+ * Parses the arguments every file-only CLI shares: a required --file, --help,
+ * and nothing else. `fileKind` names the file in the missing-path error
+ * ("Content", "Quiz"). A parse error prints the message and the usage text,
+ * sets a failing exit code and returns null; the caller then returns without
+ * touching anything.
+ */
+export function parseFileOnlyCliArgs(
+	argv: string[],
+	usage: string,
+	fileKind: string
+): FileCliOptions | null {
+	exitOnHelp(argv, usage);
+
+	try {
+		let filePath: string | null = null;
+		for (let index = 0; index < argv.length; index += 1) {
+			const argument = argv[index];
+			if (argument === '--file') {
+				if (filePath !== null) {
+					throw new Error('--file may be passed only once.');
+				}
+				filePath = nextValue(argv, ++index, '--file');
+				continue;
+			}
+			rejectUnexpectedArgument(argument);
+		}
+
+		if (filePath === null) {
+			throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
+		}
+
+		return { filePath };
+	} catch (error) {
+		reportUsageError(error, usage);
+		return null;
+	}
+}
 
 /**
  * Parses the arguments every instance-targeted file CLI shares: exactly one
@@ -110,6 +152,19 @@ export type ContentLoadResult =
 	| { status: 'loaded'; content: ContentFile }
 	| { status: 'missing' }
 	| { status: 'invalid'; error: ContentFormatError };
+
+/** Reports a missing or invalid Content file and sets a failing exit code. */
+export function reportContentLoadFailure(
+	filePath: string,
+	loaded: Exclude<ContentLoadResult, { status: 'loaded' }>
+): void {
+	if (loaded.status === 'missing') {
+		console.error(`Content file not found at ${filePath}.`);
+		process.exitCode = 1;
+		return;
+	}
+	reportInvalidContent(filePath, loaded.error);
+}
 
 /** Reads a Content file once; a missing or invalid file is a status, not a throw. */
 export function readContentFile(filePath: string): ContentLoadResult {

@@ -3,7 +3,7 @@ import {
 	databaseNotReadyDetail,
 	parseInstanceFileCliArgs,
 	readContentFile,
-	reportInvalidContent
+	reportContentLoadFailure
 } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE, type Instance } from '../instance';
@@ -54,11 +54,7 @@ async function main(argv: string[]): Promise<void> {
 
 	const loaded = readContentFile(options.filePath);
 	if (loaded.status !== 'loaded') {
-		if (loaded.status === 'missing') {
-			console.error(`Content file not found at ${options.filePath}.`);
-		} else {
-			reportInvalidContent(options.filePath, loaded.error);
-		}
+		reportContentLoadFailure(options.filePath, loaded);
 		console.error(
 			'Validate the Content YAML against docs/content-format.md, then run ' +
 				`pnpm tour:persist --${options.instance} --file ${options.filePath}.`
@@ -68,7 +64,6 @@ async function main(argv: string[]): Promise<void> {
 		);
 		console.error('');
 		console.error(formatPipelineChecklist({ completed: ['db-init'], current: 'persist' }));
-		process.exitCode = 1;
 		return;
 	}
 

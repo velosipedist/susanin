@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
@@ -15,8 +15,6 @@ import {
 
 const VALIDATE = fileURLToPath(new URL('../src/persist/validate-cli.ts', import.meta.url));
 const PERSIST = fileURLToPath(new URL('../src/persist/cli.ts', import.meta.url));
-const ROOT_PACKAGE = fileURLToPath(new URL('../../../package.json', import.meta.url));
-const API_PACKAGE = fileURLToPath(new URL('../package.json', import.meta.url));
 
 function tempDir(): string {
 	return makeTempDir('susanin-persist-validate-');
@@ -112,17 +110,6 @@ const INVALID_PATHS = [
 	'sections.0.topics.1.milestones.1.fields.why',
 	'sections.1.number: duplicate section number'
 ];
-
-describe('tour:persist:validate scripts', () => {
-	it('are exposed at the root and in the API package', () => {
-		for (const path of [ROOT_PACKAGE, API_PACKAGE]) {
-			const { scripts } = JSON.parse(readFileSync(path, 'utf8')) as {
-				scripts: Record<string, string>;
-			};
-			expect(scripts['tour:persist:validate'], path).toBeTypeOf('string');
-		}
-	});
-});
 
 describe('tour:persist:validate argument contract', () => {
 	it('--help prints usage and exits zero', () => {
