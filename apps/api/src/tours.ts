@@ -1,7 +1,7 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { TourListResponse, TourSummary } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { milestoneFields, milestones, sections, topics, tours } from './db/schema';
+import { milestoneFields, tours } from './db/schema';
 
 /** A stored Tour with its internal id, resolved by its case-sensitive alias. */
 export type StoredTour = TourSummary & { id: number };
@@ -32,29 +32,45 @@ export function authoredFieldCondition() {
 }
 
 /**
- * The Showable Tours' stored rows: a Tour is Showable while it has at least one
- * Section with a Topic holding a Milestone with an authored, applicable Field.
+ * A Showable Tour has at least one Topic, every Topic has at least one
+ * Milestone, and at least one authored, applicable Milestone Field exists.
+ * Empty Sections are allowed; a Tour with no Topics or a milestone-less Topic
+ * is hidden.
  */
-function selectShowableTours(db: SusaninDatabase) {
-	return db
-		.select({ id: tours.id, alias: tours.alias, name: tours.name })
-		.from(tours)
-		.innerJoin(sections, eq(sections.tourId, tours.id))
-		.innerJoin(
-			topics,
-			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
+function showableTourCondition() {
+	return sql`(
+		exists (
+			select 1 from topics t
+			where t.tour_id = tours.id
 		)
-		.innerJoin(milestones, eq(milestones.topicId, topics.id))
-		.innerJoin(
-			milestoneFields,
-			and(eq(milestoneFields.milestoneId, milestones.id), authoredFieldCondition())
-		);
+		and not exists (
+			select 1 from topics t
+			where t.tour_id = tours.id
+				and not exists (
+					select 1 from milestones m
+					where m.topic_id = t.id
+				)
+		)
+		and exists (
+			select 1 from topics t
+			inner join milestones m on m.topic_id = t.id
+			inner join milestone_fields f on f.milestone_id = m.id
+			where t.tour_id = tours.id
+				and f.not_applicable = 0
+				and f.text <> ''
+		)
+	)`;
+}
+
+/** The Showable Tours' stored rows, derived on read. */
+function selectShowableTours(db: SusaninDatabase) {
+	return db.select({ id: tours.id, alias: tours.alias, name: tours.name }).from(tours);
 }
 
 /** Showable Tours ordered by display name with alias tiebreak; hidden Tours are omitted. */
 export function loadShowableTourList(db: SusaninDatabase): TourListResponse {
 	const rows = selectShowableTours(db)
-		.groupBy(tours.id, tours.alias, tours.name)
+		.where(showableTourCondition())
 		.all()
 		.map(({ alias, name }) => ({ alias, name }));
 	rows.sort(compareTourSummaries);
@@ -66,5 +82,8 @@ export function resolveShowableTour(
 	db: SusaninDatabase,
 	alias: string
 ): StoredTour | undefined {
-	return selectShowableTours(db).where(eq(tours.alias, alias)).limit(1).get();
+	return selectShowableTours(db)
+		.where(and(showableTourCondition(), eq(tours.alias, alias)))
+		.limit(1)
+		.get();
 }

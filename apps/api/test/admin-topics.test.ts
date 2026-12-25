@@ -67,16 +67,20 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 	const card = run.cards.find((candidate) => candidate.id === topicId);
 	expect(card).toBeDefined();
 
-	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(
-		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
-		{
-			method: 'POST',
-			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ verdicts })
-		}
-	);
-	expect(response.status).toBe(200);
+	for (const milestone of card!.milestones) {
+		const verdicts = Object.fromEntries(
+			milestone.fields.map((field) => [field.key, 'learned'])
+		);
+		const response = await api.app.request(
+			`/api/tours/HARTCO-2026/milestones/${milestone.id}/progress`,
+			{
+				method: 'POST',
+				headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ verdicts })
+			}
+		);
+		expect(response.status).toBe(200);
+	}
 }
 
 describe('removed topic create and delete routes', () => {

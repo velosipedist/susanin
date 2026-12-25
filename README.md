@@ -434,10 +434,13 @@ mode is gone, so there is no fake-account shortcut
    inside Telegram; the hub shows **Tours** when at least one Showable Tour
    exists, alongside **Quizzes**.
 4. **Train.** Open **Tours** from the hub, choose a Showable Tour, and walk
-   **Learn new**, **Repeat gaps**, or a single Section. Grade Fields with
+   **Learn new**, **Repeat gaps**, or a single Section. Each Topic card shows the
+   current Milestone's name under the Topic title; switch between a Topic's
+   visible Milestones with the pills above Back/Next. Grade Fields with
    Remember / Forgot, and watch the Field States change: the Tour percentages
    and Section bars move, and **Repeat gaps** picks up the Unlearned Fields of
-   that Tour. Tour deep links use `/tours/[alias]?section=N`, and hidden or
+   that Tour. Leaving a Topic saves complete Milestones and asks once about
+   partial ones. Tour deep links use `/tours/[alias]?section=N`, and hidden or
    unknown Tour URLs redirect to `/tours`.
 5. **Rehearse the written test.** Open **Quizzes** from the hub and tap
    **Quiz Run** to start a Blind Run. Answer every Question, use **Don't know**
@@ -473,8 +476,9 @@ The schema is created once for the whole domain (`apps/api/src/db/schema.ts`),
 with committed migrations in `apps/api/drizzle/`:
 
 - accounts (Telegram id, display name, admin flag)
-- tours (numeric internal id, unique case-sensitive Tour Alias, display name);
-  hidden Tours stay stored when they have no authored applicable Field
+- tours (numeric internal id, unique case-sensitive Tour Alias, display name,
+  admin-touched flag); hidden Tours stay stored, including Tours with no Topics,
+  any milestone-less Topic, or no authored applicable Milestone Field
 - sections belonging to one Tour with `(tour_id, number)` uniqueness; topics
   belong to one Tour and Section, and each Topic owns ordered Milestones, each
   with exactly six fields (database triggers keep the six-field invariant)

@@ -29,11 +29,13 @@ model.
 ## Visibility and identity
 
 A Tour is addressed by its exact, case-sensitive Tour Alias. A Tour is
-**Showable** while it contains at least one Section with at least one Topic
-holding at least one authored, applicable Field; this is derived on read and
-never stored. Hidden Tours stay stored with their content and progress.
-Unknown, wrong-case, and hidden aliases are indistinguishable to learners: every
-Tour-scoped route returns 404 `{ error: 'tour-not-found' }`.
+**Showable** while it has at least one Topic, every Topic has at least one
+Milestone, and at least one authored, applicable Milestone Field exists. Empty
+Sections are allowed; a Tour with no Topics or any milestone-less Topic is
+hidden. Showability is derived on read and never stored. Hidden Tours stay
+stored with their content and progress. Unknown, wrong-case, and hidden aliases
+are indistinguishable to learners: every Tour-scoped route returns 404
+`{ error: 'tour-not-found' }`.
 
 Tour lists are ordered by case-insensitive display name with exact alias as
 tiebreak.
@@ -57,32 +59,39 @@ tiebreak.
   }
   ```
   `sections` contains only filled Sections in number order, with counts over
-  authored, applicable Fields. `totalSections` is the filled-Section count.
+  authored, applicable Milestone Fields. `totalSections` is the filled-Section
+  count.
 - `GET /api/tours/:alias/sections`
   Returns the same shape as the Tour home for the all-sections screen: every
   filled Section of that Tour in number order, with no labels or filters.
 - `GET /api/tours/:alias/runs/:kind`
   `kind` is `learn-new` or `repeat-gaps`; any other value returns 404
   `{ error: 'run-not-found' }`. Returns
-  `{ kind, cards: [{ id, position, name, side, fields: [{ key, text }], section: { number, name }, topicCount }] }`.
-  Learn new walks every filled Section of the Tour; Repeat gaps walks only
-  Sections holding at least one Unlearned Field.
+  `{ kind, cards: [{ id, position, name, milestones: [{ id, position, name, fields: [{ key, text }] }], section: { number, name }, topicCount }] }`.
+  Milestones with no authored, applicable Field and Topics with no visible
+  Milestone are omitted. Learn new walks every filled Section of the Tour;
+  Repeat gaps walks only Sections holding at least one Unlearned Field on an
+  authored, applicable Milestone Field.
 - `GET /api/tours/:alias/sections/:number/cards`
-  Returns one Section's run:
-  `{ section: { number, name }, topicCount, cards: [{ id, position, name, side, fields: [{ key, text }] }] }`.
-  Topics with no authored, applicable Field are omitted from `cards`. Unknown
-  Section numbers or an invalid number return 404
+  Returns one Section's cards:
+  `{ section: { number, name }, topicCount, cards: [{ id, position, name, milestones: [{ id, position, name, fields: [{ key, text }] }], progress: { learned, unlearned, untouched } }] }`.
+  Milestones with no authored, applicable Field and Topics with no visible
+  Milestone are omitted. Each Topic's `progress` counts its authored, applicable
+  Milestone Fields. Milestone Fields are in canonical What, When, Where, Why,
+  Who, How order. Unknown Section numbers or an invalid number return 404
   `{ error: 'section-not-found' }`.
-- `POST /api/tours/:alias/topics/:topicId/progress`
+- `POST /api/tours/:alias/milestones/:milestoneId/progress`
   Body: `{ "verdicts": { "<fieldKey>": "learned" | "unlearned", ... } }`.
-  Writes a whole card's verdicts for the signed-in Account in one transaction
-  and returns `{ ok: true }`. The Topic must belong to the named Tour; a Topic
-  from another Tour returns 404 `{ error: 'topic-not-found' }`. Invalid verdict
-  bodies return 400 `{ error: 'invalid-verdicts' }`, an empty or
-  all-not-applicable Topic returns 400 `{ error: 'no-gradeable-fields' }`, and a
-  missing or extra verdict returns 400 `{ error: 'incomplete-card' }` without
-  writing anything. Field States are isolated per Tour, so importing another
-  Tour never changes them, while re-persisting the same Tour resets them.
+  Writes a whole Milestone's verdicts for the signed-in Account in one
+  transaction and returns `{ ok: true }`. The Milestone must belong to the named
+  Tour; a Milestone from another Tour returns 404
+  `{ error: 'milestone-not-found' }`. Invalid verdict bodies return 400
+  `{ error: 'invalid-verdicts' }`, an empty or all-not-applicable Milestone
+  returns 400 `{ error: 'no-gradeable-fields' }`, and a missing or extra verdict
+  returns 400 `{ error: 'incomplete-card' }` without writing anything. Field
+  States are isolated per Tour, so importing another Tour never changes them,
+  while re-persisting the same Tour resets them. The old Topic progress endpoint
+  is retired.
 
 Importing or editing a Tour never changes Quizzes or Quiz progress. Quiz
 endpoints stay global under `/api/quizzes` and are specified in
@@ -97,12 +106,14 @@ endpoints stay global under `/api/quizzes` and are specified in
 | `/tours/[alias]` | Tour study home: profile and overall progress, Learn new, Repeat gaps, every filled Section, and the all-sections footer; hidden or unknown aliases redirect to `/tours` |
 | `/tours/[alias]/sections` | Every filled Section of that Tour without pagination or labels; hidden or unknown aliases redirect to `/tours` |
 | `/tours/[alias]?section=N` | Deep link that opens Section `N`'s run and removes the query so refresh and Back return to the Tour home |
+| Run card | Shows the Topic name with the current Milestone name under it, only that Milestone's gradeable Fields, and Milestone pills above Back/Next when the Topic has multiple visible Milestones; Side is not displayed. Leaving Back/Next/Exit saves complete Milestones, skips untouched ones, and asks once about any partial Milestone |
 | `/quizzes` | Global Quiz directory with each Quiz's Rating and actions; unaffected by Tour selection or imports |
 | `/quizzes/[code]/run` | Blind Run for one Quiz |
 | `/quizzes/[code]/learn` | Feedback Run for one Quiz |
 
 Old unkeyed Tour content routes (`/api/home`, `/api/sections`, `/api/runs/*`,
-`/api/sections/:number/cards`, `/api/topics/:id/progress`) and old learner URLs
+`/api/sections/:number/cards`, `/api/topics/:id/progress`), the Tour-scoped Topic
+progress route (`/api/tours/:alias/topics/:id/progress`), and old learner URLs
 (`/tours?section=N`, `/tours/sections`) are retired rather than guessing a Tour.
 
 Admin API and routes are documented in [docs/admin-ui.md](admin-ui.md).

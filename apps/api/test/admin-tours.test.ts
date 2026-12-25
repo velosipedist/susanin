@@ -430,9 +430,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(foreignTopic.status).toBe(404);
 
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
-		const otherFirstId = otherDraft.topics[0].id;
+		const otherFirstMilestoneId = otherDraft.topics[0].milestones[0].id;
 		const gradeResponse = await api.app.request(
-			`/api/tours/OTHER-2026/topics/${otherFirstId}/progress`,
+			`/api/tours/OTHER-2026/milestones/${otherFirstMilestoneId}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie: learner, 'content-type': 'application/json' },

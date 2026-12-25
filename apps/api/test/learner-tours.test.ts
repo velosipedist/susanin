@@ -186,7 +186,7 @@ sections:
 			{ method: 'GET', path: '/api/tours/HARTCO-2026/sections/1/cards' },
 			{
 				method: 'POST',
-				path: '/api/tours/HARTCO-2026/topics/1/progress',
+				path: '/api/tours/HARTCO-2026/milestones/1/progress',
 				body: { verdicts: {} }
 			}
 		];
@@ -197,6 +197,85 @@ sections:
 		}
 		api.close();
 	});
+
+	it('hides Tours with no Topics or any milestone-less Topic while allowing empty Sections', async () => {
+		const api = createTestApi();
+		const cookie = await cookieForLearner(api, 9010);
+
+		persistTourYaml(
+			api,
+			`tour_alias: EMPTY-1
+name: Empty Tour
+sections:
+  - number: 1
+    name: Empty Section
+    topics: []
+`
+		);
+		persistTourYaml(
+			api,
+			`tour_alias: MIXED-1
+name: Mixed Tour
+sections:
+  - number: 1
+    name: Empty Section
+    topics: []
+  - number: 2
+    name: Filled Section
+    topics:
+      - name: Filled Topic
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: A fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
+`
+		);
+		persistSingleFieldTour(api, 'LOOSE-1', 'Loose Tour');
+		const looseTourId = tourIdFor(api, 'LOOSE-1');
+		const looseTopic = api.db
+			.insert(topics)
+			.values({
+				tourId: looseTourId,
+				sectionNumber: 1,
+				position: 2,
+				name: 'Milestone-less Topic',
+				side: null
+			})
+			.returning({ id: topics.id })
+			.get();
+
+		const list = (await (
+			await api.app.request('/api/tours', { headers: { cookie } })
+		).json()) as TourListResponse;
+		const aliases = list.tours.map((tour) => tour.alias);
+		expect(aliases).toContain('MIXED-1');
+		expect(aliases).not.toContain('EMPTY-1');
+		expect(aliases).not.toContain('LOOSE-1');
+
+		for (const path of [
+			'/api/tours/EMPTY-1',
+			'/api/tours/LOOSE-1',
+			'/api/tours/LOOSE-1/sections/1/cards'
+		]) {
+			const response = await api.app.request(path, { headers: { cookie } });
+			expect(response.status, path).toBe(404);
+		}
+		const mixedHome = await api.app.request('/api/tours/MIXED-1', { headers: { cookie } });
+		expect(mixedHome.status).toBe(200);
+
+		api.db.delete(topics).where(eq(topics.id, looseTopic!.id)).run();
+		const restored = (await (
+			await api.app.request('/api/tours', { headers: { cookie } })
+		).json()) as TourListResponse;
+		expect(restored.tours.map((tour) => tour.alias)).toContain('LOOSE-1');
+		api.close();
+	});
 });
 
 describe('Tour-scoped learner routes over HTTP', () => {
@@ -204,7 +283,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 9002);
 		persistHiddenTour(api, 'HIDDEN-1', 'Hidden Tour');
-		const topicId = topicsFor(api, 'HARTCO-2026')[0].id;
+		const milestoneId = milestoneForTopic(api, topicsFor(api, 'HARTCO-2026')[0].id).id;
 
 		for (const alias of ['UNKNOWN-1', 'HIDDEN-1', 'hartco-2026']) {
 			const routes: ApiRoute[] = [
@@ -215,7 +294,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 				{ method: 'GET', path: `/api/tours/${alias}/sections/1/cards` },
 				{
 					method: 'POST',
-					path: `/api/tours/${alias}/topics/${topicId}/progress`,
+					path: `/api/tours/${alias}/milestones/${milestoneId}/progress`,
 					body: { verdicts: { what: 'learned' } }
 				}
 			];
@@ -257,6 +336,10 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		persistSmallTour(api, 'OTHER-2026', 'Other Tour');
 		const hartcoTopics = topicsFor(api, 'HARTCO-2026');
 		const otherTopics = topicsFor(api, 'OTHER-2026');
+		const hartcoMilestoneId = milestoneForTopic(api, hartcoTopics[0].id).id;
+		const otherMilestoneIds = otherTopics.map(
+			(topic) => milestoneForTopic(api, topic.id).id
+		);
 
 		const homeResponse = await api.app.request('/api/tours/OTHER-2026', {
 			headers: { cookie }
@@ -312,7 +395,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		expect(hartcoRun.cards.some((card) => card.id === otherTopics[0].id)).toBe(false);
 
 		const foreignGrade = await api.app.request(
-			`/api/tours/OTHER-2026/topics/${hartcoTopics[0].id}/progress`,
+			`/api/tours/OTHER-2026/milestones/${hartcoMilestoneId}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -320,10 +403,10 @@ describe('Tour-scoped learner routes over HTTP', () => {
 			}
 		);
 		expect(foreignGrade.status).toBe(404);
-		expect(await foreignGrade.json()).toEqual({ error: 'topic-not-found' });
+		expect(await foreignGrade.json()).toEqual({ error: 'milestone-not-found' });
 
 		const otherGradeInHartco = await api.app.request(
-			`/api/tours/HARTCO-2026/topics/${otherTopics[0].id}/progress`,
+			`/api/tours/HARTCO-2026/milestones/${otherMilestoneIds[0]}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -331,10 +414,11 @@ describe('Tour-scoped learner routes over HTTP', () => {
 			}
 		);
 		expect(otherGradeInHartco.status).toBe(404);
+		expect(await otherGradeInHartco.json()).toEqual({ error: 'milestone-not-found' });
 		expect(api.db.select().from(fieldStates).all()).toEqual([]);
 
 		const saved = await api.app.request(
-			`/api/tours/OTHER-2026/topics/${otherTopics[0].id}/progress`,
+			`/api/tours/OTHER-2026/milestones/${otherMilestoneIds[0]}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -345,7 +429,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		expect(await saved.json()).toEqual({ ok: true });
 
 		const savedGap = await api.app.request(
-			`/api/tours/OTHER-2026/topics/${otherTopics[1].id}/progress`,
+			`/api/tours/OTHER-2026/milestones/${otherMilestoneIds[1]}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -401,7 +485,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		expect(whatField?.text).toBe('Single fact.');
 
 		const graded = await api.app.request(
-			`/api/tours/HIDE-2026/topics/${topic.id}/progress`,
+			`/api/tours/HIDE-2026/milestones/${milestoneId}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },
@@ -433,7 +517,7 @@ describe('Tour-scoped learner routes over HTTP', () => {
 			expect(response.status, path).toBe(404);
 		}
 		const refusedProgress = await api.app.request(
-			`/api/tours/HIDE-2026/topics/${topic.id}/progress`,
+			`/api/tours/HIDE-2026/milestones/${milestoneId}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie, 'content-type': 'application/json' },

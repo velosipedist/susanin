@@ -121,16 +121,20 @@ async function gradeTopic(api: TestApi, learnerCookie: string, topicId: number):
 	const card = run.cards.find((candidate) => candidate.id === topicId);
 	expect(card).toBeDefined();
 
-	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(
-		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
-		{
-			method: 'POST',
-			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ verdicts })
-		}
-	);
-	expect(response.status).toBe(200);
+	for (const milestone of card!.milestones) {
+		const verdicts = Object.fromEntries(
+			milestone.fields.map((field) => [field.key, 'learned'])
+		);
+		const response = await api.app.request(
+			`/api/tours/HARTCO-2026/milestones/${milestone.id}/progress`,
+			{
+				method: 'POST',
+				headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ verdicts })
+			}
+		);
+		expect(response.status).toBe(200);
+	}
 }
 
 /** Seeds Learned verdicts on a specific Milestone without needing a milestone progress route. */
@@ -430,7 +434,11 @@ describe('saving a section draft', () => {
 		});
 		const run = (await cards.json()) as SectionRun;
 		const firstCard = run.cards.find((card) => card.id === first.id);
-		expect(firstCard?.fields.map((field) => field.key)).toEqual(['when', 'where', 'how']);
+		expect(firstCard?.milestones[0].fields.map((field) => field.key)).toEqual([
+			'when',
+			'where',
+			'how'
+		]);
 
 		const home = await getHome(api, cookie);
 		const body = (await home.json()) as HomeResponse;

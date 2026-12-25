@@ -13,11 +13,11 @@ A stable, case-sensitive alias unique across the instance, used as the Tour's id
 _Avoid_: id, code, slug, key
 
 **Showable Tour**:
-A Tour with at least one Section containing at least one Topic with at least one authored, applicable Field. Only Showable Tours are listed or open in the learner app; a hidden Tour stays stored with its progress.
+A Tour with at least one Topic, every Topic having at least one Milestone, and at least one authored, applicable Milestone Field. Empty Sections are allowed. Only Showable Tours are listed or open in the learner app; a hidden Tour stays stored with its progress.
 _Avoid_: visible tour, active tour, complete tour
 
 **Content file**:
-The single document that defines one Tour's identity (`tour_alias` and `name`), Sections, Topics, Sides, and Fields. It is the durable record of authored Fields and the source from which a Tour's content is installed.
+The single document that defines one Tour's identity (`tour_alias` and `name`), Sections, Topics, Milestones, Sides, and Fields. It is the durable record of authored Fields and the source from which a Tour's content is installed.
 _Avoid_: export, seed file, fixture
 
 **Section**:
@@ -25,27 +25,31 @@ A numbered block of one Tour with a name and an ordered list of Topics. It is th
 _Avoid_: chapter, lesson, deck
 
 **Topic**:
-One item of a section's commentary, at a fixed position in the route's order — a place, building, monument, event, or person. It is the unit a learner sees as one card.
+One item of a section's commentary, at a fixed position in the route's order — a place, building, monument, event, or person. It is the unit a learner sees as one card, divided into ordered Milestones.
 _Avoid_: object, item, card, POI, entry, heading
+
+**Milestone**:
+A named meaningful period or event owned by one Topic, carrying its own six Fields and its own Field States. A learner studies one Milestone at a time within the current Topic and switches between the current Topic's visible Milestones with pills.
+_Avoid_: stage, step, phase, sub-topic, section
 
 **Side**:
 Which part of the coach a topic belongs to — passengers' left, supplementary, or passengers' right. It is deprecated compatibility metadata retained in storage and Content files; it is never graded.
 _Avoid_: direction, position, column
 
 **Field**:
-One of the six prompts a topic is answered by: What, When, Where, Why, Who, How. When a topic is a person, Who describes the person, not the author, builder, or owner of a place.
+One of the six prompts a Milestone is answered by: What, When, Where, Why, Who, How. When a topic is a person, Who describes the person, not the author, builder, or owner of a place.
 _Avoid_: sub-card, point, sub-item, question, detail
 
 **Marked not applicable**:
-A field an admin has declared permanently unaskable for its topic, as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
+A field an admin has declared permanently unaskable for its Milestone, as opposed to one still waiting to be written. It is hidden from learners and excluded from progress and stats.
 _Avoid_: empty, missing, N/A (as a value), placeholder
 
 **Field State**:
-A learner's most recent graded verdict on one field — Untouched, Learned ("I Remember"), or Unlearned ("I Forgot"). Revealing a field never changes its state; a whole topic's verdicts are written together or not at all.
+A learner's most recent graded verdict on one field — Untouched, Learned ("I Remember"), or Unlearned ("I Forgot"). Revealing a field never changes its state; a whole Milestone's verdicts are written together or not at all.
 _Avoid_: mastery, score, confidence, progress status
 
 **Run**:
-One pass through a set of sections, section by section in number order, showing every topic's card until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section. A Run cannot be resumed: leaving ends it, and only its Field States survive.
+One pass through a set of sections, section by section in number order, showing every Topic's Milestone cards until the set is exhausted or the learner leaves. Entered from Learn New, Repeat Unlearned, or a single section. A Run cannot be resumed: leaving ends it, and only its Field States survive.
 _Avoid_: session, drill, lesson
 
 **Quiz**:

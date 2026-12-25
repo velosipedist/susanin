@@ -44,7 +44,7 @@ export function isFieldStateValue(value: unknown): value is FieldStateValue {
 	return isOneOf(FIELD_STATE_VALUES, value);
 }
 
-/** Verdicts for one visit to one topic card, keyed by field. */
+/** Verdicts for one Milestone card, keyed by field. */
 export type Verdicts = Partial<Record<FieldKey, FieldStateValue>>;
 
 /** A field as stored: authored text, or marked not applicable, or still empty. */
@@ -60,30 +60,58 @@ export type CardField = {
 	text: string;
 };
 
+/** One stored Milestone of a Topic as learner cards are built from it. */
+export type MilestoneInput = {
+	id: number;
+	position: number;
+	name: string;
+	fields: CardFieldInput[];
+};
+
+/** One visible Milestone on a learner card, carrying only gradeable fields. */
+export type MilestoneCard = {
+	id: number;
+	position: number;
+	name: string;
+	fields: CardField[];
+};
+
+/** Per-Topic progress counts over authored, applicable Milestone fields. */
+export type TopicProgress = {
+	learned: number;
+	unlearned: number;
+	untouched: number;
+};
+
+/**
+ * One stored Topic handed to the learner card builder. Side is not part of any
+ * learner read model.
+ */
 export type TopicInput = {
 	id: number;
 	position: number;
 	name: string;
-	/** @deprecated Retained for stored Topic compatibility; new code must not rely on it. */
-	side: Side | null;
-	fields: CardFieldInput[];
+	milestones: MilestoneInput[];
 };
 
-/** One topic rendered as a card. */
+/** One Topic rendered as a card with its ordered visible Milestones. */
 export type TopicCard = {
 	id: number;
 	position: number;
 	name: string;
-	/** @deprecated Retained for stored Topic compatibility; new code must not rely on it. */
-	side: Side | null;
-	fields: CardField[];
+	milestones: MilestoneCard[];
 };
 
-/** One section's cards in route order; empty-card topics are omitted. */
+/** One section card: a Topic with its ordered Milestones and this Account's counts. */
+export type SectionTopicCard = TopicCard & {
+	progress: TopicProgress;
+};
+
+/** One section's cards in route order; Topics with no visible Milestone are omitted. */
 export type SectionRun = {
 	section: { number: number; name: string };
 	topicCount: number;
-	cards: TopicCard[];
+	cards: SectionTopicCard[];
 };
 
 /** A Quiz run is either still open for replies or finished. */
@@ -114,7 +142,7 @@ export type RunCard = TopicCard & {
 	topicCount: number;
 };
 
-/** A flat list of cards across sections, walked as one run. */
+/** A flat list of Topic cards across sections, walked as one run. */
 export type Run = {
 	kind: RunKind;
 	cards: RunCard[];
@@ -396,24 +424,79 @@ export function gradeableFields(fields: readonly CardFieldInput[]): CardField[] 
 	return gradeable;
 }
 
-/** Orders topics by route position and drops any with no gradeable fields. */
+/** Orders Milestones by position and drops any with no gradeable fields. */
+export function buildMilestoneCards(milestones: readonly MilestoneInput[]): MilestoneCard[] {
+	const ordered = [...milestones].sort((left, right) => left.position - right.position);
+	const cards: MilestoneCard[] = [];
+
+	for (const milestone of ordered) {
+		const fields = gradeableFields(milestone.fields);
+		if (fields.length === 0) continue;
+
+		cards.push({
+			id: milestone.id,
+			position: milestone.position,
+			name: milestone.name,
+			fields
+		});
+	}
+
+	return cards;
+}
+
+/** Counts one Milestone's gradeable fields by the Account's verdicts. */
+export function progressCounts(fields: readonly CardField[], verdicts: Verdicts): TopicProgress {
+	const progress: TopicProgress = { learned: 0, unlearned: 0, untouched: 0 };
+
+	for (const field of fields) {
+		const value = verdicts[field.key];
+		if (value === 'learned') progress.learned += 1;
+		else if (value === 'unlearned') progress.unlearned += 1;
+		else progress.untouched += 1;
+	}
+
+	return progress;
+}
+
+/** Counts a Topic's visible Milestone fields by the Account's per-Milestone verdicts. */
+export function topicProgress(
+	milestones: readonly MilestoneCard[],
+	verdictsByMilestone: Readonly<Record<number, Verdicts>>
+): TopicProgress {
+	const total: TopicProgress = { learned: 0, unlearned: 0, untouched: 0 };
+
+	for (const milestone of milestones) {
+		const counts = progressCounts(milestone.fields, verdictsByMilestone[milestone.id] ?? {});
+		total.learned += counts.learned;
+		total.unlearned += counts.unlearned;
+		total.untouched += counts.untouched;
+	}
+
+	return total;
+}
+
+/**
+ * Orders Topics by route position, drops Topics with no visible Milestone, and
+ * attaches each Topic's progress over its authored, applicable Milestone fields.
+ */
 export function buildSectionRun(
 	section: { number: number; name: string },
-	topics: readonly TopicInput[]
+	topics: readonly TopicInput[],
+	verdictsByMilestone: Readonly<Record<number, Verdicts>> = {}
 ): SectionRun {
 	const ordered = [...topics].sort((left, right) => left.position - right.position);
-	const cards: TopicCard[] = [];
+	const cards: SectionTopicCard[] = [];
 
 	for (const topic of ordered) {
-		const fields = gradeableFields(topic.fields);
-		if (fields.length === 0) continue;
+		const milestones = buildMilestoneCards(topic.milestones);
+		if (milestones.length === 0) continue;
 
 		cards.push({
 			id: topic.id,
 			position: topic.position,
 			name: topic.name,
-			side: topic.side,
-			fields
+			milestones,
+			progress: topicProgress(milestones, verdictsByMilestone)
 		});
 	}
 
@@ -423,7 +506,10 @@ export function buildSectionRun(
 /** Lifts a section's cards into the flat shape the run screen walks. */
 function sectionRunCards(sectionRun: SectionRun): RunCard[] {
 	return sectionRun.cards.map((card) => ({
-		...card,
+		id: card.id,
+		position: card.position,
+		name: card.name,
+		milestones: card.milestones,
 		section: sectionRun.section,
 		topicCount: sectionRun.topicCount
 	}));
@@ -436,7 +522,7 @@ export function runFromSection(sectionRun: SectionRun): Run {
 
 /**
  * Flattens sections into one run in section-number and route order. Topics
- * without gradeable fields are omitted, so a run never lands on an empty card.
+ * without a visible Milestone are omitted, so a run never lands on an empty card.
  */
 export function buildRun(kind: RunKind, sections: readonly RunSectionInput[]): Run {
 	const ordered = [...sections].sort(
@@ -479,17 +565,185 @@ export function stepRun(
 	return cardIndex + 1 < cardCount ? cardIndex + 1 : null;
 }
 
+/** One Milestone's in-memory verdicts and revealed field while studying a Topic. */
+export type MilestoneStudy = {
+	verdicts: Verdicts;
+	revealed: FieldKey | null;
+};
+
+/** The current Topic's in-memory study state across all its visible Milestones. */
+export type TopicStudyState = {
+	milestoneIndex: number;
+	milestones: Record<number, MilestoneStudy>;
+};
+
+/** Starts a Topic with the first visible Milestone active and every Milestone empty. */
+export function startTopicStudyState(topic: Pick<TopicCard, 'milestones'>): TopicStudyState {
+	const milestones: Record<number, MilestoneStudy> = {};
+	for (const milestone of topic.milestones) {
+		milestones[milestone.id] = { verdicts: {}, revealed: null };
+	}
+	return { milestoneIndex: 0, milestones };
+}
+
+/** The Milestone currently shown for one Topic. */
+export function currentTopicMilestone(
+	topic: Pick<TopicCard, 'milestones'>,
+	state: TopicStudyState
+): MilestoneCard | null {
+	return topic.milestones[state.milestoneIndex] ?? null;
+}
+
+/** One Milestone's in-memory study state, defaulting to empty when unseen. */
+export function milestoneStudyState(state: TopicStudyState, milestoneId: number): MilestoneStudy {
+	return state.milestones[milestoneId] ?? { verdicts: {}, revealed: null };
+}
+
+/** Switches the visible Milestone in memory without altering any Milestone's work. */
+export function switchTopicMilestone(
+	topic: Pick<TopicCard, 'milestones'>,
+	state: TopicStudyState,
+	milestoneIndex: number
+): TopicStudyState {
+	if (milestoneIndex < 0 || milestoneIndex >= topic.milestones.length) return state;
+	return { ...state, milestoneIndex };
+}
+
+/** Records one verdict on the current Milestone, revealing a Forgot field. */
+export function gradeMilestoneField(
+	topic: Pick<TopicCard, 'milestones'>,
+	state: TopicStudyState,
+	key: FieldKey,
+	value: FieldStateValue
+): TopicStudyState {
+	const milestone = currentTopicMilestone(topic, state);
+	if (!milestone) return state;
+
+	const study = milestoneStudyState(state, milestone.id);
+	const revealed =
+		value === 'unlearned' ? key : study.revealed === key ? null : study.revealed;
+
+	return {
+		...state,
+		milestones: {
+			...state.milestones,
+			[milestone.id]: {
+				verdicts: { ...study.verdicts, [key]: value },
+				revealed
+			}
+		}
+	};
+}
+
+/** Toggles the reveal of one field on the current Milestone. */
+export function toggleMilestoneReveal(
+	topic: Pick<TopicCard, 'milestones'>,
+	state: TopicStudyState,
+	key: FieldKey
+): TopicStudyState {
+	const milestone = currentTopicMilestone(topic, state);
+	if (!milestone) return state;
+
+	const study = milestoneStudyState(state, milestone.id);
+
+	return {
+		...state,
+		milestones: {
+			...state.milestones,
+			[milestone.id]: {
+				...study,
+				revealed: study.revealed === key ? null : key
+			}
+		}
+	};
+}
+
+export type MilestoneProgressStatus = 'untouched' | 'partial' | 'complete';
+
+/** Classifies one visible Milestone from its own verdicts. */
+export function classifyMilestone(
+	fields: readonly CardField[],
+	verdicts: Verdicts
+): MilestoneProgressStatus {
+	const graded = fields.filter((field) => isFieldStateValue(verdicts[field.key])).length;
+	if (graded === 0) return 'untouched';
+	if (graded === fields.length) return 'complete';
+	return 'partial';
+}
+
 export type LeaveAction = 'write' | 'confirm' | 'advance';
 
 /**
- * The one leaving rule for Next, Back and Exit: a fully graded card is written,
- * a partly graded card asks first, and an untouched card advances silently.
+ * The single-Milestone leaving rule: a fully graded Milestone is written, a
+ * partly graded one asks first, and an untouched one advances silently.
  */
 export function leaveAction(fields: readonly CardField[], verdicts: Verdicts): LeaveAction {
-	const graded = fields.filter((field) => isFieldStateValue(verdicts[field.key])).length;
-	if (graded === 0) return 'advance';
-	if (graded === fields.length) return 'write';
+	const status = classifyMilestone(fields, verdicts);
+	if (status === 'untouched') return 'advance';
+	if (status === 'complete') return 'write';
 	return 'confirm';
+}
+
+export type MilestoneLeaveWrite = {
+	milestoneId: number;
+	verdicts: Verdicts;
+};
+
+export type TopicLeavePlan = {
+	/** Complete Milestones to save, each with exactly its gradeable verdicts. */
+	writes: MilestoneLeaveWrite[];
+	/** Milestones with some but not all fields graded; any one asks once on leave. */
+	partialMilestoneIds: number[];
+	/** Milestones with zero verdicts; no write is needed. */
+	untouchedMilestoneIds: number[];
+	needsConfirmation: boolean;
+};
+
+/** Exact gradeable verdicts for one complete Milestone. */
+function completeMilestoneVerdicts(fields: readonly CardField[], verdicts: Verdicts): Verdicts {
+	const complete: Verdicts = {};
+	for (const field of fields) {
+		const value = verdicts[field.key];
+		if (isFieldStateValue(value)) complete[field.key] = value;
+	}
+	return complete;
+}
+
+/**
+ * Plans leaving the current Topic: complete Milestones are written, untouched
+ * ones need no write, and any partial Milestone triggers one confirmation.
+ * Choosing Discard keeps the same complete-Milestone writes and drops partials.
+ */
+export function planTopicLeave(
+	topic: Pick<TopicCard, 'milestones'>,
+	state: Pick<TopicStudyState, 'milestones'>
+): TopicLeavePlan {
+	const writes: MilestoneLeaveWrite[] = [];
+	const partialMilestoneIds: number[] = [];
+	const untouchedMilestoneIds: number[] = [];
+
+	for (const milestone of topic.milestones) {
+		const verdicts = state.milestones[milestone.id]?.verdicts ?? {};
+		const status = classifyMilestone(milestone.fields, verdicts);
+
+		if (status === 'complete') {
+			writes.push({
+				milestoneId: milestone.id,
+				verdicts: completeMilestoneVerdicts(milestone.fields, verdicts)
+			});
+		} else if (status === 'partial') {
+			partialMilestoneIds.push(milestone.id);
+		} else {
+			untouchedMilestoneIds.push(milestone.id);
+		}
+	}
+
+	return {
+		writes,
+		partialMilestoneIds,
+		untouchedMilestoneIds,
+		needsConfirmation: partialMilestoneIds.length > 0
+	};
 }
 
 /** True only when every gradeable field carries a verdict and no others do. */

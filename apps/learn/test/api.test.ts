@@ -10,7 +10,7 @@ import {
 	loadTourRun,
 	saveBlindDontKnow,
 	saveBlindReply,
-	saveTopicProgress
+	saveMilestoneProgress
 } from '../src/lib/api.ts';
 
 type Call = { path: string; init: RequestInit };
@@ -170,7 +170,7 @@ test('learner Tour calls use the Tour-keyed paths', async () => {
 				return json(sectionRun);
 			case '/api/tours/HARTCO-2026/runs/repeat-gaps':
 				return json(tourRun);
-			case '/api/tours/HARTCO-2026/topics/42/progress':
+			case '/api/tours/HARTCO-2026/milestones/42/progress':
 				return json({ ok: true });
 			default:
 				return json({ error: 'unexpected' }, 500);
@@ -190,7 +190,7 @@ test('learner Tour calls use the Tour-keyed paths', async () => {
 	assert.deepEqual(await loadTourRun('HARTCO-2026', 'repeat-gaps'), {
 		status: 'empty'
 	});
-	assert.equal(await saveTopicProgress('HARTCO-2026', 42, { what: 'learned' }), 'ok');
+	assert.equal(await saveMilestoneProgress('HARTCO-2026', 42, { what: 'learned' }), 'ok');
 
 	assert.deepEqual(
 		calls.map((call) => call.path),
@@ -201,7 +201,7 @@ test('learner Tour calls use the Tour-keyed paths', async () => {
 			'/api/tours/HARTCO-2026/sections',
 			'/api/tours/HARTCO-2026/sections/2/cards',
 			'/api/tours/HARTCO-2026/runs/repeat-gaps',
-			'/api/tours/HARTCO-2026/topics/42/progress'
+			'/api/tours/HARTCO-2026/milestones/42/progress'
 		]
 	);
 	const write = calls.at(-1);
@@ -232,8 +232,14 @@ test('a ready Tour run is returned with its cards', async () => {
 				id: 1,
 				position: 1,
 				name: 'Sample Ferry Pier',
-				side: 'left',
-				fields: [{ key: 'what', text: 'A fact' }],
+				milestones: [
+					{
+						id: 10,
+						position: 1,
+						name: 'Early Pier',
+						fields: [{ key: 'what', text: 'A fact' }]
+					}
+				],
 				section: { number: 1, name: 'Example Waterfront' },
 				topicCount: 1
 			}
