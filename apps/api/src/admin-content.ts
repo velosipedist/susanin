@@ -228,14 +228,8 @@ export function draftMatchesStoredTopics(
 		if (!previous) return false;
 		if (previous.milestones.length !== topic.milestones.length) return false;
 
-		const milestoneIds = new Set(topic.milestones.map((milestone) => milestone.id));
-		if (milestoneIds.size !== topic.milestones.length) return false;
-		if (
-			!previous.milestones.every(
-				(milestone, index) => milestone.id === topic.milestones[index]?.id
-			)
-		) {
-			return false;
+		for (const [index, milestone] of topic.milestones.entries()) {
+			if (previous.milestones[index]?.id !== milestone.id) return false;
 		}
 	}
 
@@ -435,12 +429,14 @@ function topicInSection(tourId: number, sectionNumber: number, topicId: number) 
 }
 
 /**
- * Writes a whole section in one transaction. Topic positions move through
- * negatives first so the unique (section, position) index never sees two equal
- * values during a reorder. Stored Side values and Milestone positions are
- * never exposed or changed. Every successful write marks the Tour
- * Admin-touched. When `resetMilestoneIds` is given, every verdict on those
- * Milestones is deleted for every account in the same transaction.
+ * Writes a whole section in one transaction. Callers first verify the draft
+ * with `draftMatchesStoredTopics`, so every Topic and Milestone belongs to this
+ * Section. Topic positions move through negatives first so the unique
+ * (section, position) index never sees two equal values during a reorder.
+ * Stored Side values and Milestone positions are never exposed or changed.
+ * Every successful write marks the Tour Admin-touched. When `resetMilestoneIds`
+ * is given, every verdict on those Milestones is deleted for every account in
+ * the same transaction.
  */
 export function writeSectionDraft(
 	db: SusaninDatabase,
@@ -470,37 +466,13 @@ export function writeSectionDraft(
 				.run();
 		}
 
-		const allowedTopics = new Set(
-			tx
-				.select({ id: topics.id })
-				.from(topics)
-				.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
-				.all()
-				.map((topic) => topic.id)
-		);
-		const topicIds = [...allowedTopics];
-		const milestoneTopicById = new Map<number, number>();
-		if (topicIds.length > 0) {
-			for (const row of tx
-				.select({ id: milestones.id, topicId: milestones.topicId })
-				.from(milestones)
-				.where(inArray(milestones.topicId, topicIds))
-				.all()) {
-				milestoneTopicById.set(row.id, row.topicId);
-			}
-		}
-
 		for (const [index, topic] of draft.topics.entries()) {
-			if (!allowedTopics.has(topic.id)) continue;
-
 			tx.update(topics)
 				.set({ position: index + 1, name: topic.name })
 				.where(topicInSection(tourId, sectionNumber, topic.id))
 				.run();
 
 			for (const milestone of topic.milestones) {
-				if (milestoneTopicById.get(milestone.id) !== topic.id) continue;
-
 				tx.update(milestones)
 					.set({ name: milestone.name })
 					.where(

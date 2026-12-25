@@ -28,14 +28,13 @@
 				milestone: AdminDraftMilestone;
 				review: AdminSectionReview | null;
 				conflict: AdminProgressConflict | null;
-				error: string;
 				busy: boolean;
 		  };
 
 	type ReadyState = Extract<State, { status: 'ready' }>;
 
 	let view = $state<State>({ status: 'loading' });
-	let notice = $state('');
+	let notice = $state<{ tone: 'ok' | 'error'; text: string } | null>(null);
 	let loadId = 0;
 
 	$effect(() => {
@@ -52,7 +51,7 @@
 	): Promise<void> {
 		const id = ++loadId;
 		view = { status: 'loading' };
-		notice = '';
+		notice = null;
 
 		const topicId = parseRouteId(rawTopic);
 		const milestoneId = parseRouteId(rawMilestone);
@@ -102,7 +101,6 @@
 			milestone,
 			review: null,
 			conflict: null,
-			error: '',
 			busy: false
 		};
 	}
@@ -135,7 +133,7 @@
 		if (view.status !== 'ready') return;
 		if (!view.review && !view.conflict) return;
 		dismissReview();
-		view.error = '';
+		if (notice?.tone === 'error') notice = null;
 	}
 
 	async function reviewDraft(): Promise<void> {
@@ -143,8 +141,7 @@
 		if (current.status !== 'ready' || current.busy) return;
 
 		current.busy = true;
-		current.error = '';
-		notice = '';
+		notice = null;
 
 		const response = await postApi(
 			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${current.draft.section.number}/review`,
@@ -154,15 +151,16 @@
 		current.busy = false;
 
 		if (!response) {
-			current.error = 'The review could not be prepared. Try again.';
+			notice = { tone: 'error', text: 'The review could not be prepared. Try again.' };
 			return;
 		}
 
 		if (!response.ok) {
-			current.error =
+			const text =
 				response.status === 400
 					? 'This draft is invalid. Every Milestone needs a name and exactly six distinct fields.'
 					: 'The review could not be prepared. Try again.';
+			notice = { tone: 'error', text };
 			return;
 		}
 
@@ -186,8 +184,7 @@
 		if (resetProgress !== undefined) body.resetProgress = resetProgress;
 
 		current.busy = true;
-		current.error = '';
-		notice = '';
+		notice = null;
 
 		const response = await putApi(
 			`/api/admin/tours/${encodeURIComponent(current.alias)}/sections/${sectionNumber}`,
@@ -197,7 +194,7 @@
 		current.busy = false;
 
 		if (!response) {
-			current.error = 'The save request could not be made. Try again.';
+			notice = { tone: 'error', text: 'The save request could not be made. Try again.' };
 			return;
 		}
 
@@ -206,15 +203,15 @@
 			if (view !== current) return;
 			current.conflict = conflict;
 			current.review = conflict.review;
-			current.error = '';
 			return;
 		}
 
 		if (!response.ok) {
-			current.error =
+			const text =
 				response.status === 400
 					? 'This draft is invalid. Nothing has been written.'
 					: 'The Milestone could not be saved. Try again.';
+			notice = { tone: 'error', text };
 			return;
 		}
 
@@ -233,30 +230,24 @@
 		current.milestone = savedMilestone;
 		current.review = null;
 		current.conflict = null;
-		notice = 'Milestone saved.';
+		notice = { tone: 'ok', text: 'Milestone saved.' };
 	}
 
 	/** The changed Milestones whose verdicts a Reset would clear. */
 	function affectedMilestoneNames(review: AdminSectionReview): string[] {
 		const ids = new Set(review.affectedMilestoneIds);
-		const names: string[] = [];
-		for (const topic of review.topics) {
-			for (const milestone of topic.milestones) {
-				if (ids.has(milestone.id)) names.push(milestone.previousName);
-			}
-		}
-		return names;
+		return review.topics.flatMap((topic) =>
+			topic.milestones
+				.filter((milestone) => ids.has(milestone.id))
+				.map((milestone) => milestone.previousName)
+		);
 	}
 
 	function changedMilestones(
 		review: AdminSectionReview
-	): Array<{ id: number; topicName: string; milestone: AdminMilestoneDiff }> {
+	): Array<{ topicName: string; milestone: AdminMilestoneDiff }> {
 		return review.topics.flatMap((topic) =>
-			topic.milestones.map((milestone) => ({
-				id: milestone.id,
-				topicName: topic.name,
-				milestone
-			}))
+			topic.milestones.map((milestone) => ({ topicName: topic.name, milestone }))
 		);
 	}
 
@@ -307,11 +298,13 @@
 	</p>
 
 	{#if notice}
-		<p class="notice" role="status">{notice}</p>
-	{/if}
-
-	{#if view.error}
-		<p class="notice notice-error" role="alert">{view.error}</p>
+		<p
+			class="notice"
+			class:notice-error={notice.tone === 'error'}
+			role={notice.tone === 'error' ? 'alert' : 'status'}
+		>
+			{notice.text}
+		</p>
 	{/if}
 
 	<section class="editor-panel" aria-labelledby="milestone-heading">
@@ -386,7 +379,7 @@
 						{milestones.length === 1 ? 'Milestone' : 'Milestones'}:
 					</p>
 					<ul class="review-topics">
-						{#each milestones as entry (entry.id)}
+						{#each milestones as entry (entry.milestone.id)}
 							{@const milestone = entry.milestone}
 							<li>
 								<h4>

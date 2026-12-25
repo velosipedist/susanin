@@ -24,6 +24,8 @@
 				busy: boolean;
 		  };
 
+	type ReadyState = Extract<State, { status: 'ready' }>;
+
 	let view = $state<State>({ status: 'loading' });
 	let notice = $state<{ tone: 'ok' | 'error'; text: string } | null>(null);
 	let loadId = 0;
@@ -85,7 +87,7 @@
 		};
 	}
 
-	function draftBody(current: Extract<State, { status: 'ready' }>): AdminSectionDraftBody {
+	function draftBody(current: ReadyState): AdminSectionDraftBody {
 		return {
 			name: current.draft.section.name,
 			topics: current.draft.topics.map((topic) =>
@@ -144,12 +146,14 @@
 		notice = { tone: 'ok', text: 'Topic saved.' };
 	}
 
-	function fieldState(field: AdminDraftField): 'authored' | 'not-applicable' | 'unwritten' {
+	type FieldState = 'authored' | 'not-applicable' | 'unwritten';
+
+	function fieldState(field: AdminDraftField): FieldState {
 		if (field.notApplicable) return 'not-applicable';
 		return field.text.trim() !== '' ? 'authored' : 'unwritten';
 	}
 
-	function fieldStateLabel(state: ReturnType<typeof fieldState>): string {
+	function fieldStateLabel(state: FieldState): string {
 		switch (state) {
 			case 'authored':
 				return 'Authored';
@@ -204,7 +208,13 @@
 	</p>
 
 	{#if notice}
-		<p class="notice" class:notice-error={notice.tone === 'error'} role="alert">{notice.text}</p>
+		<p
+			class="notice"
+			class:notice-error={notice.tone === 'error'}
+			role={notice.tone === 'error' ? 'alert' : 'status'}
+		>
+			{notice.text}
+		</p>
 	{/if}
 
 	<section class="editor-panel" aria-labelledby="topic-heading">

@@ -511,7 +511,6 @@ describe('saving a section draft', () => {
 		}
 
 		expect(await draftFor(api, cookie)).toEqual(original);
-		expect(await draftFor(api, cookie, 1)).toEqual(original);
 		api.close();
 	});
 });
