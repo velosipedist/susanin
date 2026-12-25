@@ -2,11 +2,11 @@
 
 One Tour's content is carried by a single YAML file: top-level Tour identity
 (`tour_alias` and `name`), Sections with their Topics in route order and their
-Side, and all six Field answers per Topic. Authors edit and validate the
-Content YAML against this specification; `tour:persist` validates it again and
-installs it into one database. The file is the source of truth for that Tour —
-persist overwrites admin UI edits for the named Tour — and replacing one Tour
-never touches another.
+deprecated Side, and each Topic's ordered Milestones with all six Field answers
+per Milestone. Authors edit and validate the Content YAML against this
+specification; `tour:persist` validates it again and installs it into one
+database. The file is the source of truth for that Tour — persist overwrites
+admin UI edits for the named Tour — and replacing one Tour never touches another.
 
 The committed example fixture is
 [`apps/api/test/fixtures/content.yaml`](../apps/api/test/fixtures/content.yaml).
@@ -42,13 +42,14 @@ Every step is rerunnable:
   replacing only the named Tour's content and resetting only that Tour's
   progress. A missing or invalid file writes nothing.
 
-`tour:persist` owns only the Tour header, Sections, Topics, Sides, and Fields;
-Section-level assignment keys are not part of the format.
+`tour:persist` owns only the Tour header, Sections, Topics, Milestones, Sides,
+and Fields; Section-level assignment keys are not part of the format.
 
 ## Legacy Content files
 
-The Content file must carry a valid `tour_alias` and `name`, and a legacy
-`group:` key is refused as an unknown key. Correct a legacy file to the current
+The Content file must carry a valid `tour_alias` and `name`. A legacy `group:`
+key is no longer part of the shape and is ignored as an unknown superset key
+(see Superset keys below). Correct a legacy Milestone-less file to the current
 Content YAML shape and validate it against this document before running
 `tour:persist`. `HARTCO-2026` is the only pre-Tour database migration default;
 new Content files never silently join a default Tour.
@@ -82,33 +83,52 @@ See [the spec file](./import-shape-tour.yaml).
 - `name` is required, non-empty after trimming, at most 200 characters.
 - `side` is `left`, `supplementary` or `right`, or null when omitted or
   explicitly null. Side is deprecated compatibility metadata retained in
-  Content files; it is never graded.
+  Content files and stored on Topics; it is never graded.
+- `milestones` is required and non-empty: the Topic's ordered list of
+  Milestones. A missing or empty list is an error.
 - A Topic's position is its array order: the first entry is position 1. There is
   no position key.
-- `fields` carries the six Field answers (see below); it may be omitted, which
-  leaves all six unwritten.
+
+### Milestones
+
+- `name` is required, non-empty after trimming, at most 200 characters.
+- `fields` is required and must carry all six explicit Field keys (see below).
+- A Milestone's position is its array order within its Topic: the first entry is
+  position 1. There is no position key.
 
 ### Fields
 
-Every Topic is answered by the six canonical Fields: `what`, `when`, `where`,
-`why`, `who`, `how`. Each field entry distinguishes three states:
+Every Milestone is answered by the six canonical Fields: `what`, `when`, `where`,
+`why`, `who`, `how`. Every Milestone's `fields` mapping requires all six keys
+explicitly; a missing key is an error naming its path. Each field entry
+distinguishes three states:
 
 | State | How the file expresses it | What learners see |
 | --- | --- | --- |
 | Authored | `text: <non-empty string>` | the fact, gradeable |
-| Unwritten | key omitted, `null`, `{}`, or empty/absent `text` | nothing yet; not gradeable |
+| Unwritten | explicit `null`, `{}`, or empty/absent `text` (for example `text: ""`) | nothing yet; not gradeable |
 | Marked not applicable | `notApplicable: true` | hidden, excluded from progress and stats |
 
-`notApplicable` is an explicit per-field flag, never inferred from empty text: a
-Field still waiting to be written must not disappear from the authoring worklist.
-When a Topic is a person, `who` describes the person, not the author, builder or
-owner of a place.
+An object field entry accepts optional `text` and `notApplicable`. Only
+`notApplicable: true` hides a Field: `notApplicable` is an explicit per-field
+flag, never inferred from empty text, so a Field still waiting to be written
+must not disappear from the authoring worklist. When a Topic is a person, `who`
+describes the person, not the author, builder or owner of a place.
 
-Unknown keys are refused anywhere in the file, so a typo (`whatt`,
-`notApplicable:` with a non-boolean value, an unknown side, or a legacy
-`group:` key) is an error naming the offending path rather than a silent
-default. `tour:persist` validates the whole file first and writes nothing when
-it is invalid.
+### Superset keys and validation
+
+Superset keys are allowed and ignored at every object level, including inside
+`fields` and inside individual field entries. Unknown extra keys never cause an
+error as long as all required keys are present and valid, so a research snapshot
+carrying extra metadata can be validated and persisted unchanged.
+
+Required keys, value types, Section number uniqueness and range, Tour Alias
+rules, name bounds and the six canonical Field keys are still validated.
+Validation reports every invalid path in one pass, including multiple missing
+Field keys across different Topics and Milestones and duplicate Section numbers;
+a missing required key is an error even if a misspelled extra key sits beside
+it. `tour:persist` validates the whole file first and writes nothing when it is
+invalid.
 
 ## What tour:persist writes
 
@@ -118,28 +138,31 @@ transaction:
 1. The Tour is upserted by exact `tour_alias`; its display `name` is updated
    from the file. A new alias creates a new Tour and leaves every existing Tour
    untouched.
-2. Every Field State belonging to the named Tour's Topics is deleted, so that
-   Tour's learner progress is reset. Other Tours' Field States are untouched.
-3. Every stored Topic of the named Tour is deleted — cascading its six Fields
-   and every verdict — so the file's Topics are inserted fresh.
+2. Every Field State belonging to the named Tour's Milestones is deleted, so
+   that Tour's learner progress is reset. Other Tours' Field States are
+   untouched.
+3. Every stored Topic of the named Tour is deleted — cascading its Milestones,
+   their six Fields and every verdict — so the file's Topics are inserted fresh.
 4. Sections of the named Tour that the file does not name are deleted, and each
    Section in the file is upserted by number within that Tour (the file's
-   `name` wins) with its Topics inserted in array order and their Side.
+   `name` wins). Its Topics are inserted in array order with their Side, and
+   each Topic's Milestones are inserted in array order with their names.
 5. All six Field texts and per-field Marked not applicable flags are written
-   for every inserted Topic; the database triggers keep exactly six rows per
-   Topic.
+   for every inserted Milestone; the database triggers keep exactly six rows per
+   Milestone.
 
 A partial file therefore produces a partial Tour for the named Tour only: the
 file is the whole truth for that Tour, and small fixes between reinstallations
 belong in the admin app. Because the file is the source of truth, persist
-overwrites admin UI edits to that Tour's names, sides, field texts, and flags.
-The Fact check workflow (admin corrections between persists) is unaffected.
+overwrites admin UI edits to that Tour's names, sides, milestone names, field
+texts, and flags. The Fact check workflow (admin corrections between persists)
+is unaffected.
 
 ## What tour:persist never touches
 
-- **Other Tours.** Their Sections, Topics, Fields, Sides, Field States, and
-  progress are never modified; same-numbered Sections and Topic ids cannot
-  cross Tours.
+- **Other Tours.** Their Sections, Topics, Milestones, Fields, Sides, Field
+  States, and progress are never modified; same-numbered Sections and Topic ids
+  cannot cross Tours.
 - **Accounts and invite attempts.** Learners stay onboarded across a content
   replacement; only the named Tour's Field States are wiped.
 - **Quizzes and quiz progress.** Quizzes are global and independent of Tours.
@@ -160,18 +183,20 @@ ADR 0009, and ADR 0014):
 
 On prod both `db:init --wipe` and `tour:persist` first show exact destruction
 counts and require the operator to type `prod`. The persist summary names the
-Tour alias and display name and shows counts for that Tour only; the wipe
-summary counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
-and Fields. A wrong answer or EOF aborts with a nonzero exit and nothing
-touched. Dev never prompts.
+Tour alias and display name and shows counts for that Tour only, including
+Section, Topic, Milestone and Field counts for both the stored Tour and the
+Content file; the wipe summary counts Accounts, Field States, invite attempts,
+Tours, Sections, Topics, Milestones, and Fields. A wrong answer or EOF aborts
+with a nonzero exit and nothing touched. Dev never prompts.
 
 ## Warnings and errors
 
 - A missing or invalid Content file — including a missing Tour header, an
-  invalid Tour Alias or display name, or a legacy `group:` key — makes
-  `tour:persist` exit nonzero, names the problem, and directs the operator to
-  validate the Content YAML against this document before running
-  `tour:persist`; nothing is written.
+  invalid Tour Alias or display name, a missing Milestone list or Milestone
+  name, a missing Field key, or an invalid value — makes `tour:persist` exit
+  nonzero, names every invalid path, and directs the operator to validate the
+  Content YAML against this document before running `tour:persist`; nothing is
+  written.
 - An uninitialised database makes `tour:persist` exit nonzero and point at
   `db:init`; the database file is not created or migrated.
 - On success, each command prints the installation checklist with the next

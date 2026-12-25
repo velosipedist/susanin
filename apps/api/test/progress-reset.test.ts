@@ -147,14 +147,16 @@ sections:
     topics:
       - name: Beta Pier
         side: right
-        fields:
-          what:
-            text: A fictional second-Tour pier.
-          when: {}
-          where: {}
-          why: {}
-          who: {}
-          how: {}
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: A fictional second-Tour pier.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `)
 		});
 

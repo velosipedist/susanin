@@ -27,11 +27,12 @@ Replaces the named Tour's content with the file in one transaction. The Tour is
 upserted by tour_alias: changing only name renames it, while a different alias
 creates a new Tour and leaves the old one intact. It resets only that Tour's
 Field States, deletes that Tour's Sections absent from the file with their
-Topics and verdicts, upserts the file's Sections, and replaces their Topics,
-Fields and Sides. Other Tours, Accounts, invite attempts, Quizzes and quiz
-progress are kept. The command is deterministic: it calls no model and needs no
-network. Dev never prompts. On prod it names the Tour and shows the exact
-progress and content counts it will destroy or replace, and requires typing
+Topics, Milestones and verdicts, upserts the file's Sections, and replaces
+their Topics, Milestones, Fields and Sides. Other Tours, Accounts, invite
+attempts, Quizzes and quiz progress are kept. The command is deterministic: it
+calls no model and needs no network. Dev never prompts. On prod it names the
+Tour and shows the exact progress and content counts it will destroy or
+replace, and requires typing
 "prod"; any other answer or EOF aborts nonzero with nothing written. There is
 no admin-touched guard and no Tour delete command. Real content stays in
 gitignored _local/. The Content YAML is validated against the shape specified

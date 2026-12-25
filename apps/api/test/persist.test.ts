@@ -64,6 +64,33 @@ function writeContent(
 	return path;
 }
 
+/** All six required Field keys, with empty entries unless overridden. */
+function contentFields(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return { what: {}, when: {}, where: {}, why: {}, who: {}, how: {}, ...overrides };
+}
+
+function contentMilestone(
+	name = 'Overview',
+	fieldOverrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+	return { name, fields: contentFields(fieldOverrides) };
+}
+
+function contentTopic(
+	name: string,
+	input: {
+		side?: string;
+		fields?: Record<string, unknown>;
+		milestones?: Record<string, unknown>[];
+	} = {}
+): Record<string, unknown> {
+	return {
+		name,
+		...(input.side === undefined ? {} : { side: input.side }),
+		milestones: input.milestones ?? [contentMilestone('Overview', input.fields)]
+	};
+}
+
 /** Persists a Content file in-process, for multi-Tour database setup. */
 function persistFileContent(file: string, contentPath: string): void {
 	const { db, close } = openDatabase(file);
@@ -121,12 +148,25 @@ function addQuizProgress(db: SusaninDatabase, accountId: number): void {
 		.run();
 }
 
-function fieldsOf(db: SusaninDatabase, topicId: number) {
+function fieldsOfMilestone(db: SusaninDatabase, milestoneId: number) {
 	return db
 		.select()
 		.from(milestoneFields)
-		.where(eq(milestoneFields.milestoneId, firstMilestoneOf(db, topicId).id))
+		.where(eq(milestoneFields.milestoneId, milestoneId))
 		.orderBy(milestoneFields.key)
+		.all();
+}
+
+function fieldsOf(db: SusaninDatabase, topicId: number) {
+	return fieldsOfMilestone(db, firstMilestoneOf(db, topicId).id);
+}
+
+function milestonesOfTopic(db: SusaninDatabase, topicId: number) {
+	return db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topicId))
+		.orderBy(milestones.position)
 		.all();
 }
 
@@ -217,25 +257,26 @@ describe('tour:persist at the CLI process boundary', () => {
 					number: 1,
 					name: 'Replacement Waterfront',
 					topics: [
-						{
-							name: 'Fresh Pier',
+						contentTopic('Fresh Pier', {
 							side: 'right',
-							fields: {
-								what: { text: 'A fresh fictional pier.' },
-								when: { text: 'Built in a fresh invented year.' },
-								where: { text: 'At the fresh example waterfront.' },
-								why: { notApplicable: true },
-								who: { notApplicable: true },
-								how: { text: 'Walk to the fresh pier gate.' }
-							}
-						},
-						{
-							name: 'Fresh Tower',
+							milestones: [
+								contentMilestone('Original Pier', {
+									what: { text: 'A fresh fictional pier.' },
+									when: { text: 'Built in a fresh invented year.' },
+									where: { text: 'At the fresh example waterfront.' },
+									why: { notApplicable: true },
+									who: { notApplicable: true },
+									how: { text: 'Walk to the fresh pier gate.' }
+								}),
+								contentMilestone('Rebuilt Pier')
+							]
+						}),
+						contentTopic('Fresh Tower', {
 							side: 'left',
 							fields: {
 								what: { text: 'A fresh fictional clock tower.' }
 							}
-						}
+						})
 					]
 				},
 				{ number: 2, name: 'Second Town', topics: [] },
@@ -246,7 +287,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file], { stdin: '' });
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Persisted 3 sections and 2 topics.');
+		expect(stdout).toContain('Persisted 3 sections, 2 topics and 3 milestones.');
 		expect(stdout).not.toContain('Type "prod"');
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -267,6 +308,15 @@ describe('tour:persist at the CLI process boundary', () => {
 			[2, 'Fresh Tower', 'left']
 		]);
 
+		const pierMilestones = milestonesOfTopic(db, replacementTopics[0].id);
+		expect(pierMilestones.map((milestone) => [milestone.position, milestone.name])).toEqual([
+			[1, 'Original Pier'],
+			[2, 'Rebuilt Pier']
+		]);
+		expect(
+			milestonesOfTopic(db, replacementTopics[1].id).map((milestone) => milestone.name)
+		).toEqual(['Overview']);
+
 		const pierFields = fieldsOf(db, replacementTopics[0].id);
 		expect(pierFields.map((field) => field.key)).toEqual([...FIELD_KEYS].sort());
 		expect(pierFields.find((field) => field.key === 'what')).toEqual(
@@ -281,6 +331,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(pierFields.find((field) => field.key === 'how')).toEqual(
 			expect.objectContaining({ text: 'Walk to the fresh pier gate.' })
 		);
+		expect(
+			fieldsOfMilestone(db, pierMilestones[1].id).every(
+				(field) => field.text === '' && !field.notApplicable
+			)
+		).toBe(true);
 		const towerFields = fieldsOf(db, replacementTopics[1].id);
 		expect(towerFields.find((field) => field.key === 'what')?.text).toBe(
 			'A fresh fictional clock tower.'
@@ -301,7 +356,7 @@ describe('tour:persist at the CLI process boundary', () => {
 				{
 					number: 4,
 					name: 'Only Imaginary Bay',
-					topics: [{ name: 'Only Sample Beach', side: 'left' }]
+					topics: [contentTopic('Only Sample Beach', { side: 'left' })]
 				}
 			]
 		});
@@ -333,7 +388,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file]);
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Persisted 0 sections and 0 topics.');
+		expect(stdout).toContain('Persisted 0 sections, 0 topics and 0 milestones.');
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).all()).toEqual([]);
 		expect(db.select().from(topics).all()).toEqual([]);
@@ -373,11 +428,10 @@ describe('tour:persist at the CLI process boundary', () => {
 						number: 1,
 						name: 'Alpha One',
 						topics: [
-							{
-								name: 'Alpha Topic',
+							contentTopic('Alpha Topic', {
 								side: 'left',
 								fields: { what: { text: 'Alpha fact.' } }
-							}
+							})
 						]
 					}
 				]
@@ -407,7 +461,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'Alpha Renamed Section',
-						topics: [{ name: 'Renamed Topic' }]
+						topics: [contentTopic('Renamed Topic')]
 					}
 				]
 			},
@@ -449,11 +503,10 @@ describe('tour:persist at the CLI process boundary', () => {
 						number: 1,
 						name: 'A Section',
 						topics: [
-							{
-								name: 'A Topic',
+							contentTopic('A Topic', {
 								side: 'left',
 								fields: { what: { text: 'A fact.' } }
-							}
+							})
 						]
 					}
 				]
@@ -486,7 +539,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', side: 'right' }]
+						topics: [contentTopic('B Topic', { side: 'right' })]
 					}
 				]
 			},
@@ -555,7 +608,14 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'A Section',
-						topics: [{ name: 'A Topic', fields: { what: { text: 'A fact.' } } }]
+						topics: [
+							contentTopic('A Topic', {
+								milestones: [
+									contentMilestone('A First', { what: { text: 'A fact.' } }),
+									contentMilestone('A Second')
+								]
+							})
+						]
 					}
 				]
 			},
@@ -570,7 +630,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'B fact.' } } })]
 					}
 				]
 			},
@@ -584,13 +644,20 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicA = firstTopicOf(setup.db, tourA.id);
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestonesA = milestonesOfTopic(setup.db, topicA.id);
 		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7701, 'Both tours');
 		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			milestoneId: firstMilestoneOf(setup.db, topicA.id).id,
+			milestoneId: milestonesA[0].id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'learned' }
+		});
+		writeMilestoneFieldStates(setup.db, {
+			accountId,
+			milestoneId: milestonesA[1].id,
+			gradedAt: 1,
+			states: { where: 'unlearned' }
 		});
 		writeMilestoneFieldStates(setup.db, {
 			accountId,
@@ -606,7 +673,13 @@ describe('tour:persist at the CLI process boundary', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Tour A',
-				sections: [{ number: 2, name: 'A Replaced', topics: [{ name: 'A New Topic' }] }]
+				sections: [
+					{
+						number: 2,
+						name: 'A Replaced',
+						topics: [contentTopic('A New Topic')]
+					}
+				]
 			},
 			'tour-a-replacement.yaml'
 		);
@@ -619,6 +692,13 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(topicsOf(after.db, tourA.id)).toEqual([
 			expect.objectContaining({ tourId: tourA.id, sectionNumber: 2, name: 'A New Topic' })
 		]);
+		expect(after.db.select().from(milestones).where(eq(milestones.topicId, topicA.id)).all()).toEqual(
+			[]
+		);
+		const newTopicA = topicsOf(after.db, tourA.id)[0];
+		expect(milestonesOfTopic(after.db, newTopicA.id).map((milestone) => milestone.name)).toEqual(
+			['Overview']
+		);
 		expect(sectionsOf(after.db, tourB.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourB.id)
 		);
@@ -646,7 +726,9 @@ describe('tour:persist at the CLI process boundary', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Tour A',
-				sections: [{ number: 1, name: 'A Section', topics: [{ name: 'A Topic' }] }]
+				sections: [
+					{ number: 1, name: 'A Section', topics: [contentTopic('A Topic')] }
+				]
 			},
 			'tour-a.yaml'
 		);
@@ -659,7 +741,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'B fact.' } } })]
 					}
 				]
 			},
@@ -719,15 +801,14 @@ describe('tour:persist prod safety', () => {
 					number: 1,
 					name: 'Only Imaginary Bay',
 					topics: [
-						{
-							name: 'Only Sample Beach',
+						contentTopic('Only Sample Beach', {
 							side: 'left',
 							fields: {
 								what: { text: 'A replacement fictional beach.' },
 								why: { notApplicable: true }
 							}
-						},
-						{ name: 'Second Sample Tower' }
+						}),
+						contentTopic('Second Sample Tower')
 					]
 				}
 			]
@@ -750,10 +831,10 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 8/);
-		expect(stdout).toMatch(/Milestones stored and replaced: 8/);
-		expect(stdout).toMatch(/Fields stored and replaced: 48/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(stdout).toMatch(/Fields stored and replaced: 54/);
 		expect(stdout).toMatch(
-			/Content file: Sections 1, Topics 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
+			/Content file: Sections 1, Topics 2, Milestones 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
 		);
 		expect(stdout).not.toMatch(/group/i);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
@@ -828,9 +909,9 @@ describe('tour:persist prod safety', () => {
 					{
 						number: 1,
 						name: 'A One',
-						topics: [{ name: 'A Topic 1' }, { name: 'A Topic 2' }]
+						topics: [contentTopic('A Topic 1'), contentTopic('A Topic 2')]
 					},
-					{ number: 2, name: 'A Two', topics: [{ name: 'A Topic 3' }] }
+					{ number: 2, name: 'A Two', topics: [contentTopic('A Topic 3')] }
 				]
 			},
 			'tour-a.yaml'
@@ -844,7 +925,7 @@ describe('tour:persist prod safety', () => {
 					{
 						number: 1,
 						name: 'B One',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'Beta fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'Beta fact.' } } })]
 					}
 				]
 			},
@@ -880,7 +961,9 @@ describe('tour:persist prod safety', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Alpha Renamed',
-				sections: [{ number: 1, name: 'Alpha New', topics: [{ name: 'New Topic' }] }]
+				sections: [
+					{ number: 1, name: 'Alpha New', topics: [contentTopic('New Topic')] }
+				]
 			},
 			'tour-a-replacement.yaml'
 		);
@@ -962,22 +1045,101 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('rejects a Content file carrying a legacy group key and leaves the database untouched', () => {
+	it('accepts and ignores superset keys at every object level when persisting', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const file = writeContent(cwd, {
+			source: { snapshot: 'research' },
+			sections: [
+				{
+					number: 1,
+					name: 'One',
+					group: 'A',
+					topics: [
+						{
+							name: 'Topic',
+							side: 'left',
+							fields: { what: { text: 'Ignored legacy block.' } },
+							extra_topic: true,
+							milestones: [
+								{
+									name: 'Milestone',
+									extra_milestone: 'ignored',
+									fields: {
+										what: { text: 'Fact.', extra_entry: 1 },
+										when: {},
+										where: {},
+										why: {},
+										who: {},
+										how: {},
+										whatt: { text: 'Typo superset key.' }
+									}
+								}
+							]
+						}
+					]
+				}
+			]
+		});
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Persisted 1 sections, 1 topics and 1 milestones.');
+		const { db, close } = openDatabase(devFile(cwd));
+		const tour = tourByAlias(db, 'HARTCO-2026');
+		const topic = firstTopicOf(db, tour.id);
+		expect(topic).toMatchObject({ name: 'Topic', side: 'left' });
+		const milestone = firstMilestoneOf(db, topic.id);
+		expect(milestone).toMatchObject({ position: 1, name: 'Milestone' });
+		expect(
+			fieldsOfMilestone(db, milestone.id).find((field) => field.key === 'what')?.text
+		).toBe('Fact.');
+		close();
+	});
+
+	it('rejects missing Milestones and missing Field keys in one pass, naming every path', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
 		const file = writeContent(cwd, {
-			sections: [{ number: 1, name: 'One', group: 'A', topics: [] }]
+			sections: [
+				{
+					number: 1,
+					name: 'One',
+					topics: [
+						{ name: 'Missing Milestones' },
+						{
+							name: 'Missing Fields',
+							milestones: [
+								{
+									name: 'First',
+									fields: { what: { text: 'Fact.' }, when: {} }
+								},
+								{
+									name: 'Second',
+									fields: { where: {} }
+								}
+							]
+						}
+					]
+				}
+			]
 		});
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
-		expect(stderr).toMatch(/group/);
-		expect(stderr).toContain('docs/content-format.md');
-		expect(stderr).toContain('tour:persist');
-		expect(stderr).not.toContain('tour:parse');
+		for (const path of [
+			'sections.0.topics.0.milestones',
+			'sections.0.topics.1.milestones.0.fields.where',
+			'sections.0.topics.1.milestones.0.fields.how',
+			'sections.0.topics.1.milestones.1.fields.what',
+			'sections.0.topics.1.milestones.1.fields.when'
+		]) {
+			expect(stderr, path).toContain(path);
+		}
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 

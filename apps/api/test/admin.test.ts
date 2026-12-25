@@ -346,7 +346,7 @@ describe('admin Tour sections over HTTP', () => {
 			topicCount: 3,
 			authoredFields: 9,
 			notApplicableFields: 3,
-			emptyFields: 6,
+			emptyFields: 12,
 			status: 'partial'
 		});
 		api.close();

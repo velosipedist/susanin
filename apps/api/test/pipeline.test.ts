@@ -60,7 +60,7 @@ describe('the installation pipeline checklist', () => {
 
 		expect(status).toBe(0);
 		expect(stdout).toContain('Tour installation checklist:');
-		expect(stdout).toContain('Persisted 5 sections and 8 topics.');
+		expect(stdout).toContain('Persisted 5 sections, 8 topics and 9 milestones.');
 		expect(stdout).not.toMatch(/tour:parse/);
 	});
 

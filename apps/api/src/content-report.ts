@@ -1,18 +1,20 @@
 import { FIELD_KEYS } from '@susanin/shared';
 import type { ContentFile } from './content';
 
-/** The Section, Topic and Field counts a persist report includes. */
+/** The Section, Topic, Milestone and Field counts a persist report includes. */
 export type ContentReport = {
 	sectionCount: number;
 	topicCount: number;
+	milestoneCount: number;
 	authoredFieldCount: number;
 	notApplicableFieldCount: number;
 	unwrittenFieldCount: number;
 };
 
-/** Counts the validated file's Sections, Topics and Field states. */
+/** Counts the validated file's Sections, Topics, Milestones and Field states. */
 export function contentReport(content: ContentFile): ContentReport {
 	let topicCount = 0;
+	let milestoneCount = 0;
 	let authoredFieldCount = 0;
 	let notApplicableFieldCount = 0;
 	let unwrittenFieldCount = 0;
@@ -20,11 +22,14 @@ export function contentReport(content: ContentFile): ContentReport {
 	for (const section of content.sections) {
 		for (const topic of section.topics) {
 			topicCount += 1;
-			for (const key of FIELD_KEYS) {
-				const field = topic.fields[key];
-				if (field.notApplicable) notApplicableFieldCount += 1;
-				else if (field.text.trim() !== '') authoredFieldCount += 1;
-				else unwrittenFieldCount += 1;
+			for (const milestone of topic.milestones) {
+				milestoneCount += 1;
+				for (const key of FIELD_KEYS) {
+					const field = milestone.fields[key];
+					if (field.notApplicable) notApplicableFieldCount += 1;
+					else if (field.text.trim() !== '') authoredFieldCount += 1;
+					else unwrittenFieldCount += 1;
+				}
 			}
 		}
 	}
@@ -32,6 +37,7 @@ export function contentReport(content: ContentFile): ContentReport {
 	return {
 		sectionCount: content.sections.length,
 		topicCount,
+		milestoneCount,
 		authoredFieldCount,
 		notApplicableFieldCount,
 		unwrittenFieldCount
@@ -41,7 +47,7 @@ export function contentReport(content: ContentFile): ContentReport {
 /** The two report lines describing a persisted Content file. */
 export function formatContentReport(report: ContentReport): string {
 	return [
-		`Persisted ${report.sectionCount} sections and ${report.topicCount} topics.`,
+		`Persisted ${report.sectionCount} sections, ${report.topicCount} topics and ${report.milestoneCount} milestones.`,
 		`Fields: ${report.authoredFieldCount} authored, ${report.notApplicableFieldCount} marked not applicable, ${report.unwrittenFieldCount} unwritten.`
 	].join('\n');
 }

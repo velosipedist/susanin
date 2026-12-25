@@ -64,7 +64,25 @@ sections:
     name: Unfinished Section
     topics:
       - name: First Hidden Topic
+        milestones:
+          - name: Overview
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Second Hidden Topic
+        milestones:
+          - name: Overview
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -80,13 +98,27 @@ sections:
     name: Other Section
     topics:
       - name: Other First Topic
-        fields:
-          what:
-            text: Other first fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other first fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Other Second Topic
-        fields:
-          what:
-            text: Other second fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other second fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -149,7 +181,7 @@ describe('admin Tour detail and hidden Tours', () => {
 			topicCount: 3,
 			authoredFields: 9,
 			notApplicableFields: 3,
-			emptyFields: 6,
+			emptyFields: 12,
 			status: 'partial'
 		});
 

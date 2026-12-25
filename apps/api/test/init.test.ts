@@ -279,7 +279,7 @@ describe('db:init --wipe on prod', () => {
 		expect(stdout).toMatch(/Field States: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Invite attempts: 1/);
 		expect(stdout).toMatch(/Tours: 1/);
-		expect(stdout).toMatch(/Sections: 5, Topics: 8, Milestones: 8, Fields: 48/);
+		expect(stdout).toMatch(/Sections: 5, Topics: 8, Milestones: 9, Fields: 54/);
 		expect(stdout).not.toMatch(/group/i);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
 

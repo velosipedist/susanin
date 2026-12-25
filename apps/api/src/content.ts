@@ -8,11 +8,16 @@ export type ContentField = {
 	notApplicable: boolean;
 };
 
+export type ContentMilestone = {
+	name: string;
+	fields: Record<FieldKey, ContentField>;
+};
+
 export type ContentTopic = {
 	name: string;
 	/** @deprecated Retained as an optional Content key; accepted values are unchanged. */
 	side: Side | null;
-	fields: Record<FieldKey, ContentField>;
+	milestones: ContentMilestone[];
 };
 
 export type ContentSection = {
@@ -32,15 +37,16 @@ export type ContentFile = ContentHeader & {
 };
 
 /**
- * The Milestone name used when existing Topic Fields move into Milestone storage
- * and when legacy single-card Content is persisted. Migration SQL backfills this
- * exact name; tests tie the SQL literal back to this constant.
+ * The Milestone name used when existing Topic Fields move into Milestone storage.
+ * Migration SQL backfills this exact name; tests tie the SQL literal back to this
+ * constant.
  */
 export const LEGACY_MILESTONE_NAME = 'Overview';
 
 export const TOUR_ALIAS_MIN_LENGTH = 2;
 export const TOUR_ALIAS_MAX_LENGTH = 64;
 export const TOUR_NAME_MAX_LENGTH = 200;
+export const MILESTONE_NAME_MAX_LENGTH = 200;
 
 const TOUR_ALIAS_PATTERN = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 
@@ -66,18 +72,18 @@ export class ContentFormatError extends Error {
 
 /**
  * A field entry distinguishes unwritten text from Marked not applicable with an
- * explicit flag. An omitted key, a null entry, an empty mapping and empty text
- * all mean unwritten and applicable; only `notApplicable: true` hides a field.
+ * explicit flag. A null entry, an empty mapping and empty text all mean unwritten
+ * and applicable; only `notApplicable: true` hides a field. The entry itself is
+ * required, so a missing Field key is an error.
  */
 const fieldEntrySchema = z
-	.strictObject({
+	.object({
 		text: z.string().nullable().optional(),
 		notApplicable: z.boolean().optional()
 	})
-	.nullable()
-	.optional();
+	.nullable();
 
-const fieldsSchema = z.strictObject({
+const fieldsSchema = z.object({
 	what: fieldEntrySchema,
 	when: fieldEntrySchema,
 	where: fieldEntrySchema,
@@ -86,16 +92,21 @@ const fieldsSchema = z.strictObject({
 	how: fieldEntrySchema
 });
 
-const topicSchema = z.strictObject({
+const milestoneSchema = z.object({
+	name: z.string().trim().min(1).max(MILESTONE_NAME_MAX_LENGTH),
+	fields: fieldsSchema
+});
+
+const topicSchema = z.object({
 	name: z.string().trim().min(1).max(200),
 	side: z.enum(SIDES).nullable().optional(),
-	fields: fieldsSchema.optional()
+	milestones: z.array(milestoneSchema).min(1)
 });
 
 /** The highest Section number accepted in a Content file. */
 export const MAX_SECTION_NUMBER = 999;
 
-const sectionSchema = z.strictObject({
+const sectionSchema = z.object({
 	number: z.number().int().min(1).max(MAX_SECTION_NUMBER),
 	name: z.string().trim().min(1).max(200),
 	topics: z.array(topicSchema).max(500).optional()
@@ -107,34 +118,26 @@ const tourAliasSchema = z.string().refine(isValidTourAlias, {
 
 const tourNameSchema = z.string().trim().min(1).max(TOUR_NAME_MAX_LENGTH);
 
-const contentHeaderSchema = z.strictObject({
+const contentHeaderSchema = z.object({
 	tour_alias: tourAliasSchema,
 	name: tourNameSchema
 });
 
-const contentFileSchema = z
-	.strictObject({
-		...contentHeaderSchema.shape,
-		sections: z.array(sectionSchema)
-	})
-	.superRefine((file, ctx) => {
-		const seen = new Set<number>();
-		for (const [index, section] of file.sections.entries()) {
-			if (seen.has(section.number)) {
-				ctx.addIssue({
-					code: 'custom',
-					path: ['sections', index, 'number'],
-					message: 'duplicate section number'
-				});
-			}
-			seen.add(section.number);
-		}
-	});
+const contentFileSchema = z.object({
+	...contentHeaderSchema.shape,
+	sections: z.array(sectionSchema)
+});
+
+type ValidationIssue = {
+	path: readonly PropertyKey[];
+	message: string;
+};
 
 /**
- * Parses and validates the single YAML content file. Topic position is its
- * array order; an omitted Side is null. Every topic leaves with all six fields
- * materialised so persist writes each one.
+ * Parses and validates the single YAML content file. Topic and Milestone
+ * position is array order; an omitted Side is null. Every Milestone leaves with
+ * all six Fields materialised so persist writes each one. Superset keys are
+ * ignored at every object level, and every invalid path is reported in one pass.
  */
 export function parseContent(text: string): ContentFile {
 	return validateContent(parseYaml(text));
@@ -155,11 +158,16 @@ function parseYaml(text: string): unknown {
 	}
 }
 
-/** Validates the decoded YAML against the strict Content schema. */
-function validateContent(raw: unknown): ContentFile {
+/** Validates already-decoded Content YAML against the Content schema. */
+export function validateContent(raw: unknown): ContentFile {
 	const result = contentFileSchema.safeParse(raw);
-	if (!result.success) {
-		throw new ContentFormatError(formatIssues(result.error));
+	const issues: ValidationIssue[] = result.success
+		? []
+		: result.error.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+	issues.push(...duplicateSectionIssues(raw));
+
+	if (!result.success || issues.length > 0) {
+		throw new ContentFormatError(formatIssues(issues));
 	}
 
 	return {
@@ -169,9 +177,32 @@ function validateContent(raw: unknown): ContentFile {
 	};
 }
 
-/** Formats Zod issues as indented `path: message` lines. */
-function formatIssues(error: z.ZodError): string {
-	return error.issues
+/** Reports every repeated Section number, independent of other validation errors. */
+function duplicateSectionIssues(raw: unknown): ValidationIssue[] {
+	if (!isRecord(raw) || !Array.isArray(raw.sections)) return [];
+
+	const seen = new Set<number>();
+	const issues: ValidationIssue[] = [];
+	for (const [index, section] of raw.sections.entries()) {
+		if (!isRecord(section) || typeof section.number !== 'number') continue;
+		if (seen.has(section.number)) {
+			issues.push({
+				path: ['sections', index, 'number'],
+				message: 'duplicate section number'
+			});
+		}
+		seen.add(section.number);
+	}
+	return issues;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Formats validation issues as indented `path: message` lines. */
+function formatIssues(issues: readonly ValidationIssue[]): string {
+	return issues
 		.map((issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`)
 		.join('\n');
 }
@@ -185,18 +216,26 @@ function toContentSection(section: z.infer<typeof sectionSchema>): ContentSectio
 	};
 }
 
-/** Normalises one validated topic, materialising all six fields. */
+/** Normalises one validated topic. */
 function toContentTopic(topic: z.infer<typeof topicSchema>): ContentTopic {
 	return {
 		name: topic.name,
 		side: topic.side ?? null,
+		milestones: topic.milestones.map(toContentMilestone)
+	};
+}
+
+/** Normalises one validated Milestone, materialising all six Fields. */
+function toContentMilestone(milestone: z.infer<typeof milestoneSchema>): ContentMilestone {
+	return {
+		name: milestone.name,
 		fields: {
-			what: toContentField(topic.fields?.what),
-			when: toContentField(topic.fields?.when),
-			where: toContentField(topic.fields?.where),
-			why: toContentField(topic.fields?.why),
-			who: toContentField(topic.fields?.who),
-			how: toContentField(topic.fields?.how)
+			what: toContentField(milestone.fields.what),
+			when: toContentField(milestone.fields.when),
+			where: toContentField(milestone.fields.where),
+			why: toContentField(milestone.fields.why),
+			who: toContentField(milestone.fields.who),
+			how: toContentField(milestone.fields.how)
 		}
 	};
 }

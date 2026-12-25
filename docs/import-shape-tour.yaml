@@ -9,21 +9,40 @@ sections:
       - name: Sample Ferry Pier
         side: left            # left | supplementary | right; null/omitted when
                               # unset (deprecated compatibility metadata)
-        fields:
-          what:
-            text: A fictional pier where the example ferry docks.
-          when:
-            text: Built in the invented year 1901.
-          where: {}           # unwritten: still waiting to be authored
-          why:
-            notApplicable: true   # Marked not applicable: permanently unaskable
-          who:
-            notApplicable: true
-          how:
-            text: Walk the example promenade to the pier gate.
+        milestones:           # required, non-empty; array order is Milestone order
+          - name: Early Pier  # required, trimmed non-empty, max 200
+            fields:           # all six explicit Field keys are required
+              what:
+                text: A fictional pier where the example ferry docks.
+              when:
+                text: Built in the invented year 1901.
+              where: {}       # unwritten: still waiting to be authored
+              why:
+                notApplicable: true   # Marked not applicable: permanently unaskable
+              who:
+                notApplicable: true
+              how:
+                text: Walk the example promenade to the pier gate.
+          - name: Planned Pier Rebuild
+            fields:           # unwritten Fields still need explicit entries
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Unnamed Statue  # no side set
-        fields:
-          what:
-            text: A statue of an invented person.
-          who:
-            text: Depicts the fictional explorer Example Explorer.
+        milestones:
+          - name: Statue Dedication
+            fields:
+              what:
+                text: A statue of an invented person.
+              when: null      # explicit entry: unwritten and applicable
+              where: {}
+              why:
+                text: ''
+              who:
+                text: Depicts the fictional explorer Example Explorer.
+              how: {}
+# Superset keys are allowed and ignored at every object level, including inside
+# `fields`; required keys, types and the six canonical Field keys stay validated.

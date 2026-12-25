@@ -476,10 +476,10 @@ with committed migrations in `apps/api/drizzle/`:
 - tours (numeric internal id, unique case-sensitive Tour Alias, display name);
   hidden Tours stay stored when they have no authored applicable Field
 - sections belonging to one Tour with `(tour_id, number)` uniqueness; topics
-  belong to one Tour and Section, and exactly six fields per topic (database
-  triggers keep the six-field invariant)
-- field states keyed by account/topic/field with `graded_at`; absence means
-  Untouched, and a whole topic's verdicts are written in one transaction
+  belong to one Tour and Section, and each Topic owns ordered Milestones, each
+  with exactly six fields (database triggers keep the six-field invariant)
+- field states keyed by account/milestone/field with `graded_at`; absence means
+  Untouched, and a whole milestone's verdicts are written in one transaction
 - quizzes (unique `quiz_code`, display name, `admin_touched` flag), quiz
   questions, Slots, and four Options per Slot or per Slot-less Question, with
   exactly one correct Option
@@ -532,10 +532,14 @@ aborts nonzero with nothing touched and never creates the file.
 Write or update the Content YAML against
 [docs/content-format.md](docs/content-format.md). The committed example
 [`apps/api/test/fixtures/content.yaml`](apps/api/test/fixtures/content.yaml)
-shows the shape. `tour:persist` validates the whole file before writing and
-refuses a missing Tour header, an invalid Tour Alias or display name, a legacy
-`group:` key, or any unknown key; it writes nothing when validation fails. A
-missing or invalid file prints the validation error and points back at
+shows the shape. The file requires a non-empty `milestones` list under every
+Topic, each Milestone's name and `fields`, and all six explicit Field keys per
+Milestone. `tour:persist` validates the whole file before writing and refuses a
+missing Tour header, an invalid Tour Alias or display name, a missing Milestone
+or Milestone name, a missing required Field key, or an invalid value; superset
+keys are tolerated and ignored at every object level, and every invalid path is
+reported in one pass. It writes nothing when validation fails. A missing or
+invalid file prints the validation error and points back at
 [docs/content-format.md](docs/content-format.md) and `tour:persist`. The
 copyrighted research documents stay gitignored; nothing else is required on the
 server.
@@ -553,14 +557,15 @@ and replaces only that Tour's content in one transaction. Changing only `name`
 renames the Tour in place; changing the alias creates a new Tour and leaves the
 old Tour with its content and progress untouched. For the named Tour it resets
 all of its Field States, deletes its Sections absent from the file with their
-Topics and verdicts, upserts the file's Sections, and replaces their Topics,
-Fields and Sides. Other Tours and their progress, Accounts, invite attempts,
-Quizzes, and quiz progress are kept. The file is the whole truth for that Tour:
-a partial file produces a partial Tour, and persist overwrites admin content
-edits for that Tour made since the previous persist. It is always-resetting with
-no `admin_touched` guard and no Tour delete command; validation refuses a
-missing header or legacy `group:` key and directs the operator to Content YAML
-validation and `tour:persist`.
+Topics, Milestones and verdicts, upserts the file's Sections, and replaces their
+Topics, Milestones, Fields and Sides. Other Tours and their progress, Accounts,
+invite attempts, Quizzes, and quiz progress are kept. The file is the whole
+truth for that Tour: a partial file produces a partial Tour, and persist
+overwrites admin content edits for that Tour made since the previous persist. It
+is always-resetting with no `admin_touched` guard and no Tour delete command;
+validation refuses a missing header or missing required Milestone/Field
+structure and directs the operator to Content YAML validation and
+`tour:persist`.
 
 Dev never prompts. On prod, persist names the Tour alias and display name, shows
 the exact progress and content counts for that Tour only that it will destroy or
@@ -787,9 +792,10 @@ directories:
   full, partial and empty replacement scoped to the named Tour, deletion of
   that Tour's absent Sections, per-Tour progress reset with other Tours,
   Accounts, invite attempts, Quizzes and quiz progress kept, strict rejection
-  of missing headers and legacy `group:` keys, invalid Content files, dev
-  without a prompt, and the prod typed confirmation naming the Tour and showing
-  only that Tour's counts with accept/reject/abort flows.
+  of missing headers, missing Milestones and missing Field keys, invalid
+  Content files, superset-key tolerance, dev without a prompt, and the prod
+  typed confirmation naming the Tour and showing only that Tour's counts with
+  accept/reject/abort flows.
 - `quiz:parse:distractors`: help and file-only flag validation, invalid YAML
   naming the path, missing-only generation with exactly the missing count,
   existing Distractors preserved, complete Questions skipped without model

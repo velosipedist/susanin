@@ -137,7 +137,7 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
 		`  Topics stored and replaced: ${counts.topics}`,
 		`  Milestones stored and replaced: ${counts.milestones}`,
 		`  Fields stored and replaced: ${counts.fields}`,
-		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
+		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}, Milestones ${file.milestoneCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
 		`  ${KEPT_DATA} are kept.`
 	].join('\n');
 }

@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { FIELD_KEYS } from '@susanin/shared';
-import { LEGACY_MILESTONE_NAME, type ContentSection } from '../content';
+import type { ContentSection } from '../content';
 import type { SusaninDatabase } from './index';
 import { milestoneFields, milestones, sections, topics } from './schema';
 
@@ -19,9 +19,9 @@ export function upsertSection(tx: ContentWriter, tourId: number, section: Conten
 }
 
 /**
- * Inserts one Section's Topics in array order. Each Topic receives one legacy
- * Overview Milestone whose trigger supplies the six Fields, which are then
- * written with the Content Topic's text and not-applicable flags.
+ * Inserts one Section's Topics in array order, each with its ordered Milestones.
+ * The milestone insert trigger supplies the six Fields, which are then written
+ * with each Milestone's Content text and not-applicable flags.
  */
 export function insertSectionTopics(
 	tx: ContentWriter,
@@ -45,28 +45,35 @@ export function insertSectionTopics(
 			throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
 		}
 
-		const milestone = tx
-			.insert(milestones)
-			.values({
-				topicId: insertedTopic.id,
-				position: 1,
-				name: LEGACY_MILESTONE_NAME
-			})
-			.returning({ id: milestones.id })
-			.get();
+		for (const [milestoneIndex, milestone] of topic.milestones.entries()) {
+			const insertedMilestone = tx
+				.insert(milestones)
+				.values({
+					topicId: insertedTopic.id,
+					position: milestoneIndex + 1,
+					name: milestone.name
+				})
+				.returning({ id: milestones.id })
+				.get();
 
-		if (!milestone) {
-			throw new Error(`Could not insert Milestone for Topic ${topic.name}.`);
-		}
+			if (!insertedMilestone) {
+				throw new Error(
+					`Could not insert Milestone ${milestone.name} for Topic ${topic.name}.`
+				);
+			}
 
-		for (const key of FIELD_KEYS) {
-			const field = topic.fields[key];
-			tx.update(milestoneFields)
-				.set({ text: field.text, notApplicable: field.notApplicable })
-				.where(
-					and(eq(milestoneFields.milestoneId, milestone.id), eq(milestoneFields.key, key))
-				)
-				.run();
+			for (const key of FIELD_KEYS) {
+				const field = milestone.fields[key];
+				tx.update(milestoneFields)
+					.set({ text: field.text, notApplicable: field.notApplicable })
+					.where(
+						and(
+							eq(milestoneFields.milestoneId, insertedMilestone.id),
+							eq(milestoneFields.key, key)
+						)
+					)
+					.run();
+			}
 		}
 	}
 }

@@ -46,6 +46,15 @@ sections:
     name: Hidden Section
     topics:
       - name: Hidden Topic
+        milestones:
+          - name: Overview
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -61,13 +70,27 @@ sections:
     name: Other Section
     topics:
       - name: Other First Topic
-        fields:
-          what:
-            text: Other first fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other first fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Other Second Topic
-        fields:
-          what:
-            text: Other second fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other second fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -83,9 +106,16 @@ sections:
     name: Single Section
     topics:
       - name: Single Topic
-        fields:
-          what:
-            text: Single fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Single fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -117,9 +147,16 @@ sections:
     name: Empty Section
     topics:
       - name: Not Applicable Topic
-        fields:
-          what:
-            notApplicable: true
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                notApplicable: true
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 		);
 
