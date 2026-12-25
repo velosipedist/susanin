@@ -545,13 +545,10 @@ export function allTopicsState(
 	topics: readonly Pick<TopicCard, 'id'>[],
 	selectedIds: readonly number[]
 ): TopicSelectionState {
-	if (topics.length === 0) return 'none';
-
 	const selected = new Set(selectedIds);
 	const count = topics.filter((topic) => selected.has(topic.id)).length;
 	if (count === 0) return 'none';
-	if (count === topics.length) return 'all';
-	return 'some';
+	return count === topics.length ? 'all' : 'some';
 }
 
 /** Toggling All checks every listed Topic, or clears them when all are checked. */
@@ -565,7 +562,8 @@ export function toggleAllTopics(
 
 /**
  * Lifts a single section's Run into the flat shape the run screen walks. When
- * selected Topic ids are given, only those Topics are kept in route order.
+ * selected Topic ids are given, only those Topics are kept, preserving route
+ * order.
  */
 export function runFromSection(
 	sectionRun: SectionRun,
@@ -576,11 +574,11 @@ export function runFromSection(
 	}
 
 	const selected = new Set(selectedTopicIds);
-	const chosen: SectionRun = {
-		...sectionRun,
-		cards: sectionRun.cards.filter((card) => selected.has(card.id))
+	const chosenCards = sectionRun.cards.filter((card) => selected.has(card.id));
+	return {
+		kind: 'section',
+		cards: sectionRunCards({ ...sectionRun, cards: chosenCards })
 	};
-	return { kind: 'section', cards: sectionRunCards(chosen) };
 }
 
 /**

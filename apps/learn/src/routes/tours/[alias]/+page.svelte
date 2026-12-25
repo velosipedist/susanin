@@ -111,9 +111,6 @@
 
 	const pickerTopics = $derived(sectionPicker ? runnableTopics(sectionPicker.cards) : []);
 	const pickerAllState = $derived(allTopicsState(pickerTopics, pickerSelected));
-	const pickerSelectedCount = $derived(
-		pickerTopics.filter((topic) => pickerSelected.includes(topic.id)).length
-	);
 
 	$effect(() => {
 		if (allTopicsCheckbox) {
@@ -139,8 +136,7 @@
 		openingSection = number;
 		runError = '';
 		note = '';
-		sectionPicker = null;
-		pickerSelected = [];
+		closeTopicPicker();
 
 		const loaded = await loadSectionRun(alias, number);
 		openingSection = null;
@@ -179,24 +175,22 @@
 		pickerSelected = toggleAllTopics(pickerTopics, pickerSelected);
 	}
 
-	function confirmTopicSelection() {
-		if (!sectionPicker) return;
-
-		const selected = new Set(pickerSelected);
-		const chosenIds = pickerTopics
-			.filter((topic) => selected.has(topic.id))
-			.map((topic) => topic.id);
-		if (chosenIds.length === 0) return;
-
-		const picker = sectionPicker;
+	function closeTopicPicker() {
 		sectionPicker = null;
 		pickerSelected = [];
-		beginRun(runFromSection(picker, chosenIds));
+	}
+
+	function confirmTopicSelection() {
+		if (!sectionPicker || pickerAllState === 'none') return;
+
+		const picker = sectionPicker;
+		const selected = [...pickerSelected];
+		closeTopicPicker();
+		beginRun(runFromSection(picker, selected));
 	}
 
 	function cancelTopicSelection() {
-		sectionPicker = null;
-		pickerSelected = [];
+		closeTopicPicker();
 		runError = '';
 	}
 
@@ -675,7 +669,7 @@
 				<button
 					class="picker-ok"
 					type="button"
-					disabled={pickerSelectedCount === 0}
+					disabled={pickerAllState === 'none'}
 					onclick={confirmTopicSelection}
 				>
 					OK
