@@ -28,11 +28,13 @@ pnpm tour:persist:validate --file path/to/content.yaml
 pnpm tour:persist --dev|--prod --file path/to/content.yaml
 ```
 
-The PDF parse commands are retired; the Content YAML is authored and validated
-against this specification before persistence. Only `db:init` and `tour:persist`
-target an instance and require exactly one of `--dev` or `--prod`. Dev is the
-fixed local file; prod honours `DATABASE_FILE` and otherwise uses
-`data/susanin-prod.db`.
+The retired PDF parse commands (`tour:parse:sides` and `tour:parse:topics`) are
+not part of authoring or installation; the Content YAML is authored and
+validated against this specification before persistence. Among the Tour
+commands, only `db:init`, `tour:persist`, and `tour:progress:reset` target an
+instance and require exactly one of `--dev` or `--prod`. Dev is the fixed local
+file; prod honours `DATABASE_FILE` and otherwise uses `data/susanin-prod.db`.
+`tour:persist:validate` is file-only and takes no instance flag.
 
 `tour:persist:validate --file <yaml>` checks one file with the same validation
 unit as `tour:persist`. It is file-only: it needs no database, no network and no
@@ -131,7 +133,7 @@ describes the person, not the author, builder or owner of a place.
 Superset keys are allowed and ignored at every object level, including inside
 `fields` and inside individual field entries. Unknown extra keys never cause an
 error as long as all required keys are present and valid, so a research snapshot
-carrying extra metadata can be validated and persisted unchanged.
+carrying extra metadata can be validated and persisted without error.
 
 Required keys, value types, Section number uniqueness and range, Tour Alias
 rules, name bounds and the six canonical Field keys are still validated.
@@ -173,7 +175,8 @@ texts, and flags after the Admin-touched guard below. The Fact check workflow
 ## Admin-touched Tour guard
 
 An Admin-touched Tour is a Tour whose content was changed through the admin app:
-any successful content save or Topic reorder sets its `admin_touched` flag.
+any successful content save (Section draft save, Topic or Milestone edit) or
+Topic reorder sets its `admin_touched` flag, even when the save is a no-op.
 `tour:persist` checks only that flag, not a content diff. When the flag is set,
 persist writes nothing until the operator types the exact Tour Alias in an
 interactive terminal, on both dev and prod; prod also still requires typing
@@ -181,6 +184,21 @@ interactive terminal, on both dev and prod; prod also still requires typing
 nonzero with the database and flag unchanged. A confirmed persist clears the
 flag in the same transaction as the content replacement and progress reset.
 There are no partial keep/overwrite controls and no content diff for the guard.
+
+## Resetting learner progress
+
+`pnpm tour:progress:reset --dev|--prod` deletes every Field State for every Tour
+and Account in the chosen instance. It requires exactly one instance flag and
+accepts no Tour argument or file; a missing, doubled, or unknown flag errors.
+All Tours and their content (Sections, Topics, Milestones, Fields, and Sides),
+Accounts, invite attempts, Quizzes, quiz progress, and Admin-touched flags are
+kept.
+
+Dev never prompts. Prod prints the exact destruction counts — Field States split
+learned/unlearned, affected Accounts, and affected Tours — and requires typing
+`prod` in an interactive terminal; a wrong answer, EOF, or non-interactive input
+aborts nonzero with nothing changed. A missing or uninitialized database exits
+nonzero pointing at `db:init` without creating or migrating the file.
 
 ## What tour:persist never touches
 
@@ -197,26 +215,29 @@ There are no partial keep/overwrite controls and no content diff for the guard.
 
 ## Destructive operations, kept distinct
 
-Three different operations destroy data; they are not interchangeable (ADR 0007,
-ADR 0009, and ADR 0014):
+Four different operations destroy data; they are not interchangeable (ADR 0007,
+ADR 0009, ADR 0014, and [ADR 0015](adr/0015-topic-milestones.md)):
 
 | Operation | What it destroys | What it keeps |
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row and user table, then recreates the schema from migrations | Nothing but the migrated schema — zero Tours, Accounts, or other rows |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | The named Tour's content, its Field States and progress | Other Tours and their progress, Accounts, invite attempts, Quizzes, and quiz progress; the named Tour is rebuilt from the file |
-| The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+| `pnpm tour:progress:reset --dev\|--prod` | Every Tour Field State for every Account | Tours and all content, Accounts, invite attempts, Quizzes, quiz progress, and Admin-touched flags |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected changed Milestones' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
-On prod `db:init --wipe` and `tour:persist` first show exact destruction counts
-and require the operator to type `prod`; `tour:persist` requires that typing in
-an interactive terminal. The persist summary names the Tour alias and display
-name and shows counts for that Tour only, including Section, Topic, Milestone
-and Field counts for both the stored Tour and the Content file; the wipe
-summary counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
-Milestones, and Fields. For `tour:persist`, a wrong answer, EOF or
-non-interactive input aborts with a nonzero exit and nothing touched. Dev never
-prompts for a Tour that is not Admin-touched; an Admin-touched Tour requires the
-exact Tour Alias in an interactive terminal on both dev and prod, with prod also
-requiring `prod` as above.
+On prod `db:init --wipe`, `tour:persist`, and `tour:progress:reset` first show
+exact destruction counts and require the operator to type `prod` in an
+interactive terminal. The persist summary names the Tour alias and display name
+and shows counts for that Tour only, including Section, Topic, Milestone and
+Field counts for both the stored Tour and the Content file; the wipe summary
+counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
+Milestones, and Fields; the progress-reset summary counts Field States split
+learned/unlearned plus affected Accounts and Tours. For all of them, a wrong
+answer, EOF or non-interactive input aborts with a nonzero exit and nothing
+touched. Dev never prompts for a Tour that is not Admin-touched or for a
+progress reset; an Admin-touched Tour requires the exact Tour Alias in an
+interactive terminal on both dev and prod, with prod also requiring `prod` as
+above.
 
 ## Warnings and errors
 
@@ -226,8 +247,8 @@ requiring `prod` as above.
   `tour:persist:validate` and `tour:persist` exit nonzero and name every invalid
   path; `tour:persist` also directs the operator to validate the Content YAML
   against this document before running `tour:persist`, and nothing is written.
-- An uninitialised database makes `tour:persist` exit nonzero and point at
-  `db:init`; the database file is not created or migrated.
-- On success, each command prints the installation checklist with the next
-  command. A missing prerequisite is marked in the checklist with the command
-  to run first, so the next step is always explicit.
+- An uninitialised database makes `tour:persist` and `tour:progress:reset` exit
+  nonzero and point at `db:init`; the database file is not created or migrated.
+- On success, `db:init` and `tour:persist` print the installation checklist with
+  the next command. A missing prerequisite is marked in the checklist with the
+  command to run first, so the next step is always explicit.

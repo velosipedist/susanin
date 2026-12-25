@@ -14,6 +14,19 @@ Tour only, and legacy pre-Tour databases adopt `HARTCO-2026`. The instance,
 prod-confirmation, no-startup-seeding and no-demo decisions stand; the Group
 references below are superseded._
 
+_Amended by [ADR 0015](0015-topic-milestones.md): Content files require a
+non-empty `milestones` list under every Topic and all six explicit Field keys
+per Milestone while tolerating superset keys at every object level, so legacy
+`group:` is ignored rather than rejected. Fields and Field States are
+Milestone-owned, Side is deprecated compatibility metadata retained in storage
+and Content files without UI, `tour:persist` resets only the named Tour's
+Milestone Field States, and admin Keep/Reset clears only affected Milestones'
+verdicts. `tour:persist:validate --file` checks Content offline,
+`tour:progress:reset --dev|--prod` clears all Field States for one instance,
+and the `tour:parse:sides`/`tour:parse:topics` PDF parse pipeline is retired.
+The Content-file, reset-scoping and parse references below are superseded; the
+instance, prod-confirmation, no-startup-seeding and no-demo decisions stand._
+
 Every entry point that opens a database — the full-stack runner, the standalone
 API, `db:init` and `tour:persist` — requires exactly one instance flag,
 `--dev` or `--prod`, with no default; a missing, doubled or invalid flag is an

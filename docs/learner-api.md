@@ -37,6 +37,9 @@ stored with their content and progress. Unknown, wrong-case, and hidden aliases
 are indistinguishable to learners: every Tour-scoped route returns 404
 `{ error: 'tour-not-found' }`.
 
+Side is deprecated compatibility metadata stored on Topic and accepted in
+Content files. Learner read models and UI do not depend on or display it.
+
 Tour lists are ordered by case-insensitive display name with exact alias as
 tiebreak.
 
@@ -106,11 +109,43 @@ endpoints stay global under `/api/quizzes` and are specified in
 | `/tours/[alias]` | Tour study home: profile and overall progress, Learn new, Repeat gaps, every filled Section, and the all-sections footer; hidden or unknown aliases redirect to `/tours`. Tapping a Section row opens the Topic selection modal first |
 | `/tours/[alias]/sections` | Every filled Section of that Tour without pagination or labels; hidden or unknown aliases redirect to `/tours`. Tapping a Section row opens the Topic selection modal first |
 | `/tours/[alias]?section=N` | Deep link that removes the query, opens the Topic selection modal for Section `N`, and leaves the learner on the Tour home when cancelled |
-| Topic selection modal | Lists runnable Topics in route order with checkboxes, preselecting every Topic with an Untouched or Unlearned applicable Milestone Field. `All` shows full, partial (indeterminate) or none selected and toggles every listed Topic. OK is disabled at zero selected; Cancel returns to the Tour home. Confirming starts a single-Section Run with only the selected Topics in route order |
-| Run card | Shows the Topic name with the current Milestone name under it, only that Milestone's gradeable Fields, and Milestone pills above Back/Next when the Topic has multiple visible Milestones; Side is not displayed. Leaving Back/Next/Exit saves complete Milestones, skips untouched ones, and asks once about any partial Milestone. Tour-wide Learn new and Repeat gaps start without the Topic selection modal |
+| Topic selection modal | Lists runnable Topics in route order with checkboxes, preselecting every Topic with an Untouched or Unlearned applicable Milestone Field. `All` shows full, partial (indeterminate) or none selected and toggles every listed Topic. OK is disabled at zero selected; Cancel returns to the Tour home. Confirming starts a single-Section Run with only the selected Topics in route order. Tour-wide Learn new and Repeat gaps skip this modal |
+| Run card | Shows the Topic name with the current Milestone name under it, only that Milestone's gradeable Fields, and Milestone pills above Back/Next when the Topic has multiple visible Milestones; Side is not displayed |
 | `/quizzes` | Global Quiz directory with each Quiz's Rating and actions; unaffected by Tour selection or imports |
 | `/quizzes/[code]/run` | Blind Run for one Quiz |
 | `/quizzes/[code]/learn` | Feedback Run for one Quiz |
+
+### Topic selection and Milestone study behaviour
+
+- The Topic selection modal appears before a single-Section Run from a Section
+  row or a Section deep link. It lists only runnable Topics — those with at
+  least one visible Milestone — in route order. A Topic is preselected when at
+  least one of its authored, applicable Milestone Fields is Untouched or
+  Unlearned, including first-visit Topics whose Fields are Untouched; a Topic
+  whose applicable Milestone Fields are all Learned starts unchecked. `All` is
+  checked when every listed Topic is selected, unchecked when none is, and
+  indeterminate when some are; toggling it selects or clears every listed
+  Topic. OK is disabled while zero Topics are selected; Cancel closes the modal
+  and leaves the learner on the Tour home.
+- The Run card shows the Topic name and the Milestone name directly under it in
+  place of `Topic n of m`, renders only the current Milestone's gradeable Fields,
+  and never renders Side. When the Topic has more than one visible Milestone, a
+  row of Milestone-name pills sits above Back/Next: the current pill is
+  highlighted, tapping another pill switches immediately with no confirmation
+  and no network write, and verdicts and reveals are retained per Milestone
+  while switching. The pill row is hidden when the Topic has only one visible
+  Milestone. Back and Next continue navigating between Topics.
+- Leaving the current Topic via Back, Next, or Exit classifies each visible
+  Milestone as untouched (zero verdicts), partial (some verdicts), or complete
+  (every gradeable Field has a verdict). Complete Milestones are saved through
+  the Milestone progress endpoint; untouched Milestones need no write. If any
+  Milestone is partial, one confirmation appears before leaving: Keep editing
+  stays on the card with all in-memory state, while Discard saves complete
+  Milestones, drops only partial ones, then leaves. When no partial exists,
+  complete Milestones are saved and the learner leaves without confirmation. If
+  any save fails, the learner stays on the card with the existing error
+  treatment. A single-Milestone Topic follows the same rules with the pill row
+  hidden.
 
 Old unkeyed Tour content routes (`/api/home`, `/api/sections`, `/api/runs/*`,
 `/api/sections/:number/cards`, `/api/topics/:id/progress`), the Tour-scoped Topic

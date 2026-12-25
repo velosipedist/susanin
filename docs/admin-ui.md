@@ -4,7 +4,9 @@ The admin app is a desktop web app for correcting Tour content, correcting Quiz
 content, and monitoring Quiz progress. This spec records the entity screens,
 edit rules, Quiz persist guard, and Quiz stats read model agreed in the December
 2026 design session, plus the multi-Tour directory and Tour-scoped editor
-contracts from [ADR 0014](adr/0014-tour-entity-and-group-removal.md).
+contracts from [ADR 0014](adr/0014-tour-entity-and-group-removal.md) and the
+Milestone editor, Side deprecation, and Admin-touched Tour contracts from
+[ADR 0015](adr/0015-topic-milestones.md).
 [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) records the
 entity-first and Quiz-guard decisions; this file holds the concrete rules. The
 throwaway admin prototype is deferred to a separate session.
@@ -50,6 +52,17 @@ Installation owns Tour lifecycle, so the admin app has no Tour create, rename,
 alias-edit or delete UI or API. Admins see and edit every Tour, including hidden
 Tours that learners cannot open yet.
 
+### Admin-touched Tour
+
+An Admin-touched Tour is a Tour whose content was changed through the admin app:
+any successful Section draft save (including a no-op save), Topic reorder, or
+Topic or Milestone edit sets the Tour-level `admin_touched` flag. Installation
+and learner activity never set it. The home Tours table shows the indicator.
+`tour:persist` writes nothing over an Admin-touched Tour until the operator
+types its exact Tour Alias in an interactive terminal on dev and prod, plus
+`prod` on prod; a confirmed persist clears the flag in the same transaction as
+the content replacement and progress reset.
+
 ### Home tables
 
 - **Tours**: display name, Tour Alias, and an Admin-touched indicator when the
@@ -74,6 +87,9 @@ number order. Selecting a Section opens Section detail under the same Tour.
 - Section rename saves without a progress prompt (ADR 0003).
 - Topics are listed in route order without Side. Drag reorder saves the new
   order immediately through `PUT /api/admin/tours/:alias/sections/:number/order`.
+- Section draft loads, review, and saves carry each Topic's ordered Milestones
+  with id, name, and six Fields. Drafts identify Topics and Milestones by id and
+  refuse added, deleted, duplicated, reordered, or cross-Tour entities.
 - Selecting a Topic opens Topic detail under the same Tour.
 - There is no Add Topic control and no Delete Topic control.
 
@@ -92,15 +108,18 @@ number order. Selecting a Section opens Section detail under the same Tour.
 
 - The deep-linkable nested route edits the Milestone name and all six Fields;
   each Field has its text and Marked not applicable state.
-- Saving is explicit and keeps the existing diff review. When changed Milestone
-  content carries learner verdicts, the admin chooses Keep or Reset before
-  anything is written (ADR 0003). Keep/Reset is scoped to only the changed
-  Milestones that carry verdicts, and Reset deletes verdicts for those
-  Milestones across all Accounts in the same transaction.
+- Saving is explicit and keeps the existing diff review, which identifies
+  changed Milestones. When changed Milestone content carries learner verdicts,
+  the admin chooses Keep or Reset before anything is written (ADR 0003).
+  Keep/Reset is scoped to only the changed Milestones that carry verdicts, and
+  Reset deletes verdicts for those Milestones across all Accounts in the same
+  transaction.
 - Milestone rename, Topic rename, Section rename, and Topic reorder save
   without a progress prompt.
+- Every successful save from the admin app, including a no-op save, and every
+  Topic reorder marks the Tour Admin-touched.
 - There are always exactly six Fields. No Field, Milestone, Topic, or Section
-  can be added or deleted.
+  can be added or deleted, and Milestones cannot be reordered.
 
 ### Removed lifecycle and Side controls
 
@@ -250,13 +269,16 @@ Quiz payloads carry no obsolete cohort fields.
 - `GET /api/admin/tours/:alias/sections/:number` and
   `GET /api/admin/tours/:alias/topics/:topicId` for the Section and Topic
   editors; drafts carry each Topic's ordered Milestones with id, name, and six
-  Fields, and identify every Topic and Milestone by id.
+  Fields, identify every Topic and Milestone by id, and expose no Side. The
+  Topic detail route links to the nested Milestone editor route
+  `/admin/tours/[alias]/topics/[id]/milestones/[milestoneId]`.
 - `POST /api/admin/tours/:alias/sections/:number/review`,
   `PUT /api/admin/tours/:alias/sections/:number`, and
   `PUT /api/admin/tours/:alias/sections/:number/order` for review, save with
   Milestone-scoped Keep/Reset, and immediate Topic reorder. Review and save
-  refuse added, deleted, duplicated, reordered, or cross-Tour entities. Every
-  successful content save or reorder marks the Tour Admin-touched.
+  refuse added, deleted, duplicated, reordered, or cross-Tour entities. There
+  are no Milestone create, delete, or reorder routes. Every successful content
+  save or Topic reorder, including a no-op save, marks the Tour Admin-touched.
 - `GET /api/admin/quizzes` and `GET /api/admin/quizzes/:code` for the Quiz list,
   Quiz overview, Question list, and learner stats rows.
 - `GET /api/admin/quizzes/:code/questions/:number` for the Question editor.
@@ -272,16 +294,21 @@ Quiz payloads carry no obsolete cohort fields.
 ## Data model changes
 
 - Add a `tours` table with a unique case-sensitive Tour Alias and display name;
-  Sections belong to one Tour with number uniqueness per Tour, and Topics,
-  Fields, and Field States are Tour-scoped through them. Hidden Tours stay
-  stored and editable.
+  Sections belong to one Tour with number uniqueness per Tour, and Topics and
+  their ordered Milestones are Tour-scoped through them. Milestones own the six
+  Fields and the Field States (database triggers keep exactly six Fields per
+  Milestone). Hidden Tours stay stored and editable.
+- Side remains stored on Topic as deprecated compatibility metadata; admin
+  draft saves preserve stored Side values while neither showing nor editing
+  them.
 - Remove the obsolete cohort schema and fields; onboarding is invite-only and
   every Account appears in admin rosters.
 - Add a boolean `admin_touched` flag to `quizzes`, default false. Any admin save
   sets it; a confirmed `quiz:persist` clears it in the same transaction.
 - Add a boolean `admin_touched` flag to `tours`, default false. Any successful
   admin Tour content save or Topic reorder sets it, even when the save is a
-  no-op; installation and learner activity never set it.
+  no-op; installation and learner activity never set it, and a confirmed
+  `tour:persist` clears it in the same transaction.
 - No new stats or history tables. Stats derive from existing Blind Run,
   Feedback Run, reply, Slot, and Option rows.
 

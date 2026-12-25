@@ -46,3 +46,12 @@ sections:
               how: {}
 # Superset keys are allowed and ignored at every object level, including inside
 # `fields`; required keys, types and the six canonical Field keys stay validated.
+# Validation collects every invalid path in one pass.
+#
+# Check offline: pnpm tour:persist:validate --file <yaml>
+# Install:       pnpm tour:persist --dev|--prod --file <yaml>
+# An Admin-touched Tour requires typing its exact Tour Alias on persist (plus
+# `prod` on prod); a confirmed persist clears the flag and resets only that
+# Tour's Field States. `pnpm tour:progress:reset --dev|--prod` deletes all Field
+# States while keeping content. The retired `tour:parse:sides` and
+# `tour:parse:topics` commands are gone; see docs/content-format.md.

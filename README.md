@@ -1,35 +1,43 @@
 # Susanin
 
-Susanin drills the facts of Tours: learners choose a Showable Tour, train the six
-Fields of every Topic in its learnable Sections through a Telegram Mini App,
-while admins correct the shared content in a desktop app.
+Susanin drills the facts of Tours: learners choose a Showable Tour, study one
+Milestone at a time and train the six Fields of each Milestone in its learnable
+Sections through a Telegram Mini App, while admins correct the shared content in
+a desktop app.
 
 The repository holds the full V1 study loop (issues #3–#12), the dev runner
 and SSH tunnel (issues #14–#17), and the explicit-state rework (PRD #20,
 issues #21–#24): a real API over SQLite, invite-only Telegram Onboarding that
 remembers accounts, a signed session cookie for the Mini App, the B-layout
-learner Tour home reading from the database, topic cards that write a complete
-card atomically, Learn new / Repeat gaps runs across a Tour, the no-pagination
-Section list, and an entity-first admin app behind Telegram OIDC sign-in whose
-Section and Topic editor protects graded progress with a save-time Keep/Reset
-choice — plus two named database instances (`--dev` / `--prod`), the explicit
-Tour installation pipeline, and no browser demo mode. Multiple Tours (PRD #81)
-add the Tour entity with case-sensitive Tour Alias identity, the learner Tours
-directory and Tour-scoped study routes, Tours in the admin directory with nested
-Section/Topic editing, per-Tour import isolation, legacy `HARTCO-2026` adoption,
-and complete removal of the obsolete cohort model. Quizzes (PRD #47) add a
-root study hub, a global written-test list independent of Tours, persisted
-Blind Runs whose latest completed result determines the Quiz's Rating, and
-Feedback practice over exactly the failed Questions. The admin app also edits
-installed Quiz names, answers and Distractors behind an Admin-touched guard,
-and shows read-only Quiz monitoring.
+learner Tour home reading from the database, Milestone cards that write a
+complete Milestone atomically, Learn new / Repeat gaps runs across a Tour, the
+no-pagination Section list, and an entity-first admin app behind Telegram OIDC
+sign-in whose Section, Topic and Milestone editors protect graded progress with
+a save-time Keep/Reset choice — plus two named database instances (`--dev` /
+`--prod`), the explicit Tour installation pipeline, and no browser demo mode.
+Multiple Tours (PRD #81) add the Tour entity with case-sensitive Tour Alias
+identity, the learner Tours directory and Tour-scoped study routes, Tours in the
+admin directory with nested Section/Topic editing, per-Tour import isolation,
+legacy `HARTCO-2026` adoption, and complete removal of the obsolete cohort
+model. Topic Milestones (PRD #93) divide every Topic into ordered Milestones
+with Milestone-owned Fields and Field States, add the single-Section Topic
+selection modal and Milestone pill study flow, Milestone-scoped admin Keep/Reset
+and the Admin-touched Tour guard, deprecate Side while retaining it in storage
+and Content files, make Content validation superset-tolerant and one-pass, add
+`tour:persist:validate` and `tour:progress:reset`, and remove the PDF parse
+commands. Quizzes (PRD #47) add a root study hub, a global written-test list
+independent of Tours, persisted Blind Runs whose latest completed result
+determines the Quiz's Rating, and Feedback practice over exactly the failed
+Questions. The admin app also edits installed Quiz names, answers and
+Distractors behind an Admin-touched guard, and shows read-only Quiz monitoring.
 [ADR 0007](docs/adr/0007-explicit-instances-and-provisioning.md),
 [ADR 0009](docs/adr/0009-four-step-tour-installation.md),
 [ADR 0010](docs/adr/0010-quiz-rating-blind-runs.md),
 [ADR 0012](docs/adr/0012-quiz-dont-know-resolution.md),
-[ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md) and
-[ADR 0014](docs/adr/0014-tour-entity-and-group-removal.md) record the instance,
-installation, Quiz, admin-app and multi-Tour decisions.
+[ADR 0013](docs/adr/0013-entity-first-admin-and-quiz-edit-guard.md),
+[ADR 0014](docs/adr/0014-tour-entity-and-group-removal.md) and
+[ADR 0015](docs/adr/0015-topic-milestones.md) record the instance,
+installation, Quiz, admin-app, multi-Tour and Milestone decisions.
 A new maintainer can install and walk the whole product from this README alone:
 start with [Installing the Tour](#installing-the-tour) and the
 [Manual E2E walkthrough](#manual-e2e-walkthrough).
@@ -111,42 +119,58 @@ start with [Installing the Tour](#installing-the-tour) and the
   Sections with no authored content are not shown to learners.
 - Content is installed explicitly through the installation pipeline: `db:init`
   applies schema and migrations only (no seed rows or Tours), the Content YAML
-  is authored and validated against [docs/content-format.md](docs/content-format.md),
-  and `tour:persist` replaces one named Tour's content and resets only that
-  Tour's Field States. Content files require `tour_alias` and `name` headers.
-  The PDF parse commands are retired. The API itself seeds nothing; admins
-  correct content in the editor between persist runs.
+  is authored and validated against [docs/content-format.md](docs/content-format.md)
+  (optionally offline with `tour:persist:validate --file <yaml>`), and
+  `tour:persist` replaces one named Tour's content and resets only that Tour's
+  Field States. Content files require `tour_alias` and `name` headers and a
+  non-empty `milestones` list with all six explicit Field keys under every
+  Topic; superset keys are tolerated and every invalid path is reported in one
+  pass. The retired PDF parse commands (`tour:parse:sides` and
+  `tour:parse:topics`) are removed. The API itself seeds nothing; admins correct
+  content in the editor between persist runs. `tour:progress:reset --dev|--prod`
+  clears every Field State for every Tour and Account without rebuilding
+  content.
 - The admin shell at `/admin/` is public and exposes no data until sign-in. A
   Telegram OIDC login with PKCE verifies the `id_token` against Telegram's JWKS
   and sets the same signed session cookie as the Mini App.
 - Every `/api/admin/*` data route checks `ADMIN_IDS` (or the stored admin flag)
   on the request itself, so a signed-in non-admin gets 403 even on a direct call.
 - The home screen at `/admin/` is an entity-first directory of three minimal
-  tables with no counts or edit forms: **Tours** (display name and Tour Alias,
-  including hidden Tours), **Quizzes** (display name, Quiz Code, Admin-touched
-  indicator), and **Learners** (display name). Every screen or modal transition
-  is its own URL, so browser Back, refresh and deep links work; the concrete
-  screens, API, stats and validation rules are in
+  tables with no counts or edit forms: **Tours** (display name, Tour Alias and
+  Admin-touched indicator, including hidden Tours), **Quizzes** (display name,
+  Quiz Code, Admin-touched indicator), and **Learners** (display name). Every
+  screen or modal transition is its own URL, so browser Back, refresh and deep
+  links work; the concrete screens, API, stats and validation rules are in
   [docs/admin-ui.md](docs/admin-ui.md).
 - Selecting a Tour opens `/admin/tours/[alias]` with its Sections. Selecting a
   Section opens `/admin/tours/[alias]/sections/[number]`: its number is
   read-only, its name saves without a progress prompt, and its Topics are listed
-  in route order. Dragging a Topic's handle writes the new order immediately, so
-  cards and runs follow at once, and never asks about progress. Selecting a Topic
-  opens `/admin/tours/[alias]/topics/[id]`: its name, Side, six Field texts and
-  Marked not applicable states are editable. **Review save** shows the changed
-  content and writes only when confirmed. The API diffs the full draft; Topic
-  names, Field texts and not-applicable flags are content changes, while
-  reorder, side changes and a Section rename are not. A content change to a
-  Topic that any account has graded is refused with 409 carrying the affected
-  Topic ids and learner count, and nothing is written; the editor then names
-  those Topics and asks **Keep progress** or **Reset progress**. Keep writes the
-  change and leaves every verdict, while Reset writes it and returns every field
-  of the affected Topics to Untouched for every account. A save with no graded
-  field never asks.
+  in route order without Side. Dragging a Topic's handle writes the new order
+  immediately, so cards and runs follow at once, and never asks about progress.
+  Selecting a Topic opens `/admin/tours/[alias]/topics/[id]`: its name is
+  editable and its ordered Milestones are shown with each Field's
+  authored/not-applicable/unwritten state and a link to the deep-linkable nested
+  editor `/admin/tours/[alias]/topics/[id]/milestones/[milestoneId]`. The
+  Milestone editor edits the Milestone name and the six Field texts and Marked
+  not applicable states. **Review save** shows the changed content and writes
+  only when confirmed. The API diffs the full draft; changed Milestone Field
+  content on a Milestone that any account has graded is refused with 409
+  carrying the affected Milestone ids and learner count, and nothing is written;
+  the editor then names those Milestones and asks **Keep progress** or **Reset
+  progress**. Keep writes the change and leaves every verdict, while Reset
+  writes it and returns only the affected Milestones' fields to Untouched for
+  every account. Milestone, Topic and Section renames and Topic reorder never
+  ask about progress. A save with no graded affected Milestone never asks. Every
+  successful admin Tour content save or Topic reorder, even a no-op save, marks
+  the Tour Admin-touched; Side is no longer shown or edited while stored Side
+  values are preserved, and hidden Tours remain listed and editable.
 - Tour content lifecycle belongs to installation: there is no Add Topic or
-  Delete Topic control or API endpoint, there are always exactly six Fields per
-  Topic, and there is no Tour create, rename, alias-edit or delete UI or API.
+  Delete Topic control or API endpoint, no Milestone create, delete or reorder
+  control or endpoint, there are always exactly six Fields per Milestone, and
+  there is no Tour create, rename, alias-edit or delete UI or API. A confirmed
+  `tour:persist` clears the named Tour's Admin-touched flag; on dev and prod an
+  Admin-touched Tour requires typing its exact Tour Alias (plus `prod` on prod)
+  before anything is overwritten.
 - Selecting a Quiz opens `/admin/quizzes/[code]` for display-name editing, the
   read-only Question list, and derived stats for every learner
   (latest completed Blind Result, Rating, open Blind Run progress, latest
@@ -462,13 +486,17 @@ mode is gone, so there is no fake-account shortcut
    real Telegram OIDC credentials (see [Serve the admin app](#6-serve-the-admin-app)).
    The home directory should list Tours (including hidden Tours), Quizzes and
    Learners with no counts or edit forms. Open a Tour, then a Section to edit its
-   name and drag its Topics; open a Topic to review and save its six Fields with
-   the Keep/Reset prompt when graded content changes (Topics cannot be added or
-   deleted). Open a Quiz to edit its display name and inspect learner stats,
-   open a Question to edit answers or Distractors, and verify the People screen
-   and its touched-Section counts. Any Quiz save should show it as
-   Admin-touched on the home and Quiz screens, and `quiz:persist` should then
-   require typing its exact `quiz_code`.
+   name and drag its Topics; open a Topic to review its ordered Milestones and
+   open a Milestone to edit its name and six Fields with the Keep/Reset prompt
+   when graded Milestone content changes (Topics and Milestones cannot be added
+   or deleted, Milestones cannot be reordered, and Side is not shown). Any Tour
+   content save or Topic reorder should show the Tour as Admin-touched on the
+   home screen, and `tour:persist` should then require typing its exact Tour
+   Alias. Open a Quiz to edit its display name and inspect learner stats, open a
+   Question to edit answers or Distractors, and verify the People screen and its
+   touched-Section counts. Any Quiz save should show it as Admin-touched on the
+   home and Quiz screens, and `quiz:persist` should then require typing its exact
+   `quiz_code`.
 
 To rehearse first-time onboarding again, run `pnpm db:init --wipe --dev`: every
 Account, Field State, Tour, content row and Quiz is wiped, so the bot asks for
@@ -506,7 +534,10 @@ Rating is derived from the latest completed Blind Run and is never stored.
 
 `db:init` and `tour:persist` are the only installation commands, and every file
 argument is required — no command reads or writes a `_local` default. Both target
-exactly one instance. The PDF parse commands are retired: the Content YAML is
+exactly one instance; `tour:persist:validate` is a file-only check that takes no
+instance flag, and `tour:progress:reset` targets exactly one instance to clear
+learner progress without rebuilding content. The retired PDF parse commands
+(`tour:parse:sides` and `tour:parse:topics`) are removed: the Content YAML is
 authored and validated against [docs/content-format.md](docs/content-format.md)
 before persistence. Each Content file carries the required top-level
 `tour_alias` and `name` header and installs one named Tour. The file shape and
@@ -521,22 +552,27 @@ pnpm db:init --prod
 ```
 
 This creates the database if missing and applies every committed migration. It
-seeds nothing: no Tours, Sections, Topics, Fields, Accounts, or other rows live
-in code or a seed. A fresh database has zero Tours and is runnable — Onboarding
-completes, the Tours directory is empty, and the hub offers only Quizzes until a
-Tour is persisted. Rerunning is additive and idempotent, and leaves existing
-Tours untouched — no duplicate `HARTCO-2026` and no display-name reset. A legacy
-pre-Tour database that already has Sections is adopted by migration into one
-Tour with alias and display name `HARTCO-2026`, preserving its Topics, Fields,
-Field States, and Accounts; an empty pre-Tour database stays at zero Tours. The
-API only opens and migrates; `db:init` is the sole provisioning path.
+seeds nothing: no Tours, Sections, Topics, Milestones, Fields, Accounts, or
+other rows live in code or a seed. A fresh database has zero Tours and is
+runnable — Onboarding completes, the Tours directory is empty, and the hub
+offers only Quizzes until a Tour is persisted. Rerunning is additive and
+idempotent, and leaves existing Tours untouched — no duplicate `HARTCO-2026`
+and no display-name reset. A legacy pre-Tour database that already has Sections
+is adopted by migration into one Tour with alias and display name `HARTCO-2026`,
+preserving its Topics, Fields, Field States, and Accounts; the Milestone
+migration moves each existing Topic's six Fields into one `Overview` Milestone
+(from the shared `LEGACY_MILESTONE_NAME` constant), preserving Field text,
+not-applicable flags, Side values, Field States, and `graded_at` timestamps
+while defaulting `admin_touched` to false. An empty pre-Tour database stays at
+zero Tours. The API only opens and migrates; `db:init` is the sole provisioning
+path.
 
 `db:init --wipe` is the explicit destructive rebuild: it drops every user table
 including the migration journal, re-runs the migrations and leaves an empty
 schema — zero Tours, Accounts, or other rows. Dev never prompts; on prod it
 shows exact destruction counts (Accounts, Field States, invite attempts, Tours,
-Sections, Topics, Fields) and requires typing `prod`. A wrong answer or EOF
-aborts nonzero with nothing touched and never creates the file.
+Sections, Topics, Milestones, Fields) and requires typing `prod`. A wrong
+answer or EOF aborts nonzero with nothing touched and never creates the file.
 
 ### 2. Author and validate the Content YAML
 
@@ -599,9 +635,25 @@ the operator types the exact Tour Alias in an interactive terminal on dev and
 prod; prod also still requires typing `prod`, in either order. A wrong value,
 EOF or non-interactive input aborts nonzero with the database and flag
 unchanged. A confirmed persist clears the flag and resets only that Tour's Field
-States in the same transaction as the content replacement. On success, each
-command prints the installation checklist with the next command; a missing
-prerequisite is marked with the command to run first.
+States in the same transaction as the content replacement. On success,
+`db:init` and `tour:persist` print the installation checklist with the next
+command; a missing prerequisite is marked with the command to run first.
+
+### 4. Reset learner progress: `tour:progress:reset`
+
+```sh
+pnpm tour:progress:reset --dev
+pnpm tour:progress:reset --prod
+```
+
+The command takes exactly one instance flag and no Tour argument or file;
+missing, doubled or unknown arguments error. It deletes every Field State for
+every Tour and Account in the chosen instance and keeps all Tours and content,
+Accounts, invite attempts, Quizzes, quiz progress and Admin-touched flags. Dev
+never prompts. Prod prints exact destruction counts (Field States split
+learned/unlearned, affected Accounts and affected Tours) and requires typing
+`prod` in an interactive terminal; a wrong answer, EOF or non-interactive input
+aborts nonzero with nothing changed.
 
 ### The destructive paths stay distinct
 
@@ -611,7 +663,7 @@ prerequisite is marked with the command to run first.
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Only the named Tour's content, its Field States and progress | Other Tours and their progress, Accounts, invite attempts, Quizzes, and quiz progress; the named Tour is rebuilt from the file |
 | `pnpm tour:progress:reset --dev\|--prod` | Every Tour Field State for every Account | Tours and all content, Accounts, invite attempts, Quizzes, quiz progress and Admin-touched flags |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's reset or removed Questions, their Slots, Options and replies, and Feedback Runs whose snapshot empties | Unchanged Questions and their Option ids, Blind Runs, Feedback Runs with surviving snapshots, other Quizzes, Tours and their progress, Accounts and invite attempts |
-| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected changed Milestones' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
 ## Installing a Quiz
 
@@ -777,24 +829,31 @@ carries the required `tour_alias` and `name` header) — the same write path
 `tour:persist` uses. They cover invite-only onboarding over HTTP (including an
 empty schema with zero Showable Tours), the invite-code failure limit,
 persistent membership, `initData` validation, session rejection, no obsolete
-membership-required state, Showable Tour directory filtering and ordering with
-alias tiebreak, hidden/unknown/wrong-case Tour 404s, Tour-scoped home, filled
-Section list, runs, cards and whole-Topic progress isolation across Tours,
-hidden Tour storage/progress preservation/restoration, multi-Section run
-construction for Learn new and Repeat gaps, the admin OIDC round trip,
-entity-first admin home lists (Tours including hidden ones, Quizzes with the
-Admin-touched state, Learners), the admin Tour directory and nested Section and
-Topic routes, hidden Tour editing, non-admin rejection on every admin route, the
-People list and all-account touched-Section counts, in-app promotion and
-demotion on the next request, Section detail and Topic detail loads, the
-editor's diff rules (content changes versus reorder, side and rename),
+membership-required state, Showable Tour filtering (no Topics, milestone-less
+Topics, empty Sections, authored applicable Milestone Fields) and directory
+ordering with alias tiebreak, hidden/unknown/wrong-case Tour 404s, Tour-scoped
+home, filled Section list, runs, cards with ordered visible Milestones and
+per-Topic progress counts, whole-Milestone progress isolation across Tours and
+Accounts, the retired Topic progress route, hidden Tour
+storage/progress preservation/restoration, multi-Section run construction for
+Learn new and Repeat gaps, Topic selection modal state helpers, Milestone
+classification and leave planning helpers, the admin OIDC round trip,
+entity-first admin home lists (Tours including hidden ones with Admin-touched
+state, Quizzes with the Admin-touched state, Learners), the admin Tour
+directory and nested Section, Topic and Milestone routes, hidden Tour editing,
+non-admin rejection on every admin route, the People list and all-account
+touched-Section counts, in-app promotion and demotion on the next request,
+Section detail, Topic detail and Milestone editor loads, ordered Milestone
+drafts, the editor's diff rules (content changes versus reorder and renames),
 not-applicable fields disappearing from cards and progress, invalid drafts, the
-409 refusal with its affected topics and learner count without writing
-anything, the Keep/Reset round trip with Reset clearing states across several
-learners and Keep preserving them, the no-prompt path for a reorder, side change
-or rename, dragged order reaching cards at once, the removed Topic create/delete
-and Tour create/update/delete routes, retired old admin/learner content routes
-and cohort routes, the absence of obsolete schema and payload fields, Quiz name
+409 refusal with its affected Milestones and learner count without writing
+anything, Milestone-scoped Keep/Reset with Reset clearing only affected
+Milestones across several learners and Keep preserving them, Side preservation
+without UI exposure, the no-prompt path for a reorder or rename, dragged order
+reaching cards at once, the Admin-touched Tour flag on every content save and
+reorder, the removed Topic/Milestone create/delete and Tour
+create/update/delete routes, retired old admin/learner content routes and
+cohort routes, the absence of obsolete schema and payload fields, Quiz name
 saves including no-op saves, learner activity never setting the flag, Question
 editor reads and answer/Distractor saves with validation, read-only field
 rejection, Option id and reply preservation, answer-change resets and
@@ -803,8 +862,11 @@ including Don't know and unanswered after content changes, learner summary
 data, and admin auth 401/403 on the new routes. Schema tests cover Tour Alias
 case-sensitive uniqueness, per-Tour Section uniqueness and cascades, removal of
 the obsolete cohort schema with Accounts and content preserved, fresh databases
-with zero Tours, and pre-Tour HARTCO-2026 adoption preserving content, progress
-and Accounts. The learner and admin SvelteKit apps are checked by `svelte-check`
+with zero Tours, pre-Tour HARTCO-2026 adoption preserving content, progress and
+Accounts, and the legacy Milestone migration backfilling one `Overview`
+Milestone per Topic from `LEGACY_MILESTONE_NAME` while preserving Fields, Field
+States, `graded_at`, Side values and defaulting `admin_touched` to false. The
+learner and admin SvelteKit apps are checked by `svelte-check`
 (`pnpm typecheck`) and production builds (`pnpm build:learn`,
 `pnpm build:admin`).
 
@@ -817,16 +879,26 @@ directories:
   state walked through the real Onboarding routes (empty Tours directory, no Tour
   to open), and the prod typed confirmation's accept/reject/abort flows
   including an aborted first boot that never creates the file.
+- `tour:persist:validate`: success summary with Tour identity and Section,
+  Topic, Milestone and Field counts, file-only `--file`/`--help` argument
+  contract rejecting unknown arguments and instance flags, no database or
+  network access, and every invalid path collected in one pass on failure.
 - `tour:persist`: newly created, renamed-in-place and alias-changed Tours,
   full, partial and empty replacement scoped to the named Tour, deletion of
   that Tour's absent Sections, per-Tour progress reset with other Tours,
   Accounts, invite attempts, Quizzes and quiz progress kept, strict rejection
-  of missing headers, missing Milestones and missing Field keys, invalid
-  Content files, superset-key tolerance, dev without a prompt, and the prod
-  typed confirmation naming the Tour and showing only that Tour's counts with
+  of missing headers, missing Milestones and missing explicit Field keys,
+  invalid Content files, superset-key tolerance at every object level, Milestone
+  counts in reports and summaries, dev without a prompt, the prod typed
+  confirmation naming the Tour and showing only that Tour's counts with
   accept/reject/abort flows, and the Admin-touched Tour Alias guard on dev and
   prod including non-TTY, EOF, wrong-alias aborts, unrelated-data preservation
   and clearing the flag on confirmation.
+- `tour:progress:reset`: exactly-one-instance argument contract rejecting
+  missing, doubled, unknown and Tour arguments, dev reset without a prompt,
+  prod exact destruction counts and typed `prod` confirmation's
+  accept/reject/EOF/non-interactive flows, and preservation of Tours, content,
+  Accounts, invite attempts, Quizzes, quiz progress and Admin-touched flags.
 - `quiz:parse:distractors`: help and file-only flag validation, invalid YAML
   naming the path, missing-only generation with exactly the missing count,
   existing Distractors preserved, complete Questions skipped without model
@@ -846,16 +918,19 @@ directories:
   prod including non-TTY, EOF, wrong-code aborts and clearing the flag on
   confirmation.
 
-The learner API client tests stub fetch for the Tour-scoped paths and
-hidden/unknown not-found states; the bot tests cover invite-only onboarding
-without a retired second stage and the Open Susanin keyboard. A shared pipeline
-test asserts the installation checklist and prerequisite errors, and a
-retirement test asserts the retired parse and old provisioning scripts, CLI
-entry points, dependencies and fixtures are gone while the remaining scripts are
-exposed. The OIDC unit tests verify a signed `id_token` against a
-local test JWKS and reject a wrong issuer, wrong audience, expiry and a bad
-signature. All tests assert observable behaviour, not private helpers or SQL
-shapes.
+The learner API client tests stub fetch for the Tour-scoped paths, Milestone
+progress writes and hidden/unknown not-found states; shared pure tests cover
+Topic-picker preselection and `All` states, Milestone classification, leave
+planning and pill switching; the bot tests cover invite-only onboarding without
+a retired second stage and the Open Susanin keyboard. A shared pipeline test
+asserts the installation checklist and prerequisite errors, and a retirement
+test asserts the retired `tour:parse:sides`, `tour:parse:topics` and old
+provisioning scripts, CLI entry points, dependencies and fixtures are gone while
+the remaining scripts including `tour:persist:validate`,
+`tour:progress:reset` and `quiz:parse:distractors` are exposed. The OIDC unit
+tests verify a signed `id_token` against a local test JWKS and reject a wrong
+issuer, wrong audience, expiry and a bad signature. All tests assert observable
+behaviour, not private helpers or SQL shapes.
 
 ## Deliberately not in this build
 
