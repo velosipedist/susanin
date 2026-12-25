@@ -10,6 +10,7 @@ export type ContentField = {
 
 export type ContentTopic = {
 	name: string;
+	/** @deprecated Retained as an optional Content key; accepted values are unchanged. */
 	side: Side | null;
 	fields: Record<FieldKey, ContentField>;
 };
@@ -33,6 +34,13 @@ export type ContentFile = ContentHeader & {
 /** The fixed Tour that legacy Content files and pre-Tour databases adopt. */
 export const LEGACY_TOUR_ALIAS = 'HARTCO-2026';
 export const LEGACY_TOUR_NAME = 'HARTCO-2026';
+
+/**
+ * The Milestone name used when existing Topic Fields move into Milestone storage
+ * and when legacy single-card Content is persisted. Migration SQL backfills this
+ * exact name; tests tie the SQL literal back to this constant.
+ */
+export const LEGACY_MILESTONE_NAME = 'Overview';
 
 export const TOUR_ALIAS_MIN_LENGTH = 2;
 export const TOUR_ALIAS_MAX_LENGTH = 64;

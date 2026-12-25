@@ -16,11 +16,14 @@ const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${va
 /**
  * A named itinerary under study. The alias is its stable, case-sensitive
  * identity; the display name may change without changing identity.
+ * `admin_touched` records that an admin saved Tour content; installation and
+ * learner activity never set it.
  */
 export const tours = sqliteTable('tours', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	alias: text('alias').notNull().unique(),
-	name: text('name').notNull()
+	name: text('name').notNull(),
+	adminTouched: integer('admin_touched', { mode: 'boolean' }).notNull().default(false)
 });
 
 /** A numbered block of one Tour. The number is the route order within its Tour. */
@@ -44,7 +47,11 @@ export const accounts = sqliteTable('accounts', {
 	createdAt: integer('created_at').notNull()
 });
 
-/** One item of a section's commentary at a fixed position in the route. */
+/**
+ * One item of a section's commentary at a fixed position in the route.
+ * `side` is deprecated: retained for storage and Content compatibility with its
+ * accepted values unchanged, but new code must not rely on it.
+ */
 export const topics = sqliteTable(
 	'topics',
 	{
@@ -70,43 +77,66 @@ export const topics = sqliteTable(
 );
 
 /**
- * Exactly six rows per topic, one per field key. `topics_always_six_fields` and
- * `topic_fields_never_more_than_six` keep the invariant in the database rather
- * than trusting every caller.
+ * A named meaningful period or event owned by one Topic. Array order in Content
+ * and Admin drafts is the Milestone order; the stored `position` is that order.
  */
-export const topicFields = sqliteTable(
-	'topic_fields',
+export const milestones = sqliteTable(
+	'milestones',
 	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
 		topicId: integer('topic_id')
 			.notNull()
 			.references(() => topics.id, { onDelete: 'cascade' }),
+		position: integer('position').notNull(),
+		name: text('name').notNull()
+	},
+	(table) => [
+		uniqueIndex('milestones_topic_position_unique').on(table.topicId, table.position),
+		check(
+			'milestones_name_check',
+			sql`${table.name} = trim(${table.name}) AND length(${table.name}) BETWEEN 1 AND 200`
+		)
+	]
+);
+
+/**
+ * Exactly six rows per milestone, one per field key. `milestones_always_six_fields`
+ * and `milestone_fields_never_more_than_six` keep the invariant in the database
+ * rather than trusting every caller.
+ */
+export const milestoneFields = sqliteTable(
+	'milestone_fields',
+	{
+		milestoneId: integer('milestone_id')
+			.notNull()
+			.references(() => milestones.id, { onDelete: 'cascade' }),
 		key: text('key').notNull(),
 		text: text('text').notNull().default(''),
 		notApplicable: integer('not_applicable', { mode: 'boolean' }).notNull().default(false)
 	},
 	(table) => [
-		primaryKey({ columns: [table.topicId, table.key] }),
-		check('topic_fields_key_check', sql`${table.key} IN (${list(FIELD_KEYS)})`)
+		primaryKey({ columns: [table.milestoneId, table.key] }),
+		check('milestone_fields_key_check', sql`${table.key} IN (${list(FIELD_KEYS)})`)
 	]
 );
 
-/** A learner's graded verdict per field. Absence of a row means Untouched. */
+/** A learner's graded verdict per milestone field. Absence of a row means Untouched. */
 export const fieldStates = sqliteTable(
 	'field_states',
 	{
 		accountId: integer('account_id')
 			.notNull()
 			.references(() => accounts.id, { onDelete: 'cascade' }),
-		topicId: integer('topic_id').notNull(),
+		milestoneId: integer('milestone_id').notNull(),
 		fieldKey: text('field_key').notNull(),
 		value: text('value').notNull(),
 		gradedAt: integer('graded_at').notNull()
 	},
 	(table) => [
-		primaryKey({ columns: [table.accountId, table.topicId, table.fieldKey] }),
+		primaryKey({ columns: [table.accountId, table.milestoneId, table.fieldKey] }),
 		foreignKey({
-			columns: [table.topicId, table.fieldKey],
-			foreignColumns: [topicFields.topicId, topicFields.key]
+			columns: [table.milestoneId, table.fieldKey],
+			foreignColumns: [milestoneFields.milestoneId, milestoneFields.key]
 		}).onDelete('cascade'),
 		check('field_states_value_check', sql`${table.value} IN ('learned', 'unlearned')`)
 	]

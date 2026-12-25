@@ -13,16 +13,17 @@ import {
 	blindRuns,
 	fieldStates,
 	inviteAttempts,
+	milestoneFields,
+	milestones,
 	quizOptions,
 	quizQuestions,
 	quizzes,
 	sections,
-	topicFields,
 	topics,
 	tours
 } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	devFile,
 	FIXTURE,
@@ -119,12 +120,23 @@ function addQuizProgress(db: SusaninDatabase, accountId: number): void {
 		.run();
 }
 
+function firstMilestoneOf(db: SusaninDatabase, topicId: number) {
+	const milestone = db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topicId))
+		.orderBy(milestones.position)
+		.get();
+	if (!milestone) throw new Error(`No Milestone exists for Topic ${topicId}.`);
+	return milestone;
+}
+
 function fieldsOf(db: SusaninDatabase, topicId: number) {
 	return db
 		.select()
-		.from(topicFields)
-		.where(eq(topicFields.topicId, topicId))
-		.orderBy(topicFields.key)
+		.from(milestoneFields)
+		.where(eq(milestoneFields.milestoneId, firstMilestoneOf(db, topicId).id))
+		.orderBy(milestoneFields.key)
 		.all();
 }
 
@@ -335,7 +347,8 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).all()).toEqual([]);
 		expect(db.select().from(topics).all()).toEqual([]);
-		expect(db.select().from(topicFields).all()).toEqual([]);
+		expect(db.select().from(milestones).all()).toEqual([]);
+		expect(db.select().from(milestoneFields).all()).toEqual([]);
 		expect(db.select().from(fieldStates).all()).toEqual([]);
 		expect(db.select().from(accounts).all()).toEqual(before.accounts);
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
@@ -387,9 +400,9 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tour = tourByAlias(setup.db, 'TOUR-ALPHA');
 		const topic = firstTopicOf(setup.db, tour.id);
 		const accountId = addAccount(setup.db, 7501, 'Alpha learner');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topic.id,
+			milestoneId: firstMilestoneOf(setup.db, topic.id).id,
 			gradedAt: 1,
 			states: { what: 'learned' }
 		});
@@ -416,7 +429,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(stdout).toContain('Tour "Alpha Renamed" (TOUR-ALPHA)');
 		const after = openDatabase(devFile(cwd));
 		expect(after.db.select().from(tours).all()).toEqual([
-			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed' }
+			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tour.id)).toEqual([
 			{ tourId: tour.id, number: 1, name: 'Alpha Renamed Section' }
@@ -464,9 +477,9 @@ describe('tour:persist at the CLI process boundary', () => {
 		const topicA = firstTopicOf(setup.db, tourA.id);
 		const accountId = addAccount(setup.db, 7601, 'Tour A learner');
 		setup.db.insert(inviteAttempts).values({ telegramId: 7699, attemptedAt: 1 }).run();
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicA.id,
+			milestoneId: firstMilestoneOf(setup.db, topicA.id).id,
 			gradedAt: 5,
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -495,8 +508,8 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourB = tourByAlias(after.db, 'TOUR-B');
 		expect(tourB.id).not.toBe(tourA.id);
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourA.id)
@@ -504,11 +517,20 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(topicsOf(after.db, tourA.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourA.id)
 		);
+		const milestoneA = firstMilestoneOf(after.db, topicA.id);
 		expect(
-			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicA.id)).all()
-		).toEqual(before.fields.filter((field) => field.topicId === topicA.id));
+			after.db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestoneA.id))
+				.all()
+		).toEqual(before.fields.filter((field) => field.milestoneId === milestoneA.id));
 		expect(
-			after.db.select().from(fieldStates).where(eq(fieldStates.topicId, topicA.id)).all()
+			after.db
+				.select()
+				.from(fieldStates)
+				.where(eq(fieldStates.milestoneId, milestoneA.id))
+				.all()
 		).toEqual(before.states);
 		expect(sectionsOf(after.db, tourB.id)).toEqual([
 			{ tourId: tourB.id, number: 1, name: 'B Section' }
@@ -572,16 +594,17 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicA = firstTopicOf(setup.db, tourA.id);
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7701, 'Both tours');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicA.id,
+			milestoneId: firstMilestoneOf(setup.db, topicA.id).id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'learned' }
 		});
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestoneB.id,
 			gradedAt: 2,
 			states: { what: 'unlearned', when: 'unlearned' }
 		});
@@ -613,10 +636,14 @@ describe('tour:persist at the CLI process boundary', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(
-			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicB.id)).all()
-		).toEqual(before.fields.filter((field) => field.topicId === topicB.id));
+			after.db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestoneB.id))
+				.all()
+		).toEqual(before.fields.filter((field) => field.milestoneId === milestoneB.id));
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		after.close();
 	});
@@ -655,10 +682,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourA = tourByAlias(setup.db, 'TOUR-A');
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7801, 'Keep B progress');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestoneB.id,
 			gradedAt: 1,
 			states: { what: 'learned' }
 		});
@@ -674,8 +702,8 @@ describe('tour:persist at the CLI process boundary', () => {
 
 		const after = openDatabase(devFile(cwd));
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual([]);
 		expect(topicsOf(after.db, tourA.id)).toEqual([]);
@@ -686,7 +714,7 @@ describe('tour:persist at the CLI process boundary', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		after.close();
 	});
@@ -732,6 +760,7 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 8/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 8/);
 		expect(stdout).toMatch(/Fields stored and replaced: 48/);
 		expect(stdout).toMatch(
 			/Content file: Sections 1, Topics 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
@@ -839,16 +868,17 @@ describe('tour:persist prod safety', () => {
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicsA = topicsOf(setup.db, tourA.id);
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7901, 'Scoped learner');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicsA[0].id,
+			milestoneId: firstMilestoneOf(setup.db, topicsA[0].id).id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'unlearned' }
 		});
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestoneB.id,
 			gradedAt: 2,
 			states: { what: 'learned', when: 'learned', where: 'unlearned', why: 'unlearned' }
 		});
@@ -874,14 +904,15 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Field States to destroy: 2 \(1 learned, 1 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 2; 1 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 3/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 3/);
 		expect(stdout).toMatch(/Fields stored and replaced: 18/);
 		expect(stdout).not.toContain('TOUR-B');
 		expect(stdout).not.toContain('Beta Tour');
 
 		const after = openDatabase(prodFile(cwd));
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual([
 			{ tourId: tourA.id, number: 1, name: 'Alpha New' }
@@ -893,7 +924,7 @@ describe('tour:persist prod safety', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
 		after.close();
@@ -981,7 +1012,7 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(0);
 		const opened = openDatabase(devFile(cwd));
 		expect(opened.db.select().from(tours).all()).toEqual([
-			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false }
 		]);
 		expect(opened.db.select().from(sections).all()).toEqual([
 			{ tourId: 1, number: 1, name: 'One' }

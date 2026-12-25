@@ -8,8 +8,8 @@ import {
 	type TourRunKind
 } from '@susanin/shared';
 import { accounts } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
-import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
+import { cookieForLearner, createTestApi, milestoneIn, type TestApi } from './helpers';
 
 async function runFor(api: TestApi, cookie: string, kind: TourRunKind): Promise<Run> {
 	const response = await api.app.request(`/api/tours/HARTCO-2026/runs/${kind}`, {
@@ -41,29 +41,29 @@ describe('whole-Tour runs over HTTP', () => {
 		const cookie = await cookieForLearner(api, 8102);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
 
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 3, 1).id,
+			milestoneId: milestoneIn(api, 3, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 4, 1).id,
+			milestoneId: milestoneIn(api, 4, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
 		// A section with only learned fields makes no gap.
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 2, 2).id,
+			milestoneId: milestoneIn(api, 2, 2).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
 		// A gap in the first section is part of Repeat too.
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 1, 1).id,
+			milestoneId: milestoneIn(api, 1, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});

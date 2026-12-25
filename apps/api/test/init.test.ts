@@ -202,7 +202,7 @@ describe('rerunning init over an installed database', () => {
 		const after = snapshotOf(devFile(cwd));
 		expect(after).toEqual(before);
 		expect(after.tours).toEqual([
-			{ id: 1, alias: 'HARTCO-2026', name: 'Renamed HARTCO Tour' }
+			{ id: 1, alias: 'HARTCO-2026', name: 'Renamed HARTCO Tour', adminTouched: false }
 		]);
 	});
 });
@@ -279,7 +279,7 @@ describe('db:init --wipe on prod', () => {
 		expect(stdout).toMatch(/Field States: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Invite attempts: 1/);
 		expect(stdout).toMatch(/Tours: 1/);
-		expect(stdout).toMatch(/Sections: 5, Topics: 8, Fields: 48/);
+		expect(stdout).toMatch(/Sections: 5, Topics: 8, Milestones: 8, Fields: 48/);
 		expect(stdout).not.toMatch(/group/i);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
 
@@ -357,7 +357,7 @@ describe('db:init --wipe on prod', () => {
 		expect(status).toBe(0);
 		expect(stdout).toMatch(/Accounts: 0 \(0 learners, 0 admins\)/);
 		expect(stdout).toMatch(/Tours: 0/);
-		expect(stdout).toMatch(/Sections: 0, Topics: 0, Fields: 0/);
+		expect(stdout).toMatch(/Sections: 0, Topics: 0, Milestones: 0, Fields: 0/);
 		expect(stdout).not.toMatch(/group/i);
 
 		const { db, close } = openDatabase(prodFile(cwd));

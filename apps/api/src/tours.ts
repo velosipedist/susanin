@@ -1,7 +1,7 @@
 import { and, eq, ne } from 'drizzle-orm';
 import type { TourListResponse, TourSummary } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { sections, topicFields, topics, tours } from './db/schema';
+import { milestoneFields, milestones, sections, topics, tours } from './db/schema';
 
 /** A stored Tour with its internal id, resolved by its case-sensitive alias. */
 export type StoredTour = TourSummary & { id: number };
@@ -28,12 +28,12 @@ export function compareTourSummaries(left: TourSummary, right: TourSummary): num
 
 /** A field is authored when it has text and is not marked not applicable. */
 export function authoredFieldCondition() {
-	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
+	return and(eq(milestoneFields.notApplicable, false), ne(milestoneFields.text, ''));
 }
 
 /**
  * The Showable Tours' stored rows: a Tour is Showable while it has at least one
- * Section with a Topic holding an authored, applicable Field.
+ * Section with a Topic holding a Milestone with an authored, applicable Field.
  */
 function selectShowableTours(db: SusaninDatabase) {
 	return db
@@ -44,7 +44,11 @@ function selectShowableTours(db: SusaninDatabase) {
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
-		.innerJoin(topicFields, and(eq(topicFields.topicId, topics.id), authoredFieldCondition()));
+		.innerJoin(milestones, eq(milestones.topicId, topics.id))
+		.innerJoin(
+			milestoneFields,
+			and(eq(milestoneFields.milestoneId, milestones.id), authoredFieldCondition())
+		);
 }
 
 /** Showable Tours ordered by display name with alias tiebreak; hidden Tours are omitted. */

@@ -8,13 +8,14 @@ import type {
 	TourListResponse
 } from '@susanin/shared';
 import { parseContent } from '../src/content';
-import { fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
+import { fieldStates, milestoneFields, sections, topics, tours } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
 import { fixtureText } from './cli-helpers';
 import {
 	callRoute,
 	cookieForLearner,
 	createTestApi,
+	milestoneForTopic,
 	tourIdFor,
 	type ApiRoute,
 	type TestApi
@@ -352,10 +353,13 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		const cookie = await cookieForLearner(api, 9005);
 		persistSingleFieldTour(api, 'HIDE-2026', 'Hideable Tour');
 		const topic = topicsFor(api, 'HIDE-2026')[0];
+		const milestoneId = milestoneForTopic(api, topic.id).id;
 		const whatField = api.db
 			.select()
-			.from(topicFields)
-			.where(and(eq(topicFields.topicId, topic.id), eq(topicFields.key, 'what')))
+			.from(milestoneFields)
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.get();
 		expect(whatField?.text).toBe('Single fact.');
 
@@ -370,9 +374,11 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		expect(graded.status).toBe(200);
 
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ text: '' })
-			.where(and(eq(topicFields.topicId, topic.id), eq(topicFields.key, 'what')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.run();
 
 		const hiddenList = (await (
@@ -415,16 +421,18 @@ describe('Tour-scoped learner routes over HTTP', () => {
 		expect(api.db.select().from(fieldStates).all()).toEqual([
 			expect.objectContaining({
 				accountId: expect.any(Number),
-				topicId: topic.id,
+				milestoneId,
 				fieldKey: 'what',
 				value: 'learned'
 			})
 		]);
 
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ text: 'Single fact.' })
-			.where(and(eq(topicFields.topicId, topic.id), eq(topicFields.key, 'what')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.run();
 
 		const visibleList = (await (

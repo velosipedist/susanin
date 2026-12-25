@@ -16,19 +16,20 @@ import {
 	feedbackRuns,
 	fieldStates,
 	inviteAttempts,
+	milestoneFields,
+	milestones,
 	quizOptions,
 	quizQuestions,
 	quizSlots,
 	quizzes,
 	sections,
-	topicFields,
 	topics,
 	tours
 } from '../src/db/schema';
 import { parseContent } from '../src/content';
 import { INSTANCE_ENV } from '../src/instance';
 import { persistContent } from '../src/persist/persist';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 
 const require = createRequire(import.meta.url);
 const TSX_LOADER = pathToFileURL(require.resolve('tsx')).href;
@@ -216,10 +217,17 @@ export function addLearnerWithStates(
 		.where(and(eq(topics.tourId, firstTourId(db)), eq(topics.sectionNumber, 1)))
 		.get();
 	if (!account || !topic) throw new Error('Fixture content is missing.');
+	const milestone = db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topic.id))
+		.orderBy(milestones.position)
+		.get();
+	if (!milestone) throw new Error('Fixture content has no Milestone.');
 	const verdict = input.learned ? 'learned' : 'unlearned';
-	writeTopicFieldStates(db, {
+	writeMilestoneFieldStates(db, {
 		accountId: account.id,
-		topicId: topic.id,
+		milestoneId: milestone.id,
 		gradedAt: 2,
 		states: { what: verdict, when: verdict }
 	});
@@ -288,7 +296,12 @@ export function snapshot(db: SusaninDatabase) {
 			.orderBy(sections.tourId, sections.number)
 			.all(),
 		topics: db.select().from(topics).orderBy(topics.id).all(),
-		fields: db.select().from(topicFields).orderBy(topicFields.topicId, topicFields.key).all(),
+		milestones: db.select().from(milestones).orderBy(milestones.id).all(),
+		fields: db
+			.select()
+			.from(milestoneFields)
+			.orderBy(milestoneFields.milestoneId, milestoneFields.key)
+			.all(),
 		states: db.select().from(fieldStates).all(),
 		accounts: db.select().from(accounts).all(),
 		attempts: db.select().from(inviteAttempts).all(),

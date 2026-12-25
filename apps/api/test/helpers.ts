@@ -6,7 +6,7 @@ import { createApp } from '../src/app';
 import type { OidcClient } from '../src/auth/oidc';
 import { type ApiConfig } from '../src/config';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { topicFields, topics, tours } from '../src/db/schema';
+import { milestoneFields, milestones, topics, tours } from '../src/db/schema';
 import { parseContent, type ContentFile } from '../src/content';
 import { persistContent } from '../src/persist/persist';
 import { expectEmptySchema, fixtureText } from './cli-helpers';
@@ -254,12 +254,43 @@ export function topicIn(
 	return topic;
 }
 
+/** Finds the first ordered Milestone of one stored Topic. */
+export function milestoneForTopic(api: TestApi, topicId: number) {
+	const milestone = api.db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topicId))
+		.orderBy(milestones.position)
+		.get();
+	if (!milestone) {
+		throw new Error(`No Milestone exists for Topic ${topicId}.`);
+	}
+	return milestone;
+}
+
+/** Finds the first ordered Milestone of the Topic at one route position. */
+export function milestoneIn(
+	api: TestApi,
+	sectionNumber: number,
+	position: number,
+	alias = 'HARTCO-2026'
+) {
+	return milestoneForTopic(api, topicIn(api, sectionNumber, position, alias).id);
+}
+
 function clearTopicFields(api: TestApi, topicIds: number[]): void {
 	if (topicIds.length === 0) return;
+	const milestoneIds = api.db
+		.select({ id: milestones.id })
+		.from(milestones)
+		.where(inArray(milestones.topicId, topicIds))
+		.all()
+		.map((milestone) => milestone.id);
+	if (milestoneIds.length === 0) return;
 	api.db
-		.update(topicFields)
+		.update(milestoneFields)
 		.set({ text: '', notApplicable: false })
-		.where(inArray(topicFields.topicId, topicIds))
+		.where(inArray(milestoneFields.milestoneId, milestoneIds))
 		.run();
 }
 

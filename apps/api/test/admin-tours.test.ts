@@ -9,13 +9,14 @@ import type {
 	AdminTourListResponse
 } from '@susanin/shared';
 import { parseContent } from '../src/content';
-import { fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
+import { fieldStates, milestoneFields, sections, topics, tours } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
 import { fixtureText } from './cli-helpers';
 import {
 	callRoute,
 	cookieForLearner,
 	createTestApi,
+	milestoneForTopic,
 	onboardLearner,
 	signIn,
 	type ApiRoute,
@@ -280,9 +281,9 @@ describe('admin Tour detail and hidden Tours', () => {
 			.find((row) => row.id === draft.topics[0].id);
 		expect(firstTopic).toBeDefined();
 		const what = api.db
-			.select({ text: topicFields.text })
-			.from(topicFields)
-			.where(eq(topicFields.topicId, draft.topics[0].id))
+			.select({ text: milestoneFields.text })
+			.from(milestoneFields)
+			.where(eq(milestoneFields.milestoneId, milestoneForTopic(api, firstTopic!.id).id))
 			.all()
 			.find((row) => row.text === 'Authored hidden fact.');
 		expect(what).toBeDefined();

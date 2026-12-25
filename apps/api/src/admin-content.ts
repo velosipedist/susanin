@@ -17,7 +17,7 @@ import {
 	type FieldKey
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { fieldStates, sections, topicFields, topics } from './db/schema';
+import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
 
 const fieldDraftSchema = z.object({
 	key: z.enum(FIELD_KEYS),
@@ -96,30 +96,47 @@ export function loadSectionDraft(
 		return { section, topics: [] };
 	}
 
-	const fieldRows = db
-		.select({
-			topicId: topicFields.topicId,
-			key: topicFields.key,
-			text: topicFields.text,
-			notApplicable: topicFields.notApplicable
-		})
-		.from(topicFields)
+	const milestoneRows = db
+		.select({ id: milestones.id, topicId: milestones.topicId })
+		.from(milestones)
 		.where(
 			inArray(
-				topicFields.topicId,
+				milestones.topicId,
 				topicRows.map((topic) => topic.id)
 			)
 		)
+		.orderBy(milestones.topicId, milestones.position)
 		.all();
+	const primaryMilestoneByTopic = new Map<number, number>();
+	for (const milestone of milestoneRows) {
+		if (!primaryMilestoneByTopic.has(milestone.topicId)) {
+			primaryMilestoneByTopic.set(milestone.topicId, milestone.id);
+		}
+	}
 
-	const fieldsByTopic = new Map<number, Map<FieldKey, AdminDraftField>>();
+	const primaryMilestoneIds = [...primaryMilestoneByTopic.values()];
+	const fieldRows =
+		primaryMilestoneIds.length === 0
+			? []
+			: db
+					.select({
+						milestoneId: milestoneFields.milestoneId,
+						key: milestoneFields.key,
+						text: milestoneFields.text,
+						notApplicable: milestoneFields.notApplicable
+					})
+					.from(milestoneFields)
+					.where(inArray(milestoneFields.milestoneId, primaryMilestoneIds))
+					.all();
+
+	const fieldsByMilestone = new Map<number, Map<FieldKey, AdminDraftField>>();
 	for (const row of fieldRows) {
 		if (!isFieldKey(row.key)) continue;
 
-		let fields = fieldsByTopic.get(row.topicId);
+		let fields = fieldsByMilestone.get(row.milestoneId);
 		if (!fields) {
 			fields = new Map();
-			fieldsByTopic.set(row.topicId, fields);
+			fieldsByMilestone.set(row.milestoneId, fields);
 		}
 		fields.set(row.key, {
 			key: row.key,
@@ -130,19 +147,24 @@ export function loadSectionDraft(
 
 	return {
 		section,
-		topics: topicRows.map((topic) => ({
-			id: topic.id,
-			name: topic.name,
-			side: isSide(topic.side) ? topic.side : null,
-			fields: FIELD_KEYS.map(
-				(key): AdminDraftField =>
-					fieldsByTopic.get(topic.id)?.get(key) ?? {
-						key,
-						text: '',
-						notApplicable: false
-					}
-			)
-		}))
+		topics: topicRows.map((topic) => {
+			const milestoneId = primaryMilestoneByTopic.get(topic.id);
+			return {
+				id: topic.id,
+				name: topic.name,
+				side: isSide(topic.side) ? topic.side : null,
+				fields: FIELD_KEYS.map(
+					(key): AdminDraftField =>
+						(milestoneId === undefined
+							? undefined
+							: fieldsByMilestone.get(milestoneId)?.get(key)) ?? {
+							key,
+							text: '',
+							notApplicable: false
+						}
+				)
+			};
+		})
 	};
 }
 
@@ -273,17 +295,35 @@ export function loadAffectedProgress(
 		return { affectedTopicIds: [], affectedLearners: 0 };
 	}
 
+	const milestoneRows = db
+		.select({ id: milestones.id, topicId: milestones.topicId })
+		.from(milestones)
+		.where(inArray(milestones.topicId, [...topicIds]))
+		.all();
+	const topicByMilestone = new Map(
+		milestoneRows.map((milestone) => [milestone.id, milestone.topicId])
+	);
+	const milestoneIds = milestoneRows.map((milestone) => milestone.id);
+	if (milestoneIds.length === 0) {
+		return { affectedTopicIds: [], affectedLearners: 0 };
+	}
+
 	const rows = db
-		.select({ topicId: fieldStates.topicId, accountId: fieldStates.accountId })
+		.select({
+			milestoneId: fieldStates.milestoneId,
+			accountId: fieldStates.accountId
+		})
 		.from(fieldStates)
-		.where(inArray(fieldStates.topicId, [...topicIds]))
+		.where(inArray(fieldStates.milestoneId, milestoneIds))
 		.all();
 
 	const affectedTopicIds = new Set<number>();
 	const affectedAccounts = new Set<number>();
 
 	for (const row of rows) {
-		affectedTopicIds.add(row.topicId);
+		const topicId = topicByMilestone.get(row.milestoneId);
+		if (topicId === undefined) continue;
+		affectedTopicIds.add(topicId);
 		affectedAccounts.add(row.accountId);
 	}
 
@@ -368,15 +408,43 @@ export function writeSectionDraft(
 ): void {
 	db.transaction((tx) => {
 		if (resetTopicIds.length > 0) {
-			tx.delete(fieldStates)
-				.where(inArray(fieldStates.topicId, [...resetTopicIds]))
-				.run();
+			const resetMilestones = tx
+				.select({ id: milestones.id })
+				.from(milestones)
+				.where(inArray(milestones.topicId, [...resetTopicIds]))
+				.all();
+			if (resetMilestones.length > 0) {
+				tx.delete(fieldStates)
+					.where(
+						inArray(
+							fieldStates.milestoneId,
+							resetMilestones.map((milestone) => milestone.id)
+						)
+					)
+					.run();
+			}
 		}
 
 		tx.update(sections)
 			.set({ name: draft.name })
 			.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 			.run();
+
+		const topicIds = draft.topics.map((topic) => topic.id);
+		const primaryMilestoneByTopic = new Map<number, number>();
+		if (topicIds.length > 0) {
+			const milestoneRows = tx
+				.select({ id: milestones.id, topicId: milestones.topicId })
+				.from(milestones)
+				.where(inArray(milestones.topicId, topicIds))
+				.orderBy(milestones.topicId, milestones.position)
+				.all();
+			for (const milestone of milestoneRows) {
+				if (!primaryMilestoneByTopic.has(milestone.topicId)) {
+					primaryMilestoneByTopic.set(milestone.topicId, milestone.id);
+				}
+			}
+		}
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
@@ -391,10 +459,18 @@ export function writeSectionDraft(
 				.where(topicInSection(tourId, sectionNumber, topic.id))
 				.run();
 
+			const milestoneId = primaryMilestoneByTopic.get(topic.id);
+			if (milestoneId === undefined) continue;
+
 			for (const field of topic.fields) {
-				tx.update(topicFields)
+				tx.update(milestoneFields)
 					.set({ text: field.text, notApplicable: field.notApplicable })
-					.where(and(eq(topicFields.topicId, topic.id), eq(topicFields.key, field.key)))
+					.where(
+						and(
+							eq(milestoneFields.milestoneId, milestoneId),
+							eq(milestoneFields.key, field.key)
+						)
+					)
 					.run();
 			}
 		}

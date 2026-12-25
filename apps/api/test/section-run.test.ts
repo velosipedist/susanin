@@ -11,9 +11,15 @@ import {
 	type SectionRun,
 	type Verdicts
 } from '@susanin/shared';
-import { accounts, fieldStates, topicFields, topics } from '../src/db/schema';
+import { accounts, fieldStates, milestoneFields, topics } from '../src/db/schema';
 import { firstTourId } from './cli-helpers';
-import { cookieForLearner, createTestApi, getHome, type TestApi } from './helpers';
+import {
+	cookieForLearner,
+	createTestApi,
+	getHome,
+	milestoneForTopic,
+	type TestApi
+} from './helpers';
 
 async function cardsFor(api: TestApi, cookie: string, section = 2) {
 	const response = await api.app.request(
@@ -70,16 +76,21 @@ describe('section cards over HTTP', () => {
 			.where(eq(topics.sectionNumber, 2))
 			.orderBy(topics.position)
 			.get();
+		const milestoneId = milestoneForTopic(api, first!.id).id;
 
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ notApplicable: true })
-			.where(and(eq(topicFields.topicId, first!.id), eq(topicFields.key, 'what')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.run();
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ text: '' })
-			.where(and(eq(topicFields.topicId, first!.id), eq(topicFields.key, 'when')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'when'))
+			)
 			.run();
 
 		const empty = api.db
@@ -186,10 +197,13 @@ describe('writing a whole topic over HTTP', () => {
 		const saved = await grade(api, cookie, card.id, allVerdicts(FIELD_KEYS));
 		expect(saved.status).toBe(200);
 
+		const milestoneId = milestoneForTopic(api, card.id).id;
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ notApplicable: true })
-			.where(and(eq(topicFields.topicId, card.id), eq(topicFields.key, 'what')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.run();
 
 		const refused = await grade(api, cookie, card.id, allVerdicts(FIELD_KEYS));

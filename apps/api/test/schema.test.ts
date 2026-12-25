@@ -5,9 +5,18 @@ import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { FIELD_KEYS } from '@susanin/shared';
+import { LEGACY_MILESTONE_NAME } from '../src/content';
 import { openDatabase, type SusaninDatabase } from '../src/db';
-import { accounts, fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import {
+	accounts,
+	fieldStates,
+	milestoneFields,
+	milestones,
+	sections,
+	topics,
+	tours
+} from '../src/db/schema';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	columnNames,
 	firstTourId,
@@ -24,6 +33,7 @@ const LEGACY_MIGRATIONS = [
 ] as const;
 
 const PRE_TOUR_MIGRATIONS = [...LEGACY_MIGRATIONS, '0004_material_catseye'] as const;
+const PRE_MILESTONE_MIGRATIONS = [...PRE_TOUR_MIGRATIONS, '0005_silent_giant_man'] as const;
 const DRIZZLE_DIR = fileURLToPath(new URL('../drizzle', import.meta.url));
 
 function freshDatabase() {
@@ -131,10 +141,45 @@ function preTourDatabase(file: string, withSections = true): void {
 	}
 }
 
+/** Builds a database at the last pre-Milestone migration with two Topics and progress. */
+function preMilestoneDatabase(file: string): void {
+	const sqlite = new Database(file);
+	try {
+		sqlite.pragma('foreign_keys = OFF');
+		applyMigrationFiles(sqlite, PRE_MILESTONE_MIGRATIONS);
+		sqlite.pragma('foreign_keys = ON');
+		recordAppliedMigrations(
+			sqlite,
+			'pre-milestone-migrations',
+			lastMigrationWhen(PRE_MILESTONE_MIGRATIONS)
+		);
+
+		sqlite.exec(`
+			INSERT INTO tours (id, alias, name) VALUES (1, 'HARTCO-2026', 'HARTCO-2026');
+			INSERT INTO sections (tour_id, number, name) VALUES (1, 1, 'Legacy section');
+			INSERT INTO accounts (telegram_id, display_name, is_admin, created_at)
+			VALUES (7001, 'Legacy admin', 1, 10), (7002, 'Legacy learner', 0, 20);
+			INSERT INTO topics (tour_id, section_number, position, name, side)
+			VALUES (1, 1, 1, 'First legacy topic', 'left'),
+				(1, 1, 2, 'Second legacy topic', 'right');
+			UPDATE topic_fields SET text = 'First fact'
+			WHERE topic_id = 1 AND key = 'what';
+			UPDATE topic_fields SET not_applicable = 1
+			WHERE topic_id = 1 AND key = 'who';
+			UPDATE topic_fields SET text = 'Second fact'
+			WHERE topic_id = 2 AND key = 'when';
+			INSERT INTO field_states (account_id, topic_id, field_key, value, graded_at)
+			VALUES (2, 1, 'what', 'learned', 111), (2, 2, 'when', 'unlearned', 222);
+		`);
+	} finally {
+		sqlite.close();
+	}
+}
+
 /** Asserts a migrated legacy database adopted its content under HARTCO-2026 intact. */
 function expectLegacyContentAdopted(db: SusaninDatabase): number {
 	expect(db.select().from(tours).all()).toEqual([
-		{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+		{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false }
 	]);
 	expect(db.select().from(sections).all()).toEqual([
 		{ tourId: 1, number: 1, name: 'Legacy section' }
@@ -149,16 +194,28 @@ function expectLegacyContentAdopted(db: SusaninDatabase): number {
 		name: 'Legacy topic',
 		side: 'left'
 	});
+	const milestone = db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topic.id))
+		.get();
+	if (!milestone) throw new Error('Legacy topic has no Milestone.');
+	expect(milestone).toEqual({
+		id: 1,
+		topicId: topic.id,
+		position: 1,
+		name: LEGACY_MILESTONE_NAME
+	});
 	expect(
 		db
 			.select()
-			.from(topicFields)
-			.where(eq(topicFields.topicId, topic.id))
-			.orderBy(topicFields.key)
+			.from(milestoneFields)
+			.where(eq(milestoneFields.milestoneId, milestone.id))
+			.orderBy(milestoneFields.key)
 			.all()
 	).toEqual(
 		[...FIELD_KEYS].sort().map((key) => ({
-			topicId: topic.id,
+			milestoneId: milestone.id,
 			key,
 			text: key === 'what' ? 'Legacy fact' : '',
 			notApplicable: false
@@ -167,7 +224,7 @@ function expectLegacyContentAdopted(db: SusaninDatabase): number {
 	expect(db.select().from(fieldStates).all()).toEqual([
 		{
 			accountId: 2,
-			topicId: topic.id,
+			milestoneId: milestone.id,
 			fieldKey: 'what',
 			value: 'learned',
 			gradedAt: 30
@@ -181,10 +238,119 @@ function expectLegacyContentAdopted(db: SusaninDatabase): number {
 }
 
 describe('the SQLite schema keeps the domain invariants', () => {
-	it('creates a fresh database with zero Tours', () => {
+	it('creates a fresh database with zero Tours and Milestone tables', () => {
 		const { db, close } = openDatabase(':memory:');
 		expect(db.select().from(tours).all()).toEqual([]);
+		expect(tableNames(db)).toContain('milestones');
+		expect(tableNames(db)).toContain('milestone_fields');
+		expect(tableNames(db)).not.toContain('topic_fields');
 		close();
+	});
+
+	it('migrates a pre-Milestone database preserving Fields, flags, Sides, verdicts and timestamps', () => {
+		const file = join(tempDir('susanin-pre-milestone-schema-'), 'pre-milestone.db');
+		preMilestoneDatabase(file);
+
+		const { db, close } = openDatabase(file);
+		try {
+			expect(db.select().from(tours).all()).toEqual([
+				{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false }
+			]);
+			expect(db.select().from(sections).all()).toEqual([
+				{ tourId: 1, number: 1, name: 'Legacy section' }
+			]);
+			expect(db.select().from(topics).orderBy(topics.position).all()).toEqual([
+				{
+					id: 1,
+					tourId: 1,
+					sectionNumber: 1,
+					position: 1,
+					name: 'First legacy topic',
+					side: 'left'
+				},
+				{
+					id: 2,
+					tourId: 1,
+					sectionNumber: 1,
+					position: 2,
+					name: 'Second legacy topic',
+					side: 'right'
+				}
+			]);
+			const migratedMilestones = db
+				.select()
+				.from(milestones)
+				.orderBy(milestones.topicId)
+				.all();
+			expect(migratedMilestones).toEqual([
+				{
+					id: 1,
+					topicId: 1,
+					position: 1,
+					name: LEGACY_MILESTONE_NAME
+				},
+				{
+					id: 2,
+					topicId: 2,
+					position: 1,
+					name: LEGACY_MILESTONE_NAME
+				}
+			]);
+			expect(
+				db
+					.select()
+					.from(milestoneFields)
+					.where(eq(milestoneFields.milestoneId, migratedMilestones[0].id))
+					.orderBy(milestoneFields.key)
+					.all()
+			).toEqual(
+				[...FIELD_KEYS].sort().map((key) => ({
+					milestoneId: migratedMilestones[0].id,
+					key,
+					text: key === 'what' ? 'First fact' : '',
+					notApplicable: key === 'who'
+				}))
+			);
+			expect(
+				db
+					.select()
+					.from(milestoneFields)
+					.where(eq(milestoneFields.milestoneId, migratedMilestones[1].id))
+					.orderBy(milestoneFields.key)
+					.all()
+			).toEqual(
+				[...FIELD_KEYS].sort().map((key) => ({
+					milestoneId: migratedMilestones[1].id,
+					key,
+					text: key === 'when' ? 'Second fact' : '',
+					notApplicable: false
+				}))
+			);
+			expect(
+				db.select().from(fieldStates).orderBy(fieldStates.milestoneId).all()
+			).toEqual([
+				{
+					accountId: 2,
+					milestoneId: migratedMilestones[0].id,
+					fieldKey: 'what',
+					value: 'learned',
+					gradedAt: 111
+				},
+				{
+					accountId: 2,
+					milestoneId: migratedMilestones[1].id,
+					fieldKey: 'when',
+					value: 'unlearned',
+					gradedAt: 222
+				}
+			]);
+			expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
+			expect(db.get<{ foreign_keys: number }>(sql`PRAGMA foreign_keys`)).toEqual({
+				foreign_keys: 1
+			});
+		} finally {
+			close();
+		}
 	});
 
 	it('keeps Tour aliases case-sensitively unique and confines Section, Topic and Field State cascades to one Tour', () => {
@@ -198,8 +364,8 @@ describe('the SQLite schema keeps the domain invariants', () => {
 		expect(otherTour).toBeDefined();
 
 		expect(db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' },
-			{ id: otherTour!.id, alias: 'hartco-2026', name: 'Lowercase Hartco' }
+			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false },
+			{ id: otherTour!.id, alias: 'hartco-2026', name: 'Lowercase Hartco', adminTouched: false }
 		]);
 		expect(() =>
 			db.insert(tours).values({ alias: 'HARTCO-2026', name: 'Duplicate alias' }).run()
@@ -224,25 +390,37 @@ describe('the SQLite schema keeps the domain invariants', () => {
 			})
 			.returning({ id: topics.id })
 			.get();
+		const otherMilestone = db
+			.insert(milestones)
+			.values({ topicId: otherTopic!.id, position: 1, name: LEGACY_MILESTONE_NAME })
+			.returning({ id: milestones.id })
+			.get();
 		const fixtureTopic = db
 			.select()
 			.from(topics)
 			.where(eq(topics.tourId, fixtureTourId))
 			.get();
+		const fixtureMilestone = db
+			.select()
+			.from(milestones)
+			.where(eq(milestones.topicId, fixtureTopic!.id))
+			.orderBy(milestones.position)
+			.get();
+		expect(fixtureMilestone).toBeDefined();
 		const account = db
 			.insert(accounts)
 			.values({ telegramId: 9003, displayName: 'Cascade learner', createdAt: 0 })
 			.returning({ id: accounts.id })
 			.get();
-		writeTopicFieldStates(db, {
+		writeMilestoneFieldStates(db, {
 			accountId: account!.id,
-			topicId: otherTopic!.id,
+			milestoneId: otherMilestone!.id,
 			gradedAt: 1,
 			states: { what: 'learned' }
 		});
-		writeTopicFieldStates(db, {
+		writeMilestoneFieldStates(db, {
 			accountId: account!.id,
-			topicId: fixtureTopic!.id,
+			milestoneId: fixtureMilestone!.id,
 			gradedAt: 2,
 			states: { what: 'unlearned' }
 		});
@@ -250,20 +428,35 @@ describe('the SQLite schema keeps the domain invariants', () => {
 		db.delete(tours).where(eq(tours.id, otherTour!.id)).run();
 
 		expect(db.select().from(tours).all()).toEqual([
-			{ id: fixtureTourId, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+			{ id: fixtureTourId, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false }
 		]);
 		expect(
 			db.select().from(sections).where(eq(sections.tourId, otherTour!.id)).all()
 		).toEqual([]);
 		expect(db.select().from(topics).where(eq(topics.tourId, otherTour!.id)).all()).toEqual([]);
+		expect(db.select().from(milestones).where(eq(milestones.topicId, otherTopic!.id)).all()).toEqual(
+			[]
+		);
 		expect(
-			db.select().from(topicFields).where(eq(topicFields.topicId, otherTopic!.id)).all()
+			db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, otherMilestone!.id))
+				.all()
 		).toEqual([]);
 		expect(
-			db.select().from(fieldStates).where(eq(fieldStates.topicId, otherTopic!.id)).all()
+			db
+				.select()
+				.from(fieldStates)
+				.where(eq(fieldStates.milestoneId, otherMilestone!.id))
+				.all()
 		).toEqual([]);
 		expect(
-			db.select().from(fieldStates).where(eq(fieldStates.topicId, fixtureTopic!.id)).all()
+			db
+				.select()
+				.from(fieldStates)
+				.where(eq(fieldStates.milestoneId, fixtureMilestone!.id))
+				.all()
 		).toHaveLength(1);
 		expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
 		close();
@@ -306,12 +499,24 @@ describe('the SQLite schema keeps the domain invariants', () => {
 				.get();
 			expect(nextTopic!.id).toBeGreaterThan(topicId);
 			expect(
-				db.select().from(topicFields).where(eq(topicFields.topicId, nextTopic!.id)).all()
+				db.select().from(milestones).where(eq(milestones.topicId, nextTopic!.id)).all()
+			).toEqual([]);
+			const nextMilestone = db
+				.insert(milestones)
+				.values({ topicId: nextTopic!.id, position: 1, name: 'Next milestone' })
+				.returning({ id: milestones.id })
+				.get();
+			expect(
+				db
+					.select()
+					.from(milestoneFields)
+					.where(eq(milestoneFields.milestoneId, nextMilestone!.id))
+					.all()
 			).toHaveLength([...FIELD_KEYS].length);
 			expect(() =>
 				db
-					.delete(topicFields)
-					.where(eq(topicFields.topicId, nextTopic!.id))
+					.delete(milestoneFields)
+					.where(eq(milestoneFields.milestoneId, nextMilestone!.id))
 					.run()
 			).toThrow(/exactly six fields/);
 			expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
@@ -337,7 +542,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 		}
 	});
 
-	it('creates exactly six fields for a new topic and refuses to lose one', () => {
+	it('creates exactly six fields for a new milestone and refuses to lose one', () => {
 		const { db, close } = freshDatabase();
 		const tourId = firstTourId(db);
 		db.insert(sections).values({ tourId, number: 26, name: 'Test section' }).run();
@@ -346,11 +551,16 @@ describe('the SQLite schema keeps the domain invariants', () => {
 			.values({ tourId, sectionNumber: 26, position: 1, name: 'Test topic' })
 			.returning({ id: topics.id })
 			.get();
+		const milestone = db
+			.insert(milestones)
+			.values({ topicId: topic!.id, position: 1, name: 'Test milestone' })
+			.returning({ id: milestones.id })
+			.get();
 
 		const fields = db
 			.select()
-			.from(topicFields)
-			.where(eq(topicFields.topicId, topic!.id))
+			.from(milestoneFields)
+			.where(eq(milestoneFields.milestoneId, milestone!.id))
 			.all();
 
 		expect(fields.map((field) => field.key).sort()).toEqual([...FIELD_KEYS].sort());
@@ -358,15 +568,73 @@ describe('the SQLite schema keeps the domain invariants', () => {
 
 		expect(() =>
 			db
-				.delete(topicFields)
-				.where(eq(topicFields.topicId, topic!.id))
+				.delete(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestone!.id))
 				.run()
 		).toThrow(/exactly six fields/);
 
+		db.delete(milestones).where(eq(milestones.id, milestone!.id)).run();
+		expect(
+			db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestone!.id))
+				.all()
+		).toEqual([]);
+		close();
+	});
+
+	it('validates Milestone names, per-Topic ordering and cascade ownership', () => {
+		const { db, close } = freshDatabase();
+		const tourId = firstTourId(db);
+		db.insert(sections).values({ tourId, number: 26, name: 'Test section' }).run();
+		const topic = db
+			.insert(topics)
+			.values({ tourId, sectionNumber: 26, position: 1, name: 'Test topic' })
+			.returning({ id: topics.id })
+			.get();
+		const otherTopic = db
+			.insert(topics)
+			.values({ tourId, sectionNumber: 26, position: 2, name: 'Other topic' })
+			.returning({ id: topics.id })
+			.get();
+		expect(otherTopic).toBeDefined();
+
+		for (const name of ['', '   ', ' Leading', 'Trailing ', 'x'.repeat(201)]) {
+			expect(() =>
+				db
+					.insert(milestones)
+					.values({ topicId: topic!.id, position: 1, name })
+					.run()
+			).toThrow();
+		}
+
+		const first = db
+			.insert(milestones)
+			.values({ topicId: topic!.id, position: 1, name: 'Creation' })
+			.returning({ id: milestones.id })
+			.get();
+		db.insert(milestones).values({ topicId: topic!.id, position: 2, name: 'Demolition' }).run();
+		db.insert(milestones).values({ topicId: otherTopic!.id, position: 1, name: 'Overview' }).run();
+		expect(() =>
+			db
+				.insert(milestones)
+				.values({ topicId: topic!.id, position: 1, name: 'Duplicate position' })
+				.run()
+		).toThrow();
+
 		db.delete(topics).where(eq(topics.id, topic!.id)).run();
-		expect(db.select().from(topicFields).where(eq(topicFields.topicId, topic!.id)).all()).toEqual(
+		expect(db.select().from(milestones).where(eq(milestones.topicId, topic!.id)).all()).toEqual(
 			[]
 		);
+		expect(
+			db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, first!.id))
+				.all()
+		).toEqual([]);
+		expect(db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
 		close();
 	});
 
@@ -379,6 +647,11 @@ describe('the SQLite schema keeps the domain invariants', () => {
 			.values({ tourId, sectionNumber: 26, position: 1, name: 'Test topic' })
 			.returning({ id: topics.id })
 			.get();
+		const milestone = db
+			.insert(milestones)
+			.values({ topicId: topic!.id, position: 1, name: 'Test milestone' })
+			.returning({ id: milestones.id })
+			.get();
 		const account = db
 			.insert(accounts)
 			.values({ telegramId: 9001, displayName: 'Test', createdAt: 0 })
@@ -387,8 +660,8 @@ describe('the SQLite schema keeps the domain invariants', () => {
 
 		expect(() =>
 			db
-				.insert(topicFields)
-				.values({ topicId: topic!.id, key: 'extra' })
+				.insert(milestoneFields)
+				.values({ milestoneId: milestone!.id, key: 'extra' })
 				.run()
 		).toThrow();
 
@@ -397,7 +670,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 				.insert(fieldStates)
 				.values({
 					accountId: account!.id,
-					topicId: topic!.id,
+					milestoneId: milestone!.id,
 					fieldKey: 'what',
 					value: 'maybe',
 					gradedAt: 0
@@ -431,6 +704,9 @@ describe('the SQLite schema keeps the domain invariants', () => {
 			const tables = tableNames(db);
 			expect(tables).not.toContain('groups');
 			expect(tables).not.toContain('group_sections');
+			expect(tables).not.toContain('topic_fields');
+			expect(tables).toContain('milestones');
+			expect(tables).toContain('milestone_fields');
 
 			expect(columnNames(db, 'accounts')).not.toContain('group_name');
 
@@ -456,7 +732,7 @@ describe('the SQLite schema keeps the domain invariants', () => {
 		}
 	});
 
-	it('writes a whole topic atomically and leaves the old verdicts on failure', async () => {
+	it('writes a whole milestone atomically and leaves the old verdicts on failure', async () => {
 		const { db, close } = freshDatabase();
 		const account = db
 			.insert(accounts)
@@ -464,10 +740,17 @@ describe('the SQLite schema keeps the domain invariants', () => {
 			.returning({ id: accounts.id })
 			.get();
 		const topic = db.select().from(topics).where(eq(topics.sectionNumber, 1)).get();
+		const milestone = db
+			.select()
+			.from(milestones)
+			.where(eq(milestones.topicId, topic!.id))
+			.orderBy(milestones.position)
+			.get();
+		expect(milestone).toBeDefined();
 
-		writeTopicFieldStates(db, {
+		writeMilestoneFieldStates(db, {
 			accountId: account!.id,
-			topicId: topic!.id,
+			milestoneId: milestone!.id,
 			gradedAt: 100,
 			states: { what: 'learned', when: 'learned' }
 		});
@@ -481,9 +764,9 @@ describe('the SQLite schema keeps the domain invariants', () => {
 		).toHaveLength(2);
 
 		expect(() =>
-			writeTopicFieldStates(db, {
+			writeMilestoneFieldStates(db, {
 				accountId: account!.id,
-				topicId: topic!.id,
+				milestoneId: milestone!.id,
 				gradedAt: 200,
 				states: { what: 'unlearned', bogus: 'learned' } as never
 			})

@@ -43,6 +43,13 @@
       "when": 1797851504028,
       "tag": "0005_silent_giant_man",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798213267877,
+      "tag": "0006_milestone_storage",
+      "breakpoints": true
     }
   ]
 }

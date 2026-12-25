@@ -21,9 +21,14 @@ export function isFieldKey(value: unknown): value is FieldKey {
 	return isOneOf(FIELD_KEYS, value);
 }
 
-/** Which part of the coach a topic belongs to; null when the syllabus is silent. */
+/**
+ * Which part of the coach a topic belongs to; null when the syllabus is silent.
+ * @deprecated Retained for stored Topic data and Content file compatibility;
+ * accepted values are unchanged, but new code must not rely on Side.
+ */
 export const SIDES = ['left', 'supplementary', 'right'] as const;
 
+/** @deprecated Retained for stored Topic data and Content file compatibility. */
 export type Side = (typeof SIDES)[number];
 
 export function isSide(value: unknown): value is Side {
@@ -59,6 +64,7 @@ export type TopicInput = {
 	id: number;
 	position: number;
 	name: string;
+	/** @deprecated Retained for stored Topic compatibility; new code must not rely on it. */
 	side: Side | null;
 	fields: CardFieldInput[];
 };
@@ -68,6 +74,7 @@ export type TopicCard = {
 	id: number;
 	position: number;
 	name: string;
+	/** @deprecated Retained for stored Topic compatibility; new code must not rely on it. */
 	side: Side | null;
 	fields: CardField[];
 };
@@ -593,6 +600,7 @@ export type AdminDraftField = CardFieldInput;
 export type AdminDraftTopic = {
 	id: number;
 	name: string;
+	/** @deprecated Retained and preserved for stored Topic compatibility. */
 	side: Side | null;
 	fields: AdminDraftField[];
 };

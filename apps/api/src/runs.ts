@@ -17,8 +17,8 @@ import {
 	type Verdicts
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { fieldStates, sections, topicFields, topics } from './db/schema';
-import { writeTopicFieldStates } from './store/field-states';
+import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
+import { writeMilestoneFieldStates } from './store/field-states';
 
 type TopicFieldRow = {
 	key: string | null;
@@ -39,9 +39,9 @@ const topicFieldColumns = {
 	position: topics.position,
 	name: topics.name,
 	side: topics.side,
-	key: topicFields.key,
-	text: topicFields.text,
-	notApplicable: topicFields.notApplicable
+	key: milestoneFields.key,
+	text: milestoneFields.text,
+	notApplicable: milestoneFields.notApplicable
 };
 
 /** Maps a joined topic-field row to a card field, or null when the join found none. */
@@ -72,7 +72,9 @@ function addTopicFieldRow(byTopic: Map<number, TopicInput>, row: TopicRow): void
 	}
 
 	const field = toCardFieldInput(row);
-	if (field) topic.fields.push(field);
+	if (field && !topic.fields.some((existing) => existing.key === field.key)) {
+		topic.fields.push(field);
+	}
 }
 
 /** Reads one section's route and drops every topic that has no gradeable field. */
@@ -91,9 +93,10 @@ export function loadSectionRun(
 	const rows = db
 		.select(topicFieldColumns)
 		.from(topics)
-		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
+		.leftJoin(milestones, eq(milestones.topicId, topics.id))
+		.leftJoin(milestoneFields, eq(milestoneFields.milestoneId, milestones.id))
 		.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
-		.orderBy(topics.position)
+		.orderBy(topics.position, milestones.position)
 		.all();
 
 	const byTopic = new Map<number, TopicInput>();
@@ -128,9 +131,10 @@ export function loadTourRun(
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
-		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
+		.leftJoin(milestones, eq(milestones.topicId, topics.id))
+		.leftJoin(milestoneFields, eq(milestoneFields.milestoneId, milestones.id))
 		.where(eq(sections.tourId, input.tourId))
-		.orderBy(sections.number, topics.position)
+		.orderBy(sections.number, topics.position, milestones.position)
 		.all();
 
 	const bySection = new Map<number, SectionAccumulator>();
@@ -174,9 +178,10 @@ function loadUnlearnedFields(
 	tourId: number
 ): Map<number, Set<FieldKey>> {
 	const rows = db
-		.select({ topicId: fieldStates.topicId, fieldKey: fieldStates.fieldKey })
+		.select({ topicId: milestones.topicId, fieldKey: fieldStates.fieldKey })
 		.from(fieldStates)
-		.innerJoin(topics, eq(topics.id, fieldStates.topicId))
+		.innerJoin(milestones, eq(milestones.id, fieldStates.milestoneId))
+		.innerJoin(topics, eq(topics.id, milestones.topicId))
 		.where(
 			and(
 				eq(fieldStates.accountId, accountId),
@@ -247,14 +252,23 @@ export function gradeTopic(
 		.get();
 	if (!topic) return { status: 'not-found' };
 
+	const milestone = db
+		.select({ id: milestones.id })
+		.from(milestones)
+		.where(eq(milestones.topicId, input.topicId))
+		.orderBy(milestones.position)
+		.limit(1)
+		.get();
+	if (!milestone) return { status: 'no-fields' };
+
 	const fieldRows = db
 		.select({
-			key: topicFields.key,
-			text: topicFields.text,
-			notApplicable: topicFields.notApplicable
+			key: milestoneFields.key,
+			text: milestoneFields.text,
+			notApplicable: milestoneFields.notApplicable
 		})
-		.from(topicFields)
-		.where(eq(topicFields.topicId, input.topicId))
+		.from(milestoneFields)
+		.where(eq(milestoneFields.milestoneId, milestone.id))
 		.all();
 
 	const fields = gradeableFields(
@@ -266,9 +280,9 @@ export function gradeTopic(
 	if (fields.length === 0) return { status: 'no-fields' };
 	if (!verdictsMatchCard(fields, input.verdicts)) return { status: 'incomplete' };
 
-	writeTopicFieldStates(db, {
+	writeMilestoneFieldStates(db, {
 		accountId: input.accountId,
-		topicId: input.topicId,
+		milestoneId: milestone.id,
 		gradedAt: input.gradedAt,
 		states: input.verdicts
 	});

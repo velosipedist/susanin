@@ -1,13 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { HomeResponse } from '@susanin/shared';
-import { accounts, topics, topicFields } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { accounts, milestoneFields, milestones, topics } from '../src/db/schema';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	clearAllFields,
 	clearSectionFields,
 	createTestApi,
 	getHome,
+	milestoneForTopic,
 	onboardLearner,
 	signIn,
 	type TestApi
@@ -84,9 +85,9 @@ describe('home over HTTP', () => {
 
 		const account = api.db.select({ id: accounts.id }).from(accounts).get();
 
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId: account?.id as number,
-			topicId: first!.id,
+			milestoneId: milestoneForTopic(api, first!.id).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'learned', where: 'learned', why: 'unlearned' }
 		});
@@ -116,16 +117,21 @@ describe('home over HTTP', () => {
 			.where(eq(topics.sectionNumber, 2))
 			.orderBy(topics.position)
 			.get();
+		const milestoneId = milestoneForTopic(api, first!.id).id;
 
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ notApplicable: true })
-			.where(and(eq(topicFields.topicId, first!.id), eq(topicFields.key, 'what')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'what'))
+			)
 			.run();
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ text: '' })
-			.where(and(eq(topicFields.topicId, first!.id), eq(topicFields.key, 'when')))
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, 'when'))
+			)
 			.run();
 
 		const response = await getHome(api, cookie);

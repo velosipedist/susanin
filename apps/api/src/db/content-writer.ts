@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { FIELD_KEYS } from '@susanin/shared';
-import type { ContentSection } from '../content';
+import { LEGACY_MILESTONE_NAME, type ContentSection } from '../content';
 import type { SusaninDatabase } from './index';
-import { sections, topicFields, topics } from './schema';
+import { milestoneFields, milestones, sections, topics } from './schema';
 
 /** Any write surface shared by a database and its transaction. */
 export type ContentWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'update'>;
@@ -19,8 +19,9 @@ export function upsertSection(tx: ContentWriter, tourId: number, section: Conten
 }
 
 /**
- * Inserts one Section's Topics in array order. The six-row trigger supplies each
- * Topic's Fields, which are then written with its text and not-applicable flag.
+ * Inserts one Section's Topics in array order. Each Topic receives one legacy
+ * Overview Milestone whose trigger supplies the six Fields, which are then
+ * written with the Content Topic's text and not-applicable flags.
  */
 export function insertSectionTopics(
 	tx: ContentWriter,
@@ -44,11 +45,27 @@ export function insertSectionTopics(
 			throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
 		}
 
+		const milestone = tx
+			.insert(milestones)
+			.values({
+				topicId: inserted.id,
+				position: 1,
+				name: LEGACY_MILESTONE_NAME
+			})
+			.returning({ id: milestones.id })
+			.get();
+
+		if (!milestone) {
+			throw new Error(`Could not insert Milestone for Topic ${topic.name}.`);
+		}
+
 		for (const key of FIELD_KEYS) {
 			const field = topic.fields[key];
-			tx.update(topicFields)
+			tx.update(milestoneFields)
 				.set({ text: field.text, notApplicable: field.notApplicable })
-				.where(and(eq(topicFields.topicId, inserted.id), eq(topicFields.key, key)))
+				.where(
+					and(eq(milestoneFields.milestoneId, milestone.id), eq(milestoneFields.key, key))
+				)
 				.run();
 		}
 	}

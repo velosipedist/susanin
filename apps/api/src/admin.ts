@@ -7,7 +7,15 @@ import type {
 } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import type { SusaninDatabase } from './db';
-import { accounts, fieldStates, sections, topicFields, topics, tours } from './db/schema';
+import {
+	accounts,
+	fieldStates,
+	milestoneFields,
+	milestones,
+	sections,
+	topics,
+	tours
+} from './db/schema';
 import { compareTourSummaries, type StoredTour } from './tours';
 
 /**
@@ -38,16 +46,17 @@ export function loadTourDetail(
 			number: sections.number,
 			name: sections.name,
 			topicCount: sql<number>`count(distinct ${topics.id})`,
-			authoredFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 0 and ${topicFields.text} <> '' then 1 else 0 end), 0)`,
-			notApplicableFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 1 then 1 else 0 end), 0)`,
-			emptyFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 0 and ${topicFields.text} = '' then 1 else 0 end), 0)`
+			authoredFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and ${milestoneFields.text} <> '' then 1 else 0 end), 0)`,
+			notApplicableFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 1 then 1 else 0 end), 0)`,
+			emptyFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and ${milestoneFields.text} = '' then 1 else 0 end), 0)`
 		})
 		.from(sections)
 		.leftJoin(
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
-		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
+		.leftJoin(milestones, eq(milestones.topicId, topics.id))
+		.leftJoin(milestoneFields, eq(milestoneFields.milestoneId, milestones.id))
 		.where(eq(sections.tourId, tour.id))
 		.groupBy(sections.tourId, sections.number, sections.name)
 		.orderBy(sections.number)
@@ -86,7 +95,8 @@ export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleR
 		})
 		.from(accounts)
 		.leftJoin(fieldStates, eq(fieldStates.accountId, accounts.id))
-		.leftJoin(topics, eq(topics.id, fieldStates.topicId))
+		.leftJoin(milestones, eq(milestones.id, fieldStates.milestoneId))
+		.leftJoin(topics, eq(topics.id, milestones.topicId))
 		.groupBy(accounts.id)
 		.orderBy(accounts.displayName, accounts.telegramId)
 		.all();

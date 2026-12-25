@@ -13,6 +13,7 @@ import {
 	cookieForLearner,
 	createTestApi,
 	getHome,
+	milestoneForTopic,
 	onboardLearner,
 	signIn,
 	type TestApi
@@ -447,7 +448,9 @@ describe('choosing Keep or Reset after a refused save', () => {
 
 		const remaining = api.db.select().from(fieldStates).all();
 		expect(remaining).toHaveLength(6);
-		expect(remaining.every((state) => state.topicId === unaffected.id)).toBe(true);
+		expect(
+			remaining.every((state) => state.milestoneId === milestoneForTopic(api, unaffected.id).id)
+		).toBe(true);
 
 		const home = await getHome(api, learnerOne);
 		const body = (await home.json()) as HomeResponse;
