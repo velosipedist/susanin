@@ -4,19 +4,24 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
+		allTopicsState,
 		currentTopicMilestone,
 		gradeMilestoneField,
 		milestoneStudyState,
 		planTopicLeave,
+		preselectedTopicIds,
 		runFromSection,
+		runnableTopics,
 		startTopicStudyState,
 		stepRun,
 		switchTopicMilestone,
+		toggleAllTopics,
 		toggleMilestoneReveal,
 		type FieldKey,
 		type FieldStateValue,
 		type MilestoneLeaveWrite,
 		type Run,
+		type SectionRun,
 		type TopicCard,
 		type TopicLeavePlan,
 		type TopicStudyState,
@@ -51,6 +56,10 @@
 	let topicState = $state<TopicStudyState | null>(null);
 	let saving = $state(false);
 	let pendingAction = $state<NavAction | null>(null);
+
+	let sectionPicker = $state<SectionRun | null>(null);
+	let pickerSelected = $state<number[]>([]);
+	let allTopicsCheckbox = $state<HTMLInputElement | null>(null);
 
 	onMount(async () => {
 		const loaded = await loadTourHome(alias);
@@ -100,6 +109,18 @@
 		cardCount === 0 ? 0 : Math.round(((cardIndex + 1) / cardCount) * 100)
 	);
 
+	const pickerTopics = $derived(sectionPicker ? runnableTopics(sectionPicker.cards) : []);
+	const pickerAllState = $derived(allTopicsState(pickerTopics, pickerSelected));
+	const pickerSelectedCount = $derived(
+		pickerTopics.filter((topic) => pickerSelected.includes(topic.id)).length
+	);
+
+	$effect(() => {
+		if (allTopicsCheckbox) {
+			allTopicsCheckbox.indeterminate = pickerAllState === 'some';
+		}
+	});
+
 	/** The Section requested by a deep link, if any. */
 	function requestedSection(): number | null {
 		const raw = new URLSearchParams(window.location.search).get('section');
@@ -118,12 +139,20 @@
 		openingSection = number;
 		runError = '';
 		note = '';
+		sectionPicker = null;
+		pickerSelected = [];
 
 		const loaded = await loadSectionRun(alias, number);
 		openingSection = null;
 
 		if (loaded.status === 'ready') {
-			beginRun(runFromSection(loaded.run));
+			const topics = runnableTopics(loaded.run.cards);
+			if (topics.length === 0) {
+				runError = 'That section has no authored content to train yet.';
+				return;
+			}
+			sectionPicker = loaded.run;
+			pickerSelected = preselectedTopicIds(topics);
 			return;
 		}
 
@@ -138,6 +167,37 @@
 				runError = 'That section could not be loaded. Try again in a moment.';
 				break;
 		}
+	}
+
+	function togglePickerTopic(topicId: number) {
+		pickerSelected = pickerSelected.includes(topicId)
+			? pickerSelected.filter((id) => id !== topicId)
+			: [...pickerSelected, topicId];
+	}
+
+	function toggleAllPickerTopics() {
+		pickerSelected = toggleAllTopics(pickerTopics, pickerSelected);
+	}
+
+	function confirmTopicSelection() {
+		if (!sectionPicker) return;
+
+		const selected = new Set(pickerSelected);
+		const chosenIds = pickerTopics
+			.filter((topic) => selected.has(topic.id))
+			.map((topic) => topic.id);
+		if (chosenIds.length === 0) return;
+
+		const picker = sectionPicker;
+		sectionPicker = null;
+		pickerSelected = [];
+		beginRun(runFromSection(picker, chosenIds));
+	}
+
+	function cancelTopicSelection() {
+		sectionPicker = null;
+		pickerSelected = [];
+		runError = '';
 	}
 
 	async function startTourRun(kind: TourRunKind) {
@@ -573,6 +633,56 @@
 <main class="status">
 	<p>{message}</p>
 </main>
+{/if}
+
+{#if sectionPicker}
+	<div class="dialog-backdrop">
+		<div
+			class="dialog picker-dialog"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="topic-picker-title"
+		>
+			<h2 class="dialog-title" id="topic-picker-title">Choose topics to study</h2>
+			<p class="dialog-copy">
+				Section {sectionPicker.section.number} · {sectionPicker.section.name}
+			</p>
+			<label class="picker-all">
+				<input
+					type="checkbox"
+					bind:this={allTopicsCheckbox}
+					checked={pickerAllState === 'all'}
+					onchange={toggleAllPickerTopics}
+				/>
+				<span>All</span>
+			</label>
+			<ul class="picker-list" aria-label="Topics">
+				{#each pickerTopics as topic (topic.id)}
+					<li>
+						<label class="picker-row">
+							<input
+								type="checkbox"
+								checked={pickerSelected.includes(topic.id)}
+								onchange={() => togglePickerTopic(topic.id)}
+							/>
+							<span>{topic.name}</span>
+						</label>
+					</li>
+				{/each}
+			</ul>
+			<div class="dialog-actions">
+				<button class="dialog-cancel" type="button" onclick={cancelTopicSelection}>Cancel</button>
+				<button
+					class="picker-ok"
+					type="button"
+					disabled={pickerSelectedCount === 0}
+					onclick={confirmTopicSelection}
+				>
+					OK
+				</button>
+			</div>
+		</div>
+	</div>
 {/if}
 
 {#if pendingAction}
@@ -1310,5 +1420,64 @@
 		border: 1px solid #b4453b;
 		background: #fbe8e6;
 		color: #9c352d;
+	}
+
+	.picker-dialog {
+		max-width: 380px;
+	}
+
+	.picker-all {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		margin-top: 0.85rem;
+		padding: 0 0.1rem;
+		font-size: 0.9rem;
+		font-weight: 650;
+		cursor: pointer;
+	}
+
+	.picker-all input,
+	.picker-row input {
+		flex: none;
+		width: 1.05rem;
+		height: 1.05rem;
+		margin: 0;
+		accent-color: #2f7d4f;
+	}
+
+	.picker-list {
+		list-style: none;
+		margin: 0.55rem 0 0;
+		padding: 0;
+		max-height: 45vh;
+		overflow-y: auto;
+		border: 1px solid #e1e7dc;
+		border-radius: 14px;
+	}
+
+	.picker-list li + li {
+		border-top: 1px solid #edf1e9;
+	}
+
+	.picker-row {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 0.65rem 0.75rem;
+		font-size: 0.9rem;
+		color: #14221a;
+		cursor: pointer;
+	}
+
+	.picker-ok {
+		border: 1px solid #2f7d4f;
+		background: #2f7d4f;
+		color: #fff;
+	}
+
+	.picker-ok:disabled {
+		opacity: 0.45;
+		cursor: default;
 	}
 </style>

@@ -103,10 +103,11 @@ endpoints stay global under `/api/quizzes` and are specified in
 | --- | --- |
 | `/` | Hub: **Tours** (shown only when at least one Showable Tour exists) and **Quizzes** (always available) |
 | `/tours` | Showable Tours directory ordered by display name, also shown with one Tour; redirects to `/` when no Showable Tour exists |
-| `/tours/[alias]` | Tour study home: profile and overall progress, Learn new, Repeat gaps, every filled Section, and the all-sections footer; hidden or unknown aliases redirect to `/tours` |
-| `/tours/[alias]/sections` | Every filled Section of that Tour without pagination or labels; hidden or unknown aliases redirect to `/tours` |
-| `/tours/[alias]?section=N` | Deep link that opens Section `N`'s run and removes the query so refresh and Back return to the Tour home |
-| Run card | Shows the Topic name with the current Milestone name under it, only that Milestone's gradeable Fields, and Milestone pills above Back/Next when the Topic has multiple visible Milestones; Side is not displayed. Leaving Back/Next/Exit saves complete Milestones, skips untouched ones, and asks once about any partial Milestone |
+| `/tours/[alias]` | Tour study home: profile and overall progress, Learn new, Repeat gaps, every filled Section, and the all-sections footer; hidden or unknown aliases redirect to `/tours`. Tapping a Section row opens the Topic selection modal first |
+| `/tours/[alias]/sections` | Every filled Section of that Tour without pagination or labels; hidden or unknown aliases redirect to `/tours`. Tapping a Section row opens the Topic selection modal first |
+| `/tours/[alias]?section=N` | Deep link that removes the query, opens the Topic selection modal for Section `N`, and leaves the learner on the Tour home when cancelled |
+| Topic selection modal | Lists runnable Topics in route order with checkboxes, preselecting every Topic with an Untouched or Unlearned applicable Milestone Field. `All` shows full, partial (indeterminate) or none selected and toggles every listed Topic. OK is disabled at zero selected; Cancel returns to the Tour home. Confirming starts a single-Section Run with only the selected Topics in route order |
+| Run card | Shows the Topic name with the current Milestone name under it, only that Milestone's gradeable Fields, and Milestone pills above Back/Next when the Topic has multiple visible Milestones; Side is not displayed. Leaving Back/Next/Exit saves complete Milestones, skips untouched ones, and asks once about any partial Milestone. Tour-wide Learn new and Repeat gaps start without the Topic selection modal |
 | `/quizzes` | Global Quiz directory with each Quiz's Rating and actions; unaffected by Tour selection or imports |
 | `/quizzes/[code]/run` | Blind Run for one Quiz |
 | `/quizzes/[code]/learn` | Feedback Run for one Quiz |

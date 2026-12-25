@@ -515,9 +515,72 @@ function sectionRunCards(sectionRun: SectionRun): RunCard[] {
 	}));
 }
 
-/** Lifts a single section's run into the flat shape the run screen walks. */
-export function runFromSection(sectionRun: SectionRun): Run {
-	return { kind: 'section', cards: sectionRunCards(sectionRun) };
+/**
+ * Topics a single-Section picker lists: runnable Topics (with at least one
+ * visible Milestone) in route order.
+ */
+export function runnableTopics<T extends TopicCard>(topics: readonly T[]): T[] {
+	return [...topics]
+		.filter((topic) => topic.milestones.length > 0)
+		.sort((left, right) => left.position - right.position);
+}
+
+/** True when any authored, applicable Milestone Field is not Learned. */
+function topicNeedsStudy(topic: Pick<SectionTopicCard, 'progress'>): boolean {
+	return topic.progress.unlearned + topic.progress.untouched > 0;
+}
+
+/** Topics checked by default before a single-Section Run, in route order. */
+export function preselectedTopicIds(topics: readonly SectionTopicCard[]): number[] {
+	return runnableTopics(topics)
+		.filter(topicNeedsStudy)
+		.map((topic) => topic.id);
+}
+
+/** The state of the Topic picker's All checkbox. */
+export type TopicSelectionState = 'none' | 'some' | 'all';
+
+/** What the picker's All checkbox shows for the currently checked listed Topics. */
+export function allTopicsState(
+	topics: readonly Pick<TopicCard, 'id'>[],
+	selectedIds: readonly number[]
+): TopicSelectionState {
+	if (topics.length === 0) return 'none';
+
+	const selected = new Set(selectedIds);
+	const count = topics.filter((topic) => selected.has(topic.id)).length;
+	if (count === 0) return 'none';
+	if (count === topics.length) return 'all';
+	return 'some';
+}
+
+/** Toggling All checks every listed Topic, or clears them when all are checked. */
+export function toggleAllTopics(
+	topics: readonly Pick<TopicCard, 'id'>[],
+	selectedIds: readonly number[]
+): number[] {
+	if (allTopicsState(topics, selectedIds) === 'all') return [];
+	return topics.map((topic) => topic.id);
+}
+
+/**
+ * Lifts a single section's Run into the flat shape the run screen walks. When
+ * selected Topic ids are given, only those Topics are kept in route order.
+ */
+export function runFromSection(
+	sectionRun: SectionRun,
+	selectedTopicIds?: readonly number[]
+): Run {
+	if (!selectedTopicIds) {
+		return { kind: 'section', cards: sectionRunCards(sectionRun) };
+	}
+
+	const selected = new Set(selectedTopicIds);
+	const chosen: SectionRun = {
+		...sectionRun,
+		cards: sectionRun.cards.filter((card) => selected.has(card.id))
+	};
+	return { kind: 'section', cards: sectionRunCards(chosen) };
 }
 
 /**

@@ -86,11 +86,17 @@ start with [Installing the Tour](#installing-the-tour) and the
   overall percentage, **Learn new**, **Repeat gaps**, the Tour's filled stops
   with bars and percentages, and the pinned **All N sections** footer, where N is
   the filled-Section count (hidden at zero). The `/tours/[alias]?section=N` deep
-  link opens that Section's run and clears the query back to `/tours/[alias]`.
-- Tapping a home stop opens a single-section run: one card per authored topic,
-  the direction-aware side label, six facts with Remember, Forgot and a separate
-  reveal control, Next and Back. A complete card is written atomically; a partial
-  card asks before it is discarded.
+  link clears the query back to `/tours/[alias]` and opens the Topic selection
+  modal for that Section.
+- Tapping a home stop or a Section row opens the Topic selection modal before
+  the single-section run starts: it lists runnable Topics in route order,
+  preselects Topics with any Untouched or Unlearned applicable Milestone Field,
+  offers an `All` checkbox with an indeterminate partial state, disables OK when
+  nothing is selected, and returns to the Tour home on Cancel. Confirming starts
+  the run with only the chosen Topics in route order: one card per Topic and one
+  Milestone at a time, with Remember, Forgot and a separate reveal control,
+  Milestone pills for multi-Milestone Topics, Next and Back. Tour-wide Learn new
+  and Repeat gaps skip the modal.
 - **Learn new** walks every topic of every filled Section of the selected Tour in
   number order and continues into the next section without stopping. **Repeat
   gaps** walks the same cards but only the Sections of that Tour where an
@@ -101,7 +107,7 @@ start with [Installing the Tour](#installing-the-tour) and the
   nothing-to-repeat message.
 - **All N sections** opens the full list of the Tour's filled Sections at
   `/tours/[alias]/sections` without pagination. Every row shows its number, name,
-  progress bar and counts and starts the same single-section run when tapped.
+  progress bar and counts and opens the same Topic selection modal when tapped.
   Sections with no authored content are not shown to learners.
 - Content is installed explicitly through the installation pipeline: `db:init`
   applies schema and migrations only (no seed rows or Tours), the Content YAML
@@ -434,8 +440,9 @@ mode is gone, so there is no fake-account shortcut
    inside Telegram; the hub shows **Tours** when at least one Showable Tour
    exists, alongside **Quizzes**.
 4. **Train.** Open **Tours** from the hub, choose a Showable Tour, and walk
-   **Learn new**, **Repeat gaps**, or a single Section. Each Topic card shows the
-   current Milestone's name under the Topic title; switch between a Topic's
+   **Learn new**, **Repeat gaps**, or a single Section (after choosing Topics in
+   the selection modal). Each Topic card shows the current Milestone's name under
+   the Topic title; switch between a Topic's
    visible Milestones with the pills above Back/Next. Grade Fields with
    Remember / Forgot, and watch the Field States change: the Tour percentages
    and Section bars move, and **Repeat gaps** picks up the Unlearned Fields of
