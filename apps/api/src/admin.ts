@@ -49,9 +49,9 @@ export function loadTourDetail(
 			number: sections.number,
 			name: sections.name,
 			topicCount: sql<number>`count(distinct ${topics.id})`,
-			authoredFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and ${milestoneFields.text} <> '' then 1 else 0 end), 0)`,
+			authoredFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and trim(${milestoneFields.text}) <> '' then 1 else 0 end), 0)`,
 			notApplicableFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 1 then 1 else 0 end), 0)`,
-			emptyFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and ${milestoneFields.text} = '' then 1 else 0 end), 0)`
+			emptyFields: sql<number>`coalesce(sum(case when ${milestoneFields.notApplicable} = 0 and trim(${milestoneFields.text}) = '' then 1 else 0 end), 0)`
 		})
 		.from(sections)
 		.leftJoin(

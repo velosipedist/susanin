@@ -236,6 +236,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(unknown.status).toBe(1);
 		expect(unknown.stderr).toMatch(/Unknown argument: --reset-progress/);
 
+		const duplicateFile = runPersist(cwd, ['--dev', '--file', file, '--file', file]);
+		expect(duplicateFile.status).toBe(1);
+		expect(duplicateFile.stderr).toMatch(/--file may be passed only once/);
+		expect(duplicateFile.stderr).toContain('Usage: pnpm tour:persist');
+
 		expect(existsSync(devFile(cwd))).toBe(false);
 	});
 

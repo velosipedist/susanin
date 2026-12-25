@@ -78,6 +78,9 @@ export function parseInstanceFileCliArgs(
 				continue;
 			}
 			if (argument === '--file') {
+				if (filePath !== null) {
+					throw new Error('--file may be passed only once.');
+				}
 				filePath = nextValue(argv, ++index, '--file');
 				continue;
 			}

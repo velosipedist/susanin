@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { TourListResponse, TourSummary } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
 import { milestoneFields, tours } from './db/schema';
@@ -26,9 +26,12 @@ export function compareTourSummaries(left: TourSummary, right: TourSummary): num
 	return 0;
 }
 
-/** A field is authored when it has text and is not marked not applicable. */
+/** A field is authored when it has non-whitespace text and is not marked not applicable. */
 export function authoredFieldCondition() {
-	return and(eq(milestoneFields.notApplicable, false), ne(milestoneFields.text, ''));
+	return and(
+		eq(milestoneFields.notApplicable, false),
+		sql`trim(${milestoneFields.text}) <> ''`
+	);
 }
 
 /**

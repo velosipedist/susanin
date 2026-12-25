@@ -276,6 +276,82 @@ sections:
 		expect(restored.tours.map((tour) => tour.alias)).toContain('LOOSE-1');
 		api.close();
 	});
+
+	it('treats whitespace-only Milestone Fields as unwritten for Showable filtering and progress', async () => {
+		const api = createTestApi();
+		const cookie = await cookieForLearner(api, 9011);
+
+		persistTourYaml(
+			api,
+			`tour_alias: BLANK-1
+name: Blank Tour
+sections:
+  - number: 1
+    name: Blank Section
+    topics:
+      - name: Blank Topic
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: '   '
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
+`
+		);
+		persistTourYaml(
+			api,
+			`tour_alias: PADDED-1
+name: Padded Tour
+sections:
+  - number: 1
+    name: Padded Section
+    topics:
+      - name: Padded Topic
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: '   '
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
+      - name: Authored Topic
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Real fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
+`
+		);
+
+		const list = (await (
+			await api.app.request('/api/tours', { headers: { cookie } })
+		).json()) as TourListResponse;
+		const aliases = list.tours.map((tour) => tour.alias);
+		expect(aliases).not.toContain('BLANK-1');
+		expect(aliases).toContain('PADDED-1');
+
+		const homeResponse = await api.app.request('/api/tours/PADDED-1', {
+			headers: { cookie }
+		});
+		expect(homeResponse.status).toBe(200);
+		const home = (await homeResponse.json()) as HomeResponse;
+		expect(home.sections).toEqual([
+			{ number: 1, name: 'Padded Section', learned: 0, unlearned: 0, untouched: 1 }
+		]);
+		api.close();
+	});
 });
 
 describe('Tour-scoped learner routes over HTTP', () => {
