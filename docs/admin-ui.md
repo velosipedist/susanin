@@ -54,14 +54,15 @@ Tours that learners cannot open yet.
 
 ### Admin-touched Tour
 
-An Admin-touched Tour is a Tour whose content was changed through the admin app:
-any successful Section draft save (including a no-op save), Topic reorder, or
-Topic or Milestone edit sets the Tour-level `admin_touched` flag. Installation
-and learner activity never set it. The home Tours table shows the indicator.
-`tour:persist` writes nothing over an Admin-touched Tour until the operator
-types its exact Tour Alias in an interactive terminal on dev and prod, plus
-`prod` on prod; a confirmed persist clears the flag in the same transaction as
-the content replacement and progress reset.
+An Admin-touched Tour is a Tour whose content was saved or reordered through the
+admin app: any successful Tour content save (a Section draft save, including a
+Topic or Milestone edit or a no-op) or Topic reorder sets the Tour-level
+`admin_touched` flag. Installation and learner activity never set it. The home
+Tours table shows the indicator. `tour:persist` writes nothing over an
+Admin-touched Tour until the operator types its exact Tour Alias in an
+interactive terminal on dev and prod, plus `prod` on prod; a confirmed persist
+clears the flag in the same transaction as the content replacement and progress
+reset.
 
 ### Home tables
 
@@ -116,8 +117,8 @@ number order. Selecting a Section opens Section detail under the same Tour.
   transaction.
 - Milestone rename, Topic rename, Section rename, and Topic reorder save
   without a progress prompt.
-- Every successful save from the admin app, including a no-op save, and every
-  Topic reorder marks the Tour Admin-touched.
+- Every successful Tour content save, including a no-op save, and every Topic
+  reorder mark the Tour Admin-touched.
 - There are always exactly six Fields. No Field, Milestone, Topic, or Section
   can be added or deleted, and Milestones cannot be reordered.
 
@@ -298,7 +299,7 @@ Quiz payloads carry no obsolete cohort fields.
   their ordered Milestones are Tour-scoped through them. Milestones own the six
   Fields and the Field States (database triggers keep exactly six Fields per
   Milestone). Hidden Tours stay stored and editable.
-- Side remains stored on Topic as deprecated compatibility metadata; admin
+- Side remains stored on a Topic as deprecated compatibility metadata; admin
   draft saves preserve stored Side values while neither showing nor editing
   them.
 - Remove the obsolete cohort schema and fields; onboarding is invite-only and
@@ -317,7 +318,8 @@ Quiz payloads carry no obsolete cohort fields.
 - The throwaway admin prototype and UI styling.
 - Adopting a UI component library; existing native controls stay.
 - Creating, renaming, changing the alias of, or deleting Tours; creating or
-  deleting Sections, Topics, Fields, Quizzes, or Questions.
+  deleting Sections, Topics, Milestones, Fields, Quizzes, or Questions;
+  reordering Milestones.
 - Picking specific Tour Sections before starting Learn new or Repeat gaps.
 - Editing Question text, markers, Slot structure, or Question numbers.
 - Attempt history or aggregate across-learner question counts.

@@ -105,10 +105,11 @@ start with [Installing the Tour](#installing-the-tour) and the
   Milestone at a time, with Remember, Forgot and a separate reveal control,
   Milestone pills for multi-Milestone Topics, Next and Back. Tour-wide Learn new
   and Repeat gaps skip the modal.
-- **Learn new** walks every topic of every filled Section of the selected Tour in
-  number order and continues into the next section without stopping. **Repeat
-  gaps** walks the same cards but only the Sections of that Tour where an
-  Unlearned field remains. Both keep one **Card N of N** header and one
+- **Learn new** walks every runnable Topic of every filled Section of the
+  selected Tour in number order and continues into the next section without
+  stopping. **Repeat gaps** walks the same cards but only the Sections of that
+  Tour where an Unlearned Field on an authored, applicable Milestone Field
+  remains. Both keep one **Card N of N** header and one
   continuous run bar; Back crosses section boundaries, and exhausting a run
   returns to the Tour home with a green, dismissible run-finished note under the
   overall progress bar. Repeat with no gaps stays on the Tour home with a
@@ -122,10 +123,10 @@ start with [Installing the Tour](#installing-the-tour) and the
   is authored and validated against [docs/content-format.md](docs/content-format.md)
   (optionally offline with `tour:persist:validate --file <yaml>`), and
   `tour:persist` replaces one named Tour's content and resets only that Tour's
-  Field States. Content files require `tour_alias` and `name` headers and a
-  non-empty `milestones` list with all six explicit Field keys under every
-  Topic; superset keys are tolerated and every invalid path is reported in one
-  pass. The retired PDF parse commands (`tour:parse:sides` and
+  Field States. Content files require `tour_alias` and `name` headers, a
+  non-empty `milestones` list under every Topic, and all six explicit Field keys
+  under every Milestone; superset keys are tolerated and every invalid path is
+  reported in one pass. The PDF parse commands (`tour:parse:sides` and
   `tour:parse:topics`) are removed. The API itself seeds nothing; admins correct
   content in the editor between persist runs. `tour:progress:reset --dev|--prod`
   clears every Field State for every Tour and Account without rebuilding
@@ -536,7 +537,7 @@ Rating is derived from the latest completed Blind Run and is never stored.
 argument is required — no command reads or writes a `_local` default. Both target
 exactly one instance; `tour:persist:validate` is a file-only check that takes no
 instance flag, and `tour:progress:reset` targets exactly one instance to clear
-learner progress without rebuilding content. The retired PDF parse commands
+learner progress without rebuilding content. The PDF parse commands
 (`tour:parse:sides` and `tour:parse:topics`) are removed: the Content YAML is
 authored and validated against [docs/content-format.md](docs/content-format.md)
 before persistence. Each Content file carries the required top-level
@@ -598,9 +599,10 @@ pnpm tour:persist:validate --file path/to/content.yaml
 ```
 
 On success it prints the Tour Alias and display name plus Section, Topic,
-Milestone and Field counts and exits zero. A missing or invalid file exits
-nonzero and lists every invalid path in one pass. The copyrighted research
-documents stay gitignored; nothing else is required on the server.
+Milestone and Field counts (authored, not applicable, unwritten) and exits zero.
+A missing or invalid file exits nonzero and lists every invalid path in one
+pass. The copyrighted research documents stay gitignored; nothing else is
+required on the server.
 
 ### 3. Persist the Content file: `tour:persist`
 
@@ -830,11 +832,11 @@ carries the required `tour_alias` and `name` header) — the same write path
 empty schema with zero Showable Tours), the invite-code failure limit,
 persistent membership, `initData` validation, session rejection, no obsolete
 membership-required state, Showable Tour filtering (no Topics, milestone-less
-Topics, empty Sections, authored applicable Milestone Fields) and directory
-ordering with alias tiebreak, hidden/unknown/wrong-case Tour 404s, Tour-scoped
-home, filled Section list, runs, cards with ordered visible Milestones and
-per-Topic progress counts, whole-Milestone progress isolation across Tours and
-Accounts, the retired Topic progress route, hidden Tour
+Topics, empty Sections allowed, authored applicable Milestone Fields) and
+directory ordering with alias tiebreak, hidden/unknown/wrong-case Tour 404s,
+Tour-scoped home, filled Section list, runs, cards with ordered visible
+Milestones and per-Topic progress counts, whole-Milestone progress isolation
+across Tours and Accounts, the retired Topic progress route, hidden Tour
 storage/progress preservation/restoration, multi-Section run construction for
 Learn new and Repeat gaps, Topic selection modal state helpers, Milestone
 classification and leave planning helpers, the admin OIDC round trip,

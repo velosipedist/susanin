@@ -22,12 +22,12 @@ ADR 0013, and ADR 0014.
   verdicts are written together or not at all. Database triggers keep exactly
   six Field rows per Milestone, but do not require every Topic to have one;
   that is a Content and Showable Tour rule.
-- Side remains stored on Topic and remains an optional valid Content key with
+- Side remains stored on a Topic and remains an optional valid Content key with
   accepted values `left`, `supplementary`, and `right`; null or omitted means
   unset. Persist continues to store it. Side is deprecated compatibility
   metadata in types, schema comments, and documentation: neither the learner
   app nor the admin app shows or edits it, admin draft saves preserve stored
-  Side values, and learner read models and UI do not depend on or display it.
+  Side values, and learner read models do not depend on it.
 - A migration creates the Milestone and milestone-owned Field/Field State
   structures, adds `tours.admin_touched` defaulting to false, and backfills one
   Milestone per existing Topic named `Overview`. The name comes from the
@@ -124,10 +124,10 @@ ADR 0013, and ADR 0014.
   and affected Tours) and requires typing `prod` in an interactive terminal; a
   wrong answer, EOF, or non-interactive input aborts nonzero with nothing
   changed.
-- Every successful admin save that changes Tour content (Section draft save,
-  Topic reorder, Topic or Milestone edit) sets the Tour's `admin_touched` flag,
-  even if the save is a no-op, matching the Admin-touched Quiz convention.
-  Installation and learner activity never set it. `tour:persist` guards an
+- Every successful admin Tour content save (a Section draft save, including a
+  Topic or Milestone edit or a no-op) or Topic reorder sets the Tour's
+  `admin_touched` flag, matching the Admin-touched Quiz convention. Installation
+  and learner activity never set it. `tour:persist` guards an
   Admin-touched Tour: an interactive TTY is required, the operator types the
   exact Tour Alias on both dev and prod, and prod additionally requires typing
   `prod` (in either order); a wrong value, EOF, or non-interactive input aborts
@@ -157,9 +157,9 @@ ADR 0013, and ADR 0014.
 - Diff review identifies changed Milestones. When changed Milestone content
   carries learner verdicts, Keep/Reset is scoped to those affected Milestones
   only; Reset deletes verdicts for only those Milestones across all Accounts in
-  the same transaction. Section rename, Topic rename, Topic reorder,
-  Milestone rename, and non-exposed Side changes do not trigger the progress
-  prompt, but every successful save still sets the Tour's Admin-touched flag.
+  the same transaction. Section rename, Topic rename, Milestone rename, and
+  Topic reorder do not trigger the progress prompt, but every successful save
+  still sets the Tour's Admin-touched flag.
 - Admin UI removes Side display from Section Topic lists and the Side selector
   from Topic detail while preserving stored Side values. The admin home Tours
   table shows an Admin-touched indicator. Hidden Tours remain listed, viewable,

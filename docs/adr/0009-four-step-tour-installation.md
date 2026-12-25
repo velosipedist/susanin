@@ -46,15 +46,15 @@ because it added non-deterministic extraction logic, PDF dependencies and
 maintenance burden for a Content file that operators can author and validate
 directly.
 
-`tour:persist` trusts the validated file: it upserts Sections, replaces each
-Topic's ordered Milestones and Fields and its Side, deletes Sections absent
-from the file with their Topics, Milestones and verdicts, and never touches
-accounts or memberships. It always resets the named Tour's Milestone Field
-States. When the Tour is Admin-touched, persist writes nothing until the
-operator types the exact Tour Alias in an interactive terminal on dev and prod,
-plus `prod` on prod; a confirmed persist clears the flag in the same
+`tour:persist` trusts the validated file: it upserts the file's Sections,
+inserts their Topics with their Side, ordered Milestones and Fields, deletes
+Sections absent from the file with their Topics, Milestones and verdicts, and
+never touches accounts or memberships. It always resets the named Tour's
+Milestone Field States. When the Tour is Admin-touched, persist writes nothing
+until the operator types the exact Tour Alias in an interactive terminal on dev
+and prod, plus `prod` on prod; a confirmed persist clears the flag in the same
 transaction. For an unflagged Tour, prod shows exact counts and requires typing
-`prod` in an interactive terminal, dev does not prompt. The file is the source
+`prod` in an interactive terminal; dev does not prompt. The file is the source
 of truth, so persist overwrites admin content edits made since the previous
 persist after that guard.
 

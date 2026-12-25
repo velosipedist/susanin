@@ -28,13 +28,13 @@ pnpm tour:persist:validate --file path/to/content.yaml
 pnpm tour:persist --dev|--prod --file path/to/content.yaml
 ```
 
-The retired PDF parse commands (`tour:parse:sides` and `tour:parse:topics`) are
-not part of authoring or installation; the Content YAML is authored and
-validated against this specification before persistence. Among the Tour
-commands, only `db:init`, `tour:persist`, and `tour:progress:reset` target an
-instance and require exactly one of `--dev` or `--prod`. Dev is the fixed local
-file; prod honours `DATABASE_FILE` and otherwise uses `data/susanin-prod.db`.
-`tour:persist:validate` is file-only and takes no instance flag.
+The PDF parse commands (`tour:parse:sides` and `tour:parse:topics`) are removed;
+the Content YAML is authored and validated against this specification before
+persistence. `db:init`, `tour:persist`, and `tour:progress:reset` each target
+an instance and require exactly one of `--dev` or `--prod`;
+`tour:persist:validate` is file-only and takes no instance flag. Dev is the
+fixed local file; prod honours `DATABASE_FILE` and otherwise uses
+`data/susanin-prod.db`.
 
 `tour:persist:validate --file <yaml>` checks one file with the same validation
 unit as `tour:persist`. It is file-only: it needs no database, no network and no
@@ -61,11 +61,11 @@ and Fields; Section-level assignment keys are not part of the format.
 ## Legacy Content files
 
 The Content file must carry a valid `tour_alias` and `name`. A legacy `group:`
-key is no longer part of the shape and is ignored as an unknown superset key
-(see Superset keys below). Correct a legacy Milestone-less file to the current
-Content YAML shape and validate it against this document before running
-`tour:persist`. `HARTCO-2026` is the only pre-Tour database migration default;
-new Content files never silently join a default Tour.
+key is ignored as an unknown superset key (see Superset keys below). Correct a
+legacy Milestone-less file to the current Content YAML shape and validate it
+against this document before running `tour:persist`. `HARTCO-2026` is the only
+pre-Tour database migration default; new Content files never silently join a
+default Tour.
 
 ## The YAML shape
 
@@ -96,7 +96,7 @@ See [the spec file](./import-shape-tour.yaml).
 - `name` is required, non-empty after trimming, at most 200 characters.
 - `side` is `left`, `supplementary` or `right`, or null when omitted or
   explicitly null. Side is deprecated compatibility metadata retained in
-  Content files and stored on Topics; it is never graded.
+  Content files and stored on a Topic; it is never graded.
 - `milestones` is required and non-empty: the Topic's ordered list of
   Milestones. A missing or empty list is an error.
 - A Topic's position is its array order: the first entry is position 1. There is
@@ -174,11 +174,11 @@ texts, and flags after the Admin-touched guard below. The Fact check workflow
 
 ## Admin-touched Tour guard
 
-An Admin-touched Tour is a Tour whose content was changed through the admin app:
-any successful content save (Section draft save, Topic or Milestone edit) or
-Topic reorder sets its `admin_touched` flag, even when the save is a no-op.
-`tour:persist` checks only that flag, not a content diff. When the flag is set,
-persist writes nothing until the operator types the exact Tour Alias in an
+An Admin-touched Tour is a Tour whose content was saved or reordered through the
+admin app: any successful Tour content save (a Section draft save, including a
+Topic or Milestone edit or a no-op) or Topic reorder sets its `admin_touched`
+flag. `tour:persist` checks only that flag, not a content diff. When the flag is
+set, persist writes nothing until the operator types the exact Tour Alias in an
 interactive terminal, on both dev and prod; prod also still requires typing
 `prod`, in either order. A wrong value, EOF or non-interactive input aborts
 nonzero with the database and flag unchanged. A confirmed persist clears the

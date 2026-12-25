@@ -37,7 +37,7 @@ stored with their content and progress. Unknown, wrong-case, and hidden aliases
 are indistinguishable to learners: every Tour-scoped route returns 404
 `{ error: 'tour-not-found' }`.
 
-Side is deprecated compatibility metadata stored on Topic and accepted in
+Side is deprecated compatibility metadata stored on a Topic and accepted in
 Content files. Learner read models and UI do not depend on or display it.
 
 Tour lists are ordered by case-insensitive display name with exact alias as
