@@ -629,7 +629,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 				return c.json(
 					{
 						error: 'progress-affected',
-						affectedTopicIds: result.review.affectedTopicIds,
+						affectedMilestoneIds: result.review.affectedMilestoneIds,
 						affectedLearners: result.review.affectedLearners,
 						review: result.review
 					},

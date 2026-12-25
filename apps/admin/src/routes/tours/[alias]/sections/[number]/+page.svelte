@@ -7,7 +7,6 @@
 		AdminSectionSaveResponse
 	} from '@susanin/shared';
 	import { parseRouteId, putApi, request } from '../../../../../lib/api';
-	import { sideLabel } from '../../../../../lib/sides';
 
 	let { params }: PageProps = $props();
 
@@ -279,9 +278,6 @@
 						>
 							{topic.name}
 						</a>
-						{#if topic.side}
-							<span class="topic-side muted">{sideLabel(topic.side)}</span>
-						{/if}
 					</li>
 				{/each}
 			</ol>

@@ -138,11 +138,11 @@ describe('admin Tours directory', () => {
 
 		expect(body).toEqual({
 			tours: [
-				{ alias: 'ALPHA-A', name: 'alpha tour' },
-				{ alias: 'ALPHA-B', name: 'Alpha Tour' },
-				{ alias: 'HARTCO-2026', name: 'HARTCO-2026' },
-				{ alias: 'HIDDEN-1', name: 'Hidden Tour' },
-				{ alias: 'ZEBRA-1', name: 'zebra tour' }
+				{ alias: 'ALPHA-A', name: 'alpha tour', adminTouched: false },
+				{ alias: 'ALPHA-B', name: 'Alpha Tour', adminTouched: false },
+				{ alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false },
+				{ alias: 'HIDDEN-1', name: 'Hidden Tour', adminTouched: false },
+				{ alias: 'ZEBRA-1', name: 'zebra tour', adminTouched: false }
 			]
 		});
 		api.close();
@@ -245,7 +245,7 @@ describe('admin Tour detail and hidden Tours', () => {
 
 		const edited: AdminSectionDraft = structuredClone(draft);
 		edited.section.name = 'Finished Hidden Section';
-		edited.topics[0].fields[0].text = 'Authored hidden fact.';
+		edited.topics[0].milestones[0].fields[0].text = 'Authored hidden fact.';
 		const reversed = [...edited.topics].reverse();
 		edited.topics = reversed;
 
@@ -264,6 +264,7 @@ describe('admin Tour detail and hidden Tours', () => {
 			id: draft.topics[0].id,
 			name: 'First Hidden Topic'
 		});
+		expect(review.topics[0].milestones).toHaveLength(1);
 		expect(review.reordered).toBe(true);
 
 		const saveResponse = await api.app.request('/api/admin/tours/HIDDEN-1/sections/1', {
@@ -277,7 +278,11 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(saved.draft.topics.map((topic) => topic.id)).toEqual(
 			reversed.map((topic) => topic.id)
 		);
-		expect(saved.draft.topics[1].fields[0].text).toBe('Authored hidden fact.');
+		expect(saved.draft.topics[1].milestones[0].fields[0].text).toBe('Authored hidden fact.');
+
+		const listResponse = await api.app.request('/api/admin/tours', { headers: { cookie } });
+		const list = (await listResponse.json()) as AdminTourListResponse;
+		expect(list.tours.find((tour) => tour.alias === 'HIDDEN-1')?.adminTouched).toBe(true);
 
 		const orderResponse = await api.app.request(
 			'/api/admin/tours/HIDDEN-1/sections/1/order',
@@ -364,7 +369,7 @@ describe('admin Tour detail and hidden Tours', () => {
 
 		const editedOther: AdminSectionDraft = structuredClone(otherDraft);
 		editedOther.section.name = 'Other Section Renamed';
-		editedOther.topics[0].fields[0].text = 'Other first fact corrected.';
+		editedOther.topics[0].milestones[0].fields[0].text = 'Other first fact corrected.';
 		const saveResponse = await api.app.request('/api/admin/tours/OTHER-2026/sections/1', {
 			method: 'PUT',
 			headers: { cookie, 'content-type': 'application/json' },
@@ -377,7 +382,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(saveResponse.status).toBe(200);
 		const saved = (await saveResponse.json()) as AdminSectionSaveResponse;
 		expect(saved.draft.section.name).toBe('Other Section Renamed');
-		expect(saved.draft.topics[0].fields[0].text).toBe('Other first fact corrected.');
+		expect(saved.draft.topics[0].milestones[0].fields[0].text).toBe(
+			'Other first fact corrected.'
+		);
 
 		const reordered: AdminSectionDraft = structuredClone(saved.draft);
 		reordered.topics = [...reordered.topics].reverse();
@@ -397,7 +404,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(hartcoAfter.topics.map((topic) => topic.id)).toEqual(
 			hartcoDraft.topics.map((topic) => topic.id)
 		);
-		expect(hartcoAfter.topics[0].fields[0].text).toBe(hartcoDraft.topics[0].fields[0].text);
+		expect(hartcoAfter.topics[0].milestones[0].fields[0].text).toBe(
+			hartcoDraft.topics[0].milestones[0].fields[0].text
+		);
 
 		const otherAfter = (await (
 			await api.app.request('/api/admin/tours/OTHER-2026/sections/1', {

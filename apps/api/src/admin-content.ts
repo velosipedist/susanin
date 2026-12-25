@@ -2,12 +2,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	FIELD_KEYS,
-	SIDES,
 	isFieldKey,
-	isSide,
 	type AdminDraftField,
+	type AdminDraftMilestone,
 	type AdminDraftTopic,
 	type AdminFieldDiff,
+	type AdminMilestoneDiff,
 	type AdminSectionDiff,
 	type AdminSectionDraft,
 	type AdminSectionDraftBody,
@@ -17,8 +17,7 @@ import {
 	type FieldKey
 } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { primaryMilestoneIdsByTopic } from './db/milestones';
-import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
+import { fieldStates, milestoneFields, milestones, sections, topics, tours } from './db/schema';
 
 const fieldDraftSchema = z.object({
 	key: z.enum(FIELD_KEYS),
@@ -26,17 +25,22 @@ const fieldDraftSchema = z.object({
 	notApplicable: z.boolean()
 });
 
-const topicDraftSchema = z.object({
+const milestoneDraftSchema = z.object({
 	id: z.number().int().positive(),
 	name: z.string().trim().min(1).max(200),
-	side: z.enum(SIDES).nullable(),
 	fields: z.array(fieldDraftSchema).length(FIELD_KEYS.length)
 });
 
+const topicDraftSchema = z.object({
+	id: z.number().int().positive(),
+	name: z.string().trim().min(1).max(200),
+	milestones: z.array(milestoneDraftSchema).max(500)
+});
+
 /**
- * The editor's save body. A topic must carry exactly six distinct canonical
- * fields and a side the check constraint accepts; anything else is refused
- * before it can reach the database.
+ * The editor's save body. Every topic carries its ordered Milestones and every
+ * Milestone carries exactly six distinct canonical fields; anything else is
+ * refused before it can reach the database.
  */
 export const sectionDraftBodySchema = z
 	.object({
@@ -45,30 +49,42 @@ export const sectionDraftBodySchema = z
 		resetProgress: z.boolean().optional()
 	})
 	.superRefine((draft, ctx) => {
-		const seenIds = new Set<number>();
+		const seenTopicIds = new Set<number>();
+		const seenMilestoneIds = new Set<number>();
 
-		for (const [index, topic] of draft.topics.entries()) {
-			if (seenIds.has(topic.id)) {
+		for (const [topicIndex, topic] of draft.topics.entries()) {
+			if (seenTopicIds.has(topic.id)) {
 				ctx.addIssue({
 					code: 'custom',
-					path: ['topics', index, 'id'],
+					path: ['topics', topicIndex, 'id'],
 					message: 'duplicate topic id'
 				});
 			}
-			seenIds.add(topic.id);
+			seenTopicIds.add(topic.id);
 
-			const keys = new Set(topic.fields.map((field) => field.key));
-			if (keys.size !== FIELD_KEYS.length) {
-				ctx.addIssue({
-					code: 'custom',
-					path: ['topics', index, 'fields'],
-					message: 'exactly six distinct fields are required'
-				});
+			for (const [milestoneIndex, milestone] of topic.milestones.entries()) {
+				if (seenMilestoneIds.has(milestone.id)) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['topics', topicIndex, 'milestones', milestoneIndex, 'id'],
+						message: 'duplicate milestone id'
+					});
+				}
+				seenMilestoneIds.add(milestone.id);
+
+				const keys = new Set(milestone.fields.map((field) => field.key));
+				if (keys.size !== FIELD_KEYS.length) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['topics', topicIndex, 'milestones', milestoneIndex, 'fields'],
+						message: 'exactly six distinct fields are required'
+					});
+				}
 			}
 		}
 	});
 
-/** Reads one Tour's section with its ordered topics and their six fields. */
+/** Reads one Tour's section with its ordered topics and ordered Milestones. */
 export function loadSectionDraft(
 	db: SusaninDatabase,
 	tourId: number,
@@ -84,9 +100,7 @@ export function loadSectionDraft(
 	const topicRows = db
 		.select({
 			id: topics.id,
-			position: topics.position,
-			name: topics.name,
-			side: topics.side
+			name: topics.name
 		})
 		.from(topics)
 		.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
@@ -97,13 +111,25 @@ export function loadSectionDraft(
 		return { section, topics: [] };
 	}
 
-	const primaryMilestoneByTopic = primaryMilestoneIdsByTopic(
-		db,
-		topicRows.map((topic) => topic.id)
-	);
-	const primaryMilestoneIds = [...primaryMilestoneByTopic.values()];
+	const milestoneRows = db
+		.select({
+			id: milestones.id,
+			topicId: milestones.topicId,
+			name: milestones.name
+		})
+		.from(milestones)
+		.where(
+			inArray(
+				milestones.topicId,
+				topicRows.map((topic) => topic.id)
+			)
+		)
+		.orderBy(milestones.topicId, milestones.position)
+		.all();
+
+	const milestoneIds = milestoneRows.map((milestone) => milestone.id);
 	const fieldRows =
-		primaryMilestoneIds.length === 0
+		milestoneIds.length === 0
 			? []
 			: db
 					.select({
@@ -113,7 +139,7 @@ export function loadSectionDraft(
 						notApplicable: milestoneFields.notApplicable
 					})
 					.from(milestoneFields)
-					.where(inArray(milestoneFields.milestoneId, primaryMilestoneIds))
+					.where(inArray(milestoneFields.milestoneId, milestoneIds))
 					.all();
 
 	const fieldsByMilestone = new Map<number, Map<FieldKey, AdminDraftField>>();
@@ -132,22 +158,32 @@ export function loadSectionDraft(
 		});
 	}
 
+	const milestonesByTopic = new Map<number, AdminDraftMilestone[]>();
+	for (const row of milestoneRows) {
+		const fields = fieldsByMilestone.get(row.id);
+		const milestone: AdminDraftMilestone = {
+			id: row.id,
+			name: row.name,
+			fields: FIELD_KEYS.map(
+				(key): AdminDraftField => fields?.get(key) ?? { key, text: '', notApplicable: false }
+			)
+		};
+
+		let list = milestonesByTopic.get(row.topicId);
+		if (!list) {
+			list = [];
+			milestonesByTopic.set(row.topicId, list);
+		}
+		list.push(milestone);
+	}
+
 	return {
 		section,
-		topics: topicRows.map((topic) => {
-			const milestoneId = primaryMilestoneByTopic.get(topic.id);
-			const fields =
-				milestoneId === undefined ? undefined : fieldsByMilestone.get(milestoneId);
-			return {
-				id: topic.id,
-				name: topic.name,
-				side: isSide(topic.side) ? topic.side : null,
-				fields: FIELD_KEYS.map(
-					(key): AdminDraftField =>
-						fields?.get(key) ?? { key, text: '', notApplicable: false }
-				)
-			};
-		})
+		topics: topicRows.map((topic) => ({
+			id: topic.id,
+			name: topic.name,
+			milestones: milestonesByTopic.get(topic.id) ?? []
+		}))
 	};
 }
 
@@ -173,8 +209,9 @@ export function loadTopicSectionDraft(
 
 /**
  * A save carries the section's full topic list, so the draft must name exactly
- * the stored topics. Installation owns Topic lifecycle, so an admin save must
- * never add or delete a topic.
+ * the stored topics and, for each topic, exactly its stored Milestones in
+ * order. Installation owns both lifecycles, so an admin save must never add,
+ * delete, duplicate, reorder or borrow an entity from another Topic or Tour.
  */
 export function draftMatchesStoredTopics(
 	stored: AdminSectionDraft,
@@ -182,14 +219,33 @@ export function draftMatchesStoredTopics(
 ): boolean {
 	if (stored.topics.length !== draft.topics.length) return false;
 
-	const storedIds = new Set(stored.topics.map((topic) => topic.id));
-	return draft.topics.every((topic) => storedIds.has(topic.id));
+	const storedById = new Map(stored.topics.map((topic) => [topic.id, topic]));
+	const draftTopicIds = new Set(draft.topics.map((topic) => topic.id));
+	if (draftTopicIds.size !== draft.topics.length) return false;
+
+	for (const topic of draft.topics) {
+		const previous = storedById.get(topic.id);
+		if (!previous) return false;
+		if (previous.milestones.length !== topic.milestones.length) return false;
+
+		const milestoneIds = new Set(topic.milestones.map((milestone) => milestone.id));
+		if (milestoneIds.size !== topic.milestones.length) return false;
+		if (
+			!previous.milestones.every(
+				(milestone, index) => milestone.id === topic.milestones[index]?.id
+			)
+		) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /**
- * Content changes are a topic name, a field's text, or a field's
- * not-applicable flag. Reorder, side changes and a section rename are saved but
- * never prompt about progress.
+ * Content changes are a Milestone's field text or its not-applicable flag.
+ * Reorder, section/topic/Milestone renames are reported but never prompt about
+ * progress.
  */
 export function diffSectionDraft(
 	stored: AdminSectionDraft,
@@ -197,27 +253,18 @@ export function diffSectionDraft(
 ): AdminSectionDiff {
 	const previousById = new Map(stored.topics.map((topic) => [topic.id, topic]));
 	const changedTopics: AdminTopicDiff[] = [];
-	const sideChanges: AdminSectionDiff['sideChanges'] = [];
 
 	for (const topic of draft.topics) {
 		const previous = previousById.get(topic.id);
 		if (!previous) continue;
 
-		if (previous.side !== topic.side) {
-			sideChanges.push({
-				id: topic.id,
-				previousSide: previous.side,
-				side: topic.side
-			});
-		}
-
-		const fields = diffFields(previous.fields, topic.fields);
-		if (previous.name !== topic.name || fields.length > 0) {
+		const changedMilestones = diffTopicMilestones(previous.milestones, topic.milestones);
+		if (previous.name !== topic.name || changedMilestones.length > 0) {
 			changedTopics.push({
 				id: topic.id,
 				previousName: previous.name,
 				name: topic.name,
-				fields
+				milestones: changedMilestones
 			});
 		}
 	}
@@ -229,9 +276,33 @@ export function diffSectionDraft(
 			name: draft.name
 		},
 		topics: changedTopics,
-		reordered: !sameOrder(stored.topics, draft.topics),
-		sideChanges
+		reordered: !sameOrder(stored.topics, draft.topics)
 	};
+}
+
+function diffTopicMilestones(
+	previous: readonly AdminDraftMilestone[],
+	next: readonly AdminDraftMilestone[]
+): AdminMilestoneDiff[] {
+	const previousById = new Map(previous.map((milestone) => [milestone.id, milestone]));
+	const changed: AdminMilestoneDiff[] = [];
+
+	for (const milestone of next) {
+		const before = previousById.get(milestone.id);
+		if (!before) continue;
+
+		const fields = diffFields(before.fields, milestone.fields);
+		if (before.name !== milestone.name || fields.length > 0) {
+			changed.push({
+				id: milestone.id,
+				previousName: before.name,
+				name: milestone.name,
+				fields
+			});
+		}
+	}
+
+	return changed;
 }
 
 function diffFields(
@@ -267,28 +338,15 @@ function sameOrder(previous: readonly AdminDraftTopic[], next: readonly AdminDra
 }
 
 /**
- * The changed topics that already carry at least one verdict, plus the number
- * of distinct accounts holding those verdicts.
+ * The changed Milestones that already carry at least one verdict, plus the
+ * number of distinct accounts holding those verdicts.
  */
 export function loadAffectedProgress(
 	db: SusaninDatabase,
-	topicIds: readonly number[]
-): { affectedTopicIds: number[]; affectedLearners: number } {
-	if (topicIds.length === 0) {
-		return { affectedTopicIds: [], affectedLearners: 0 };
-	}
-
-	const milestoneRows = db
-		.select({ id: milestones.id, topicId: milestones.topicId })
-		.from(milestones)
-		.where(inArray(milestones.topicId, [...topicIds]))
-		.all();
-	const topicByMilestone = new Map(
-		milestoneRows.map((milestone) => [milestone.id, milestone.topicId])
-	);
-	const milestoneIds = milestoneRows.map((milestone) => milestone.id);
+	milestoneIds: readonly number[]
+): { affectedMilestoneIds: number[]; affectedLearners: number } {
 	if (milestoneIds.length === 0) {
-		return { affectedTopicIds: [], affectedLearners: 0 };
+		return { affectedMilestoneIds: [], affectedLearners: 0 };
 	}
 
 	const rows = db
@@ -297,21 +355,19 @@ export function loadAffectedProgress(
 			accountId: fieldStates.accountId
 		})
 		.from(fieldStates)
-		.where(inArray(fieldStates.milestoneId, milestoneIds))
+		.where(inArray(fieldStates.milestoneId, [...milestoneIds]))
 		.all();
 
-	const affectedTopicIds = new Set<number>();
+	const affectedMilestoneIds = new Set<number>();
 	const affectedAccounts = new Set<number>();
 
 	for (const row of rows) {
-		const topicId = topicByMilestone.get(row.milestoneId);
-		if (topicId === undefined) continue;
-		affectedTopicIds.add(topicId);
+		affectedMilestoneIds.add(row.milestoneId);
 		affectedAccounts.add(row.accountId);
 	}
 
 	return {
-		affectedTopicIds: [...affectedTopicIds].sort((left, right) => left - right),
+		affectedMilestoneIds: [...affectedMilestoneIds].sort((left, right) => left - right),
 		affectedLearners: affectedAccounts.size
 	};
 }
@@ -323,12 +379,14 @@ export function reviewSectionDraft(
 	draft: AdminSectionDraftBody
 ): AdminSectionReview {
 	const diff = diffSectionDraft(stored, draft);
+	const changedContentMilestoneIds = diff.topics.flatMap((topic) =>
+		topic.milestones
+			.filter((milestone) => milestone.fields.length > 0)
+			.map((milestone) => milestone.id)
+	);
 	return {
 		...diff,
-		...loadAffectedProgress(
-			db,
-			diff.topics.map((topic) => topic.id)
-		)
+		...loadAffectedProgress(db, changedContentMilestoneIds)
 	};
 }
 
@@ -339,9 +397,9 @@ export type SaveSectionResult =
 	| { status: 'progress-affected'; review: AdminSectionReview };
 
 /**
- * Diffs the full draft and writes it only when no changed topic carries a
+ * Diffs the full draft and writes it only when no changed Milestone carries a
  * verdict, or when the caller has explicitly chosen Keep or Reset after the
- * 409. Reset removes the affected topics' verdicts for every account; Keep
+ * 409. Reset removes the affected Milestones' verdicts for every account; Keep
  * writes the content and leaves every verdict alone.
  */
 export function saveSectionDraft(
@@ -355,12 +413,12 @@ export function saveSectionDraft(
 	if (!draftMatchesStoredTopics(stored, draft)) return { status: 'invalid-topics' };
 
 	const review = reviewSectionDraft(db, stored, draft);
-	if (review.affectedTopicIds.length > 0 && draft.resetProgress === undefined) {
+	if (review.affectedMilestoneIds.length > 0 && draft.resetProgress === undefined) {
 		return { status: 'progress-affected', review };
 	}
 
-	const resetTopicIds = draft.resetProgress === true ? review.affectedTopicIds : [];
-	writeSectionDraft(db, tourId, sectionNumber, draft, resetTopicIds);
+	const resetMilestoneIds = draft.resetProgress === true ? review.affectedMilestoneIds : [];
+	writeSectionDraft(db, tourId, sectionNumber, draft, resetMilestoneIds);
 	const saved = loadSectionDraft(db, tourId, sectionNumber);
 	if (!saved) return { status: 'not-found' };
 
@@ -377,42 +435,33 @@ function topicInSection(tourId: number, sectionNumber: number, topicId: number) 
 }
 
 /**
- * Writes a whole section in one transaction. Positions move through negatives
- * first so the unique (section, position) index never sees two equal values
- * during a reorder. When `resetTopicIds` is given, every verdict on those
- * topics is deleted for every account in the same transaction.
+ * Writes a whole section in one transaction. Topic positions move through
+ * negatives first so the unique (section, position) index never sees two equal
+ * values during a reorder. Stored Side values and Milestone positions are
+ * never exposed or changed. Every successful write marks the Tour
+ * Admin-touched. When `resetMilestoneIds` is given, every verdict on those
+ * Milestones is deleted for every account in the same transaction.
  */
 export function writeSectionDraft(
 	db: SusaninDatabase,
 	tourId: number,
 	sectionNumber: number,
 	draft: AdminSectionDraftBody,
-	resetTopicIds: readonly number[] = []
+	resetMilestoneIds: readonly number[] = []
 ): void {
 	db.transaction((tx) => {
-		if (resetTopicIds.length > 0) {
+		if (resetMilestoneIds.length > 0) {
 			tx.delete(fieldStates)
-				.where(
-					inArray(
-						fieldStates.milestoneId,
-						tx
-							.select({ id: milestones.id })
-							.from(milestones)
-							.where(inArray(milestones.topicId, [...resetTopicIds]))
-					)
-				)
+				.where(inArray(fieldStates.milestoneId, [...resetMilestoneIds]))
 				.run();
 		}
+
+		tx.update(tours).set({ adminTouched: true }).where(eq(tours.id, tourId)).run();
 
 		tx.update(sections)
 			.set({ name: draft.name })
 			.where(and(eq(sections.tourId, tourId), eq(sections.number, sectionNumber)))
 			.run();
-
-		const primaryMilestoneByTopic = primaryMilestoneIdsByTopic(
-			tx,
-			draft.topics.map((topic) => topic.id)
-		);
 
 		for (const [index, topic] of draft.topics.entries()) {
 			tx.update(topics)
@@ -421,25 +470,55 @@ export function writeSectionDraft(
 				.run();
 		}
 
+		const allowedTopics = new Set(
+			tx
+				.select({ id: topics.id })
+				.from(topics)
+				.where(and(eq(topics.tourId, tourId), eq(topics.sectionNumber, sectionNumber)))
+				.all()
+				.map((topic) => topic.id)
+		);
+		const topicIds = [...allowedTopics];
+		const milestoneTopicById = new Map<number, number>();
+		if (topicIds.length > 0) {
+			for (const row of tx
+				.select({ id: milestones.id, topicId: milestones.topicId })
+				.from(milestones)
+				.where(inArray(milestones.topicId, topicIds))
+				.all()) {
+				milestoneTopicById.set(row.id, row.topicId);
+			}
+		}
+
 		for (const [index, topic] of draft.topics.entries()) {
+			if (!allowedTopics.has(topic.id)) continue;
+
 			tx.update(topics)
-				.set({ position: index + 1, name: topic.name, side: topic.side })
+				.set({ position: index + 1, name: topic.name })
 				.where(topicInSection(tourId, sectionNumber, topic.id))
 				.run();
 
-			const milestoneId = primaryMilestoneByTopic.get(topic.id);
-			if (milestoneId === undefined) continue;
+			for (const milestone of topic.milestones) {
+				if (milestoneTopicById.get(milestone.id) !== topic.id) continue;
 
-			for (const field of topic.fields) {
-				tx.update(milestoneFields)
-					.set({ text: field.text, notApplicable: field.notApplicable })
+				tx.update(milestones)
+					.set({ name: milestone.name })
 					.where(
-						and(
-							eq(milestoneFields.milestoneId, milestoneId),
-							eq(milestoneFields.key, field.key)
-						)
+						and(eq(milestones.id, milestone.id), eq(milestones.topicId, topic.id))
 					)
 					.run();
+
+				for (const field of milestone.fields) {
+					tx.update(milestoneFields)
+						.set({ text: field.text, notApplicable: field.notApplicable })
+						.where(
+							and(
+								eq(milestoneFields.milestoneId, milestone.id),
+								eq(milestoneFields.key, field.key)
+							)
+						)
+						.run();
+				}
 			}
 		}
 	});

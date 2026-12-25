@@ -31,7 +31,10 @@ export function isAdminAccount(
 
 /** Every installed Tour, including hidden ones, in directory order. */
 export function loadTourList(db: SusaninDatabase): AdminTourListResponse {
-	const rows = db.select({ alias: tours.alias, name: tours.name }).from(tours).all();
+	const rows = db
+		.select({ alias: tours.alias, name: tours.name, adminTouched: tours.adminTouched })
+		.from(tours)
+		.all();
 	rows.sort(compareTourSummaries);
 	return { tours: rows };
 }

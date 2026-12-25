@@ -5,7 +5,7 @@ import type {
 	Run,
 	SectionRun
 } from '@susanin/shared';
-import { fieldStates, topics } from '../src/db/schema';
+import { fieldStates, milestones, topics } from '../src/db/schema';
 import {
 	callRoute,
 	cookieForLearner,
@@ -141,6 +141,48 @@ describe('removed topic create and delete routes', () => {
 			draft.topics.map((topic) => topic.id)
 		);
 		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
+		api.close();
+	});
+});
+
+describe('removed Milestone create, delete and reorder routes', () => {
+	it('offers no Milestone lifecycle endpoint and leaves stored Milestones untouched', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const before = await draftFor(api, cookie);
+		const topic = before.topics[0];
+		const milestone = topic.milestones[0];
+		const storedBefore = api.db.select().from(milestones).orderBy(milestones.id).all();
+
+		const attempts: ApiRoute[] = [
+			{
+				method: 'POST',
+				path: `/api/admin/tours/HARTCO-2026/topics/${topic.id}/milestones`,
+				body: { name: 'New milestone' }
+			},
+			{
+				method: 'DELETE',
+				path: `/api/admin/tours/HARTCO-2026/milestones/${milestone.id}`
+			},
+			{
+				method: 'PUT',
+				path: `/api/admin/tours/HARTCO-2026/topics/${topic.id}/milestones/order`,
+				body: { milestoneIds: [...topic.milestones].reverse().map((item) => item.id) }
+			},
+			{
+				method: 'PUT',
+				path: '/api/admin/tours/HARTCO-2026/sections/1/milestones/order',
+				body: { milestoneIds: [...topic.milestones].reverse().map((item) => item.id) }
+			}
+		];
+
+		for (const attempt of attempts) {
+			const response = await callRoute(api, attempt, cookie);
+			expect(response.status, `${attempt.method} ${attempt.path}`).toBe(404);
+		}
+
+		expect(await draftFor(api, cookie)).toEqual(before);
+		expect(api.db.select().from(milestones).orderBy(milestones.id).all()).toEqual(storedBefore);
 		api.close();
 	});
 });

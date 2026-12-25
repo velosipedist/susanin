@@ -568,7 +568,10 @@ export type AdminSectionSummary = {
 	status: AdminSectionStatus;
 };
 
-export type AdminTourSummary = TourSummary;
+/** One Tour row in the admin directory, including whether admins edited it. */
+export type AdminTourSummary = TourSummary & {
+	adminTouched: boolean;
+};
 
 export type AdminTourListResponse = {
 	tours: AdminTourSummary[];
@@ -576,7 +579,7 @@ export type AdminTourListResponse = {
 
 /** One Tour's admin detail: its identity and installed Section summaries. */
 export type AdminTourDetailResponse = {
-	tour: AdminTourSummary;
+	tour: TourSummary;
 	sections: AdminSectionSummary[];
 	totalSections: number;
 };
@@ -596,16 +599,24 @@ export type AdminPeopleResponse = {
 /** One field in the section editor, always one of the six canonical keys. */
 export type AdminDraftField = CardFieldInput;
 
-/** One topic in a section's full draft; array order is the route order. */
-export type AdminDraftTopic = {
+/** One ordered Milestone of a Topic in an admin draft. */
+export type AdminDraftMilestone = {
 	id: number;
 	name: string;
-	/** @deprecated Retained and preserved for stored Topic compatibility. */
-	side: Side | null;
 	fields: AdminDraftField[];
 };
 
-/** The editor's load response: one section with its ordered topics and six fields each. */
+/**
+ * One topic in a section's full draft; array order is the route order.
+ * Milestone array order is the stored Milestone order. Side is not exposed.
+ */
+export type AdminDraftTopic = {
+	id: number;
+	name: string;
+	milestones: AdminDraftMilestone[];
+};
+
+/** The editor's load response: one section with its ordered topics and Milestones. */
 export type AdminSectionDraft = {
 	section: { number: number; name: string };
 	topics: AdminDraftTopic[];
@@ -634,32 +645,39 @@ export type AdminFieldDiff = {
 	notApplicable: boolean;
 };
 
-/** One topic whose name, field text or not-applicable flag changed. */
-export type AdminTopicDiff = {
+/** One Milestone whose name, field text or not-applicable flag changed. */
+export type AdminMilestoneDiff = {
 	id: number;
 	previousName: string;
 	name: string;
 	fields: AdminFieldDiff[];
 };
 
-/** The content diff; order, side and section-name edits are reported but are not content changes. */
+/** One topic whose name or one of its Milestones changed. */
+export type AdminTopicDiff = {
+	id: number;
+	previousName: string;
+	name: string;
+	milestones: AdminMilestoneDiff[];
+};
+
+/** The content diff; order, section and entity renames are reported but not content changes. */
 export type AdminSectionDiff = {
 	section: { number: number; previousName: string; name: string };
 	topics: AdminTopicDiff[];
 	reordered: boolean;
-	sideChanges: Array<{ id: number; previousSide: Side | null; side: Side | null }>;
 };
 
 /** A save preview: the diff plus the progress it would affect if written. */
 export type AdminSectionReview = AdminSectionDiff & {
-	affectedTopicIds: number[];
+	affectedMilestoneIds: number[];
 	affectedLearners: number;
 };
 
 /** A refused save. Nothing has been written when this body is returned. */
 export type AdminProgressConflict = {
 	error: 'progress-affected';
-	affectedTopicIds: number[];
+	affectedMilestoneIds: number[];
 	affectedLearners: number;
 	review: AdminSectionReview;
 };
