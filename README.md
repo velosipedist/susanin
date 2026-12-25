@@ -626,6 +626,7 @@ first.
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row and user table, then recreates the schema from migrations | Nothing but the migrated schema — zero Tours, Accounts, or other rows |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Only the named Tour's content, its Field States and progress | Other Tours and their progress, Accounts, invite attempts, Quizzes, and quiz progress; the named Tour is rebuilt from the file |
+| `pnpm tour:progress:reset --dev\|--prod` | Every Tour Field State for every Account | Tours and all content, Accounts, invite attempts, Quizzes, quiz progress and Admin-touched flags |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Only the named Quiz's reset or removed Questions, their Slots, Options and replies, and Feedback Runs whose snapshot empties | Unchanged Questions and their Option ids, Blind Runs, Feedback Runs with surviving snapshots, other Quizzes, Tours and their progress, Accounts and invite attempts |
 | The admin edit-time Keep/Reset prompt ([ADR 0003](docs/adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
@@ -914,6 +915,7 @@ shapes.
 | `pnpm tour:parse:sides --syllabus <pdf> --out <json>` | Parse the Syllabus into the hand-editable, identity-free Sides cache |
 | `pnpm tour:parse:topics --brief <pdf> --sides <json> --out <yaml> --alias <alias> --name <name>` | Author one Tour's Content file from the Brief, Sides cache and DeepSeek |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | Deterministically replace the named Tour's content and reset only its Field States from the Content file |
+| `pnpm tour:progress:reset --dev\|--prod` | Delete every Field State for every Tour and Account in one instance while keeping content, Accounts, Quizzes and Admin-touched flags; prod shows counts and requires typing `prod` in a terminal |
 | `pnpm quiz:parse:distractors --file <yaml>` | Validate one Quiz YAML file and author only its missing Distractors with DeepSeek (file only; no database) |
 | `pnpm quiz:persist --dev\|--prod --file <yaml>` | Deterministically install or update one Quiz from its YAML file, keeping progress for unchanged correct answers and guarding Admin-touched Quizzes behind a typed `quiz_code` confirmation |
 | `pnpm typecheck` | Type-check every workspace package |
