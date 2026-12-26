@@ -5,7 +5,7 @@ import type {
 	Run,
 	SectionRun
 } from '@susanin/shared';
-import { fieldStates, topics } from '../src/db/schema';
+import { fieldStates, milestones, topics } from '../src/db/schema';
 import {
 	callRoute,
 	cookieForLearner,
@@ -67,16 +67,20 @@ async function gradeAll(api: TestApi, learnerCookie: string, topicId: number): P
 	const card = run.cards.find((candidate) => candidate.id === topicId);
 	expect(card).toBeDefined();
 
-	const verdicts = Object.fromEntries(card!.fields.map((field) => [field.key, 'learned']));
-	const response = await api.app.request(
-		`/api/tours/HARTCO-2026/topics/${topicId}/progress`,
-		{
-			method: 'POST',
-			headers: { cookie: learnerCookie, 'content-type': 'application/json' },
-			body: JSON.stringify({ verdicts })
-		}
-	);
-	expect(response.status).toBe(200);
+	for (const milestone of card!.milestones) {
+		const verdicts = Object.fromEntries(
+			milestone.fields.map((field) => [field.key, 'learned'])
+		);
+		const response = await api.app.request(
+			`/api/tours/HARTCO-2026/milestones/${milestone.id}/progress`,
+			{
+				method: 'POST',
+				headers: { cookie: learnerCookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ verdicts })
+			}
+		);
+		expect(response.status).toBe(200);
+	}
 }
 
 describe('removed topic create and delete routes', () => {
@@ -141,6 +145,48 @@ describe('removed topic create and delete routes', () => {
 			draft.topics.map((topic) => topic.id)
 		);
 		expect(api.db.select().from(fieldStates).all()).toHaveLength(4);
+		api.close();
+	});
+});
+
+describe('removed Milestone create, delete and reorder routes', () => {
+	it('offers no Milestone lifecycle endpoint and leaves stored Milestones untouched', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		const before = await draftFor(api, cookie);
+		const topic = before.topics[0];
+		const milestone = topic.milestones[0];
+		const storedBefore = api.db.select().from(milestones).orderBy(milestones.id).all();
+
+		const attempts: ApiRoute[] = [
+			{
+				method: 'POST',
+				path: `/api/admin/tours/HARTCO-2026/topics/${topic.id}/milestones`,
+				body: { name: 'New milestone' }
+			},
+			{
+				method: 'DELETE',
+				path: `/api/admin/tours/HARTCO-2026/milestones/${milestone.id}`
+			},
+			{
+				method: 'PUT',
+				path: `/api/admin/tours/HARTCO-2026/topics/${topic.id}/milestones/order`,
+				body: { milestoneIds: [...topic.milestones].reverse().map((item) => item.id) }
+			},
+			{
+				method: 'PUT',
+				path: '/api/admin/tours/HARTCO-2026/sections/1/milestones/order',
+				body: { milestoneIds: [...topic.milestones].reverse().map((item) => item.id) }
+			}
+		];
+
+		for (const attempt of attempts) {
+			const response = await callRoute(api, attempt, cookie);
+			expect(response.status, `${attempt.method} ${attempt.path}`).toBe(404);
+		}
+
+		expect(await draftFor(api, cookie)).toEqual(before);
+		expect(api.db.select().from(milestones).orderBy(milestones.id).all()).toEqual(storedBefore);
 		api.close();
 	});
 });

@@ -11,6 +11,22 @@ UI, fields, cohort routes and Group moves are removed from admin screens, API
 payloads and Quiz rosters. The prior rejection of a Tour entity noted below is
 reversed, and the Group references below are superseded._
 
+_Amended by [ADR 0015](0015-topic-milestones.md): Fields and Field States belong
+to Milestones owned by Topics. Topic detail shows the ordered Milestone
+breakdown and links to the deep-linkable nested Milestone editor at
+`/admin/tours/[alias]/topics/[id]/milestones/[milestoneId]`; Section drafts and
+saves carry each Topic's ordered Milestones by id and refuse added, deleted,
+duplicated, reordered, or cross-Tour entities. Keep/Reset is scoped to the
+changed Milestones that carry verdicts, with Reset clearing only those
+Milestones across all Accounts in the same transaction; Milestone, Topic, and
+Section renames and Topic reorder do not prompt. There is no Milestone create,
+delete, or reorder endpoint or control. Side is removed from Section Topic
+lists and Topic detail while stored Side values are preserved; every successful
+Tour content save or Topic reorder, including a no-op save, sets the Tour-level
+Admin-touched flag; and hidden Tours remain listed and editable. The Topic
+Field ownership, Side, Keep/Reset, and Milestone lifecycle statements below are
+superseded._
+
 The admin app was one page that mixed summary tables, an inline Section editor,
 the cohort map, and People into one screen. Quiz content had no admin surface at all. Admins could not correct a Quiz name, answer, or Distractor without editing YAML and re-running `quiz:persist`. This ADR makes the admin app an entity-first directory with a route per screen or modal transition, adds a narrow Quiz editor, and protects those edits from a plain `quiz:persist`. The admin app edits installed content only: it never creates or deletes Tour content or Quiz content. Content installation keeps lifecycle ownership. ADR 0009's rejection of a Tour entity stays; there is no Tour table or screen, and the home Sections table is the Tour. People stays unchanged, so ADR 0006 stays. ADR 0003's Topic save-time Keep/Reset choice stays. This ADR amends ADR 0010 and ADR 0011's file-is-truth rule for Quizzes after an admin edit.
 

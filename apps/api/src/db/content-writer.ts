@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { FIELD_KEYS } from '@susanin/shared';
-import type { ContentSection } from '../content';
+import type { ContentMilestone, ContentSection, ContentTopic } from '../content';
 import type { SusaninDatabase } from './index';
-import { sections, topicFields, topics } from './schema';
+import { milestoneFields, milestones, sections, topics } from './schema';
 
 /** Any write surface shared by a database and its transaction. */
 export type ContentWriter = Pick<SusaninDatabase, 'delete' | 'insert' | 'update'>;
@@ -19,8 +19,9 @@ export function upsertSection(tx: ContentWriter, tourId: number, section: Conten
 }
 
 /**
- * Inserts one Section's Topics in array order. The six-row trigger supplies each
- * Topic's Fields, which are then written with its text and not-applicable flag.
+ * Inserts one Section's Topics in array order, each with its ordered Milestones.
+ * The milestone insert trigger supplies the six Fields, which are then written
+ * with each Milestone's Content text and not-applicable flags.
  */
 export function insertSectionTopics(
 	tx: ContentWriter,
@@ -28,7 +29,7 @@ export function insertSectionTopics(
 	section: ContentSection
 ): void {
 	for (const [index, topic] of section.topics.entries()) {
-		const inserted = tx
+		const insertedTopic = tx
 			.insert(topics)
 			.values({
 				tourId,
@@ -40,16 +41,48 @@ export function insertSectionTopics(
 			.returning({ id: topics.id })
 			.get();
 
-		if (!inserted) {
+		if (!insertedTopic) {
 			throw new Error(`Could not insert section ${section.number}: ${topic.name}.`);
 		}
 
-		for (const key of FIELD_KEYS) {
-			const field = topic.fields[key];
-			tx.update(topicFields)
-				.set({ text: field.text, notApplicable: field.notApplicable })
-				.where(and(eq(topicFields.topicId, inserted.id), eq(topicFields.key, key)))
-				.run();
+		insertTopicMilestones(tx, insertedTopic.id, topic);
+	}
+}
+
+/** Inserts one Topic's Milestones in array order and writes each one's Fields. */
+function insertTopicMilestones(tx: ContentWriter, topicId: number, topic: ContentTopic): void {
+	for (const [index, milestone] of topic.milestones.entries()) {
+		const insertedMilestone = tx
+			.insert(milestones)
+			.values({
+				topicId,
+				position: index + 1,
+				name: milestone.name
+			})
+			.returning({ id: milestones.id })
+			.get();
+
+		if (!insertedMilestone) {
+			throw new Error(`Could not insert Milestone ${milestone.name} for Topic ${topic.name}.`);
 		}
+
+		writeMilestoneFields(tx, insertedMilestone.id, milestone);
+	}
+}
+
+/** Writes the six Field answers onto the rows the milestone insert trigger created. */
+function writeMilestoneFields(
+	tx: ContentWriter,
+	milestoneId: number,
+	milestone: ContentMilestone
+): void {
+	for (const key of FIELD_KEYS) {
+		const field = milestone.fields[key];
+		tx.update(milestoneFields)
+			.set({ text: field.text, notApplicable: field.notApplicable })
+			.where(
+				and(eq(milestoneFields.milestoneId, milestoneId), eq(milestoneFields.key, key))
+			)
+			.run();
 	}
 }

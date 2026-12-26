@@ -1,9 +1,4 @@
-import {
-	exitOnHelp,
-	nextValue,
-	rejectUnexpectedArgument,
-	reportUsageError
-} from '../content-cli';
+import { parseFileOnlyCliArgs } from '../content-cli';
 import { deepSeekConfigFromEnv, DeepSeekError } from '../extract/deepseek';
 import { ExtractionError } from '../extract/fields';
 import { generateQuizDistractors } from './distractors';
@@ -25,34 +20,8 @@ opens a database and takes no --dev/--prod flag. Set DEEPSEEK_API_KEY (and
 optionally DEEPSEEK_API_BASE) in the root .env. The YAML shape is specified in
 docs/quiz-format.md.`;
 
-type Options = { filePath: string };
-
-/** Hand-rolled flags: --file and --help, with no instance flag. */
-function parseArgs(argv: string[]): Options | null {
-	exitOnHelp(argv, USAGE);
-
-	try {
-		let filePath: string | null = null;
-		for (let index = 0; index < argv.length; index += 1) {
-			const argument = argv[index];
-			if (argument === '--file') {
-				filePath = nextValue(argv, ++index, '--file');
-				continue;
-			}
-			rejectUnexpectedArgument(argument);
-		}
-		if (filePath === null) {
-			throw new Error('A Quiz file path is required: pass --file <yaml>.');
-		}
-		return { filePath };
-	} catch (error) {
-		reportUsageError(error, USAGE);
-		return null;
-	}
-}
-
 async function main(argv: string[]): Promise<void> {
-	const options = parseArgs(argv);
+	const options = parseFileOnlyCliArgs(argv, USAGE, 'Quiz');
 	if (!options) return;
 
 	const loaded = readQuizFile(options.filePath);

@@ -10,119 +10,143 @@ sections:
     topics:
       - name: Sample Ferry Pier
         side: left
-        fields:
-          what:
-            text: A fictional pier where the example ferry docks.
-          when:
-            text: Built in the invented year 1901.
-          where:
-            text: At the eastern edge of the example waterfront.
-          why:
-            notApplicable: true
-          who:
-            notApplicable: true
-          how:
-            text: Walk the example promenade to the pier gate.
+        milestones:
+          - name: Early Pier
+            fields:
+              what:
+                text: A fictional pier where the example ferry docks.
+              when:
+                text: Built in the invented year 1901.
+              where:
+                text: At the eastern edge of the example waterfront.
+              why:
+                notApplicable: true
+              who:
+                notApplicable: true
+              how:
+                text: Walk the example promenade to the pier gate.
+          - name: Planned Pier Rebuild
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Fictional Clock Tower
         side: right
-        fields:
-          what:
-            text: A made-up clock tower beside the pier.
-          when:
-            text: Its bell first rang in the invented year 1922.
-          where: {}
-          why:
-            text: It marked the ferry schedule for invented residents.
-          who:
-            notApplicable: true
-          how: {}
-      # Side unset: the example Syllabus does not name this topic.
+        milestones:
+          - name: Clock Tower Opening
+            fields:
+              what:
+                text: A made-up clock tower beside the pier.
+              when:
+                text: Its bell first rang in the invented year 1922.
+              where: {}
+              why:
+                text: It marked the ferry schedule for invented residents.
+              who:
+                notApplicable: true
+              how: {}
+      # Side unset: the example Content file does not name this topic's side.
       - name: Unnamed Statue
-        fields:
-          what:
-            text: A statue of an invented person.
-          when: {}
-          where: {}
-          why: {}
-          who:
-            text: Depicts the fictional explorer Example Explorer.
-          how: {}
+        milestones:
+          - name: Statue Dedication
+            fields:
+              what:
+                text: A statue of an invented person.
+              when: {}
+              where: {}
+              why: {}
+              who:
+                text: Depicts the fictional explorer Example Explorer.
+              how: {}
   - number: 2
     name: Sample Old Town
     topics:
       - name: Invented Temple
         side: supplementary
-        fields:
-          what:
-            text: A fictional temple dedicated to an invented guardian.
-          when:
-            text: Founded in the invented year 1850.
-          where:
-            text: On a made-up lane in the sample old town.
-          why:
-            text: Invented fishermen prayed here before leaving harbour.
-          who:
-            notApplicable: true
-          how: {}
+        milestones:
+          - name: Temple Founding
+            fields:
+              what:
+                text: A fictional temple dedicated to an invented guardian.
+              when:
+                text: Founded in the invented year 1850.
+              where:
+                text: On a made-up lane in the sample old town.
+              why:
+                text: Invented fishermen prayed here before leaving harbour.
+              who:
+                notApplicable: true
+              how: {}
       - name: Example Market
         side: left
-        fields:
-          what:
-            text: A covered market of invented stalls.
-          when:
-            text: Opened in the invented year 1965.
-          where:
-            text: Beside the fictional temple square.
-          why:
-            text: It replaced an invented open-air bazaar.
-          who:
-            text: Run by the fictional market association.
-          how:
-            text: Enter through the example arcade on the left.
+        milestones:
+          - name: Market Opening
+            fields:
+              what:
+                text: A covered market of invented stalls.
+              when:
+                text: Opened in the invented year 1965.
+              where:
+                text: Beside the fictional temple square.
+              why:
+                text: It replaced an invented open-air bazaar.
+              who:
+                text: Run by the fictional market association.
+              how:
+                text: Enter through the example arcade on the left.
   - number: 3
     name: Made-up Hillside
     topics:
       - name: Fictional Lookout
         side: right
-        fields:
-          what:
-            text: A lookout point over the imaginary bay.
-          when: {}
-          where:
-            text: Halfway up the made-up hillside path.
-          why: {}
-          who: {}
-          how: {}
+        milestones:
+          - name: Lookout Construction
+            fields:
+              what:
+                text: A lookout point over the imaginary bay.
+              when: {}
+              where:
+                text: Halfway up the made-up hillside path.
+              why: {}
+              who: {}
+              how: {}
   - number: 4
     name: Imaginary Bay
     topics:
       - name: Sample Beach
         side: left
-        fields:
-          what:
-            text: A small beach of invented golden sand.
-          when:
-            notApplicable: true
-          where:
-            notApplicable: true
-          why:
-            notApplicable: true
-          who:
-            notApplicable: true
-          how:
-            notApplicable: true
+        milestones:
+          - name: Beach Formation
+            fields:
+              what:
+                text: A small beach of invented golden sand.
+              when:
+                notApplicable: true
+              where:
+                notApplicable: true
+              why:
+                notApplicable: true
+              who:
+                notApplicable: true
+              how:
+                notApplicable: true
   - number: 5
     name: Pretend Village
     topics:
       - name: Example Heritage House
         side: supplementary
-        fields:
-          what:
-            text: A restored house of the fictional village founder.
-          when:
-            text: Restored in the invented year 1998.
-          where: {}
-          why: {}
-          who:
-            text: Home of the invented family Example.
-          how: {}
+        milestones:
+          - name: House Restoration
+            fields:
+              what:
+                text: A restored house of the fictional village founder.
+              when:
+                text: Restored in the invented year 1998.
+              where: {}
+              why: {}
+              who:
+                text: Home of the invented family Example.
+              how: {}

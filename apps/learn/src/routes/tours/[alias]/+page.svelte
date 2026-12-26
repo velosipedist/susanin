@@ -4,26 +4,39 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
-		isFieldStateValue,
-		leaveAction,
+		allTopicsState,
+		currentTopicMilestone,
+		gradeMilestoneField,
+		milestoneStudyState,
+		planTopicLeave,
+		preselectedTopicIds,
 		runFromSection,
+		runnableTopics,
+		startTopicStudyState,
 		stepRun,
+		switchTopicMilestone,
+		toggleAllTopics,
+		toggleMilestoneReveal,
 		type FieldKey,
 		type FieldStateValue,
+		type MilestoneLeaveWrite,
 		type Run,
-		type TourRunKind,
-		type Verdicts
+		type SectionRun,
+		type TopicCard,
+		type TopicLeavePlan,
+		type TopicStudyState,
+		type TourRunKind
 	} from '@susanin/shared';
 	import {
 		loadSectionRun,
 		loadTourHome,
 		loadTourHomeForSession,
 		loadTourRun,
-		saveTopicProgress,
+		saveMilestoneProgress,
 		type TourHomeResult
 	} from '#lib/api';
 	import BackLink from '#lib/back-link.svelte';
-	import { fieldLabel, sideLabel } from '#lib/card';
+	import { fieldLabel } from '#lib/card';
 	import { overallStats, sectionStats } from '#lib/home';
 	import { statusMessage } from '#lib/status';
 
@@ -40,10 +53,13 @@
 
 	let run = $state<Run | null>(null);
 	let cardIndex = $state(0);
-	let verdicts = $state<Verdicts>({});
-	let revealed = $state<FieldKey | null>(null);
+	let topicState = $state<TopicStudyState | null>(null);
 	let saving = $state(false);
 	let pendingAction = $state<NavAction | null>(null);
+
+	let sectionPicker = $state<SectionRun | null>(null);
+	let pickerSelected = $state<number[]>([]);
+	let allTopicsCheckbox = $state<HTMLInputElement | null>(null);
 
 	onMount(async () => {
 		const loaded = await loadTourHome(alias);
@@ -73,15 +89,34 @@
 	);
 
 	const card = $derived(run ? (run.cards[cardIndex] ?? null) : null);
-	const cardFields = $derived(card?.fields ?? []);
 	const cardCount = $derived(run?.cards.length ?? 0);
-	const side = $derived(sideLabel(card?.side ?? null));
+	const milestone = $derived(
+		card && topicState ? currentTopicMilestone(card, topicState) : null
+	);
+	const milestoneStudy = $derived(
+		milestone && topicState
+			? milestoneStudyState(topicState, milestone.id)
+			: { verdicts: {}, revealed: null }
+	);
+	const verdicts = $derived(milestoneStudy.verdicts);
+	const revealed = $derived(milestoneStudy.revealed);
+	const milestoneIndex = $derived(topicState?.milestoneIndex ?? 0);
+	const cardFields = $derived(milestone?.fields ?? []);
+	const leavePlan = $derived(card && topicState ? planTopicLeave(card, topicState) : null);
+	const partialMilestoneCount = $derived(leavePlan?.partialMilestoneIds.length ?? 0);
+	const milestoneCount = $derived(card?.milestones.length ?? 0);
 	const runPercent = $derived(
 		cardCount === 0 ? 0 : Math.round(((cardIndex + 1) / cardCount) * 100)
 	);
-	const gradedCount = $derived(
-		cardFields.filter((field) => isFieldStateValue(verdicts[field.key])).length
-	);
+
+	const pickerTopics = $derived(sectionPicker ? runnableTopics(sectionPicker.cards) : []);
+	const pickerAllState = $derived(allTopicsState(pickerTopics, pickerSelected));
+
+	$effect(() => {
+		if (allTopicsCheckbox) {
+			allTopicsCheckbox.indeterminate = pickerAllState === 'some';
+		}
+	});
 
 	/** The Section requested by a deep link, if any. */
 	function requestedSection(): number | null {
@@ -101,12 +136,19 @@
 		openingSection = number;
 		runError = '';
 		note = '';
+		closeTopicPicker();
 
 		const loaded = await loadSectionRun(alias, number);
 		openingSection = null;
 
 		if (loaded.status === 'ready') {
-			beginRun(runFromSection(loaded.run));
+			const topics = runnableTopics(loaded.run.cards);
+			if (topics.length === 0) {
+				runError = 'That section has no authored content to train yet.';
+				return;
+			}
+			sectionPicker = loaded.run;
+			pickerSelected = preselectedTopicIds(topics);
 			return;
 		}
 
@@ -121,6 +163,35 @@
 				runError = 'That section could not be loaded. Try again in a moment.';
 				break;
 		}
+	}
+
+	function togglePickerTopic(topicId: number) {
+		pickerSelected = pickerSelected.includes(topicId)
+			? pickerSelected.filter((id) => id !== topicId)
+			: [...pickerSelected, topicId];
+	}
+
+	function toggleAllPickerTopics() {
+		pickerSelected = toggleAllTopics(pickerTopics, pickerSelected);
+	}
+
+	function closeTopicPicker() {
+		sectionPicker = null;
+		pickerSelected = [];
+	}
+
+	function confirmTopicSelection() {
+		if (!sectionPicker || pickerAllState === 'none') return;
+
+		const picker = sectionPicker;
+		const selected = [...pickerSelected];
+		closeTopicPicker();
+		beginRun(runFromSection(picker, selected));
+	}
+
+	function cancelTopicSelection() {
+		closeTopicPicker();
+		runError = '';
 	}
 
 	async function startTourRun(kind: TourRunKind) {
@@ -158,66 +229,74 @@
 		run = next;
 		runFinished = false;
 		cardIndex = 0;
-		resetCard();
+		startTopic(next.cards[0]);
 	}
 
-	function resetCard() {
-		verdicts = {};
-		revealed = null;
+	function startTopic(card: TopicCard | undefined) {
+		topicState = card ? startTopicStudyState(card) : null;
 		pendingAction = null;
 		runError = '';
 	}
 
 	function grade(key: FieldKey, value: FieldStateValue) {
-		verdicts = { ...verdicts, [key]: value };
-
-		if (value === 'unlearned') {
-			revealed = key;
-		} else if (revealed === key) {
-			revealed = null;
-		}
+		if (!card || !topicState) return;
+		topicState = gradeMilestoneField(card, topicState, key, value);
 	}
 
 	function toggleReveal(key: FieldKey) {
-		revealed = revealed === key ? null : key;
+		if (!card || !topicState) return;
+		topicState = toggleMilestoneReveal(card, topicState, key);
+	}
+
+	function switchMilestone(index: number) {
+		if (!card || !topicState || saving) return;
+		topicState = switchTopicMilestone(card, topicState, index);
 	}
 
 	async function requestLeave(action: NavAction) {
-		if (!card || saving) return;
+		if (!card || !topicState || saving) return;
 
-		const rule = leaveAction(card.fields, verdicts);
+		const plan = planTopicLeave(card, topicState);
 
-		if (rule === 'confirm') {
+		if (plan.needsConfirmation) {
 			pendingAction = action;
 			return;
 		}
 
-		if (rule === 'write') {
-			const saved = await persist(card.id);
+		await leaveWithPlan(action, plan);
+	}
+
+	async function leaveWithPlan(action: NavAction, plan: TopicLeavePlan) {
+		if (plan.writes.length > 0) {
+			const saved = await persistMilestones(plan.writes);
 			if (!saved) return;
 		}
 
 		performLeave(action);
 	}
 
-	async function persist(topicId: number): Promise<boolean> {
+	async function persistMilestones(writes: readonly MilestoneLeaveWrite[]): Promise<boolean> {
 		saving = true;
 		runError = '';
 
 		try {
-			const outcome = await saveTopicProgress(alias, topicId, verdicts);
+			for (const write of writes) {
+				const outcome = await saveMilestoneProgress(alias, write.milestoneId, write.verdicts);
 
-			switch (outcome) {
-				case 'ok':
-					await refreshHome();
-					return true;
-				case 'rejected':
-					runError = 'That card was not complete. Grade every fact and try again.';
-					return false;
-				case 'unavailable':
-					runError = 'Progress could not be saved. Try again in a moment.';
-					return false;
+				switch (outcome) {
+					case 'ok':
+						continue;
+					case 'rejected':
+						runError = 'That milestone was not complete. Grade every fact and try again.';
+						return false;
+					case 'unavailable':
+						runError = 'Progress could not be saved. Try again in a moment.';
+						return false;
+				}
 			}
+
+			await refreshHome();
+			return true;
 		} finally {
 			saving = false;
 		}
@@ -239,7 +318,7 @@
 		}
 
 		cardIndex = nextIndex;
-		resetCard();
+		startTopic(run?.cards[nextIndex]);
 	}
 
 	async function finishRun() {
@@ -250,7 +329,9 @@
 	async function closeRun() {
 		run = null;
 		cardIndex = 0;
-		resetCard();
+		topicState = null;
+		pendingAction = null;
+		runError = '';
 		await refreshHome();
 	}
 
@@ -260,10 +341,13 @@
 		else if (refreshed.status === 'not-found') await goto(resolve('/tours'));
 	}
 
-	function confirmLeave() {
+	async function confirmLeave() {
+		if (!pendingAction || saving || !card || !topicState) return;
+
 		const action = pendingAction;
-		if (!action) return;
-		performLeave(action);
+		const plan = planTopicLeave(card, topicState);
+		pendingAction = null;
+		await leaveWithPlan(action, plan);
 	}
 </script>
 
@@ -271,7 +355,7 @@
 	<title>Susanin · {home?.tour.name ?? 'Tours'}</title>
 </svelte:head>
 
-{#if run && card}
+{#if run && card && milestone}
 <main class="run">
 	<header class="run-header">
 		<button
@@ -300,18 +384,10 @@
 	<article class="card" aria-labelledby="card-title">
 		<p class="card-eyebrow">Section {card.section.number} · {card.section.name}</p>
 		<h1 class="card-title" id="card-title">{card.name}</h1>
-		<p class="card-meta">Topic {card.position} of {card.topicCount}</p>
-
-		{#if side}
-			<p class="side side-{side.align}">
-				{#if side.arrow === '←'}←{/if}
-				<span>{side.text}</span>
-				{#if side.arrow === '→'}→{/if}
-			</p>
-		{/if}
+		<p class="card-meta">{milestone.name}</p>
 
 		<ol class="facts">
-			{#each card.fields as field (field.key)}
+			{#each cardFields as field (field.key)}
 				<li
 					class="fact"
 					class:fact-learned={verdicts[field.key] === 'learned'}
@@ -362,17 +438,40 @@
 	{/if}
 
 	<nav class="run-nav" aria-label="Card navigation">
-		<button
-			class="nav-back"
-			type="button"
-			disabled={cardIndex === 0 || saving}
-			onclick={() => requestLeave('back')}
-		>
-			Back
-		</button>
-		<button class="nav-next" type="button" disabled={saving} onclick={() => requestLeave('next')}>
-			{saving ? 'Saving…' : 'Next'}
-		</button>
+		{#if card.milestones.length > 1}
+			<div class="milestone-pills" aria-label="Milestones">
+				{#each card.milestones as pill, index (pill.id)}
+					<button
+						class="milestone-pill"
+						class:chosen={index === milestoneIndex}
+						type="button"
+						aria-pressed={index === milestoneIndex}
+						disabled={saving}
+						onclick={() => switchMilestone(index)}
+					>
+						{pill.name}
+					</button>
+				{/each}
+			</div>
+		{/if}
+		<div class="run-nav-buttons">
+			<button
+				class="nav-back"
+				type="button"
+				disabled={cardIndex === 0 || saving}
+				onclick={() => requestLeave('back')}
+			>
+				Back
+			</button>
+			<button
+				class="nav-next"
+				type="button"
+				disabled={saving}
+				onclick={() => requestLeave('next')}
+			>
+				{saving ? 'Saving…' : 'Next'}
+			</button>
+		</div>
 	</nav>
 </main>
 {:else if home && overall}
@@ -530,12 +629,64 @@
 </main>
 {/if}
 
+{#if sectionPicker}
+	<div class="dialog-backdrop">
+		<div
+			class="dialog picker-dialog"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="topic-picker-title"
+		>
+			<h2 class="dialog-title" id="topic-picker-title">Choose topics to study</h2>
+			<p class="dialog-copy">
+				Section {sectionPicker.section.number} · {sectionPicker.section.name}
+			</p>
+			<label class="picker-all">
+				<input
+					type="checkbox"
+					bind:this={allTopicsCheckbox}
+					checked={pickerAllState === 'all'}
+					onchange={toggleAllPickerTopics}
+				/>
+				<span>All</span>
+			</label>
+			<ul class="picker-list" aria-label="Topics">
+				{#each pickerTopics as topic (topic.id)}
+					<li>
+						<label class="picker-row">
+							<input
+								type="checkbox"
+								checked={pickerSelected.includes(topic.id)}
+								onchange={() => togglePickerTopic(topic.id)}
+							/>
+							<span>{topic.name}</span>
+						</label>
+					</li>
+				{/each}
+			</ul>
+			<div class="dialog-actions">
+				<button class="dialog-cancel" type="button" onclick={cancelTopicSelection}>Cancel</button>
+				<button
+					class="picker-ok"
+					type="button"
+					disabled={pickerAllState === 'none'}
+					onclick={confirmTopicSelection}
+				>
+					OK
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
+
 {#if pendingAction}
 	<div class="dialog-backdrop">
 		<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="discard-title">
-			<h2 class="dialog-title" id="discard-title">Discard this partial card?</h2>
+			<h2 class="dialog-title" id="discard-title">Discard partial milestones?</h2>
 			<p class="dialog-copy">
-				{gradedCount} of {cardFields.length} facts graded. Nothing on this card will be saved.
+				{partialMilestoneCount} of {milestoneCount}
+				{milestoneCount === 1 ? 'milestone is' : 'milestones are'} only partly graded. Complete
+				milestones will be saved; partial work will be discarded.
 			</p>
 			<div class="dialog-actions">
 				<button class="dialog-cancel" type="button" onclick={() => (pendingAction = null)}>
@@ -944,7 +1095,7 @@
 		max-width: 430px;
 		min-height: 100dvh;
 		margin: 0 auto;
-		padding: 0.9rem 1.15rem calc(6.5rem + env(safe-area-inset-bottom));
+		padding: 0.9rem 1.15rem calc(8.5rem + env(safe-area-inset-bottom));
 	}
 
 	.run-header {
@@ -1029,25 +1180,6 @@
 		margin: 0.25rem 0 0;
 		font-size: 0.78rem;
 		color: #6d7c71;
-	}
-
-	.side {
-		margin: 0.75rem 0 0;
-		font-size: 0.82rem;
-		font-weight: 650;
-		color: #4d5d52;
-	}
-
-	.side-start {
-		text-align: left;
-	}
-
-	.side-center {
-		text-align: center;
-	}
-
-	.side-end {
-		text-align: right;
 	}
 
 	.facts {
@@ -1149,8 +1281,8 @@
 		position: fixed;
 		inset: auto 0 0;
 		z-index: 10;
-		display: flex;
-		gap: 0.7rem;
+		display: grid;
+		gap: 0.55rem;
 		width: 100%;
 		max-width: 430px;
 		margin: 0 auto;
@@ -1158,6 +1290,38 @@
 		background: rgba(241, 244, 238, 0.96);
 		border-top: 1px solid #e1e7dc;
 		backdrop-filter: blur(10px);
+	}
+
+	.milestone-pills {
+		display: flex;
+		gap: 0.4rem;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.milestone-pill {
+		flex: none;
+		border: 1px solid #d9e1d4;
+		border-radius: 999px;
+		padding: 0.42rem 0.75rem;
+		background: #fff;
+		color: #4d5d52;
+		font: inherit;
+		font-size: 0.78rem;
+		font-weight: 650;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.milestone-pill.chosen {
+		border-color: #2f7d4f;
+		background: #e3f1e6;
+		color: #246640;
+	}
+
+	.run-nav-buttons {
+		display: flex;
+		gap: 0.7rem;
 	}
 
 	.nav-back,
@@ -1250,5 +1414,64 @@
 		border: 1px solid #b4453b;
 		background: #fbe8e6;
 		color: #9c352d;
+	}
+
+	.picker-dialog {
+		max-width: 380px;
+	}
+
+	.picker-all {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		margin-top: 0.85rem;
+		padding: 0 0.1rem;
+		font-size: 0.9rem;
+		font-weight: 650;
+		cursor: pointer;
+	}
+
+	.picker-all input,
+	.picker-row input {
+		flex: none;
+		width: 1.05rem;
+		height: 1.05rem;
+		margin: 0;
+		accent-color: #2f7d4f;
+	}
+
+	.picker-list {
+		list-style: none;
+		margin: 0.55rem 0 0;
+		padding: 0;
+		max-height: 45vh;
+		overflow-y: auto;
+		border: 1px solid #e1e7dc;
+		border-radius: 14px;
+	}
+
+	.picker-list li + li {
+		border-top: 1px solid #edf1e9;
+	}
+
+	.picker-row {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 0.65rem 0.75rem;
+		font-size: 0.9rem;
+		color: #14221a;
+		cursor: pointer;
+	}
+
+	.picker-ok {
+		border: 1px solid #2f7d4f;
+		background: #2f7d4f;
+		color: #fff;
+	}
+
+	.picker-ok:disabled {
+		opacity: 0.45;
+		cursor: default;
 	}
 </style>

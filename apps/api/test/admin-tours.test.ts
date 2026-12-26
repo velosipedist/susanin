@@ -9,13 +9,14 @@ import type {
 	AdminTourListResponse
 } from '@susanin/shared';
 import { parseContent } from '../src/content';
-import { fieldStates, sections, topicFields, topics, tours } from '../src/db/schema';
+import { fieldStates, milestoneFields, sections, topics, tours } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
 import { fixtureText } from './cli-helpers';
 import {
 	callRoute,
 	cookieForLearner,
 	createTestApi,
+	milestoneForTopic,
 	onboardLearner,
 	signIn,
 	type ApiRoute,
@@ -63,7 +64,25 @@ sections:
     name: Unfinished Section
     topics:
       - name: First Hidden Topic
+        milestones:
+          - name: Overview
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Second Hidden Topic
+        milestones:
+          - name: Overview
+            fields:
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -79,13 +98,27 @@ sections:
     name: Other Section
     topics:
       - name: Other First Topic
-        fields:
-          what:
-            text: Other first fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other first fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
       - name: Other Second Topic
-        fields:
-          what:
-            text: Other second fact.
+        milestones:
+          - name: Overview
+            fields:
+              what:
+                text: Other second fact.
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
 `
 	);
 }
@@ -105,11 +138,11 @@ describe('admin Tours directory', () => {
 
 		expect(body).toEqual({
 			tours: [
-				{ alias: 'ALPHA-A', name: 'alpha tour' },
-				{ alias: 'ALPHA-B', name: 'Alpha Tour' },
-				{ alias: 'HARTCO-2026', name: 'HARTCO-2026' },
-				{ alias: 'HIDDEN-1', name: 'Hidden Tour' },
-				{ alias: 'ZEBRA-1', name: 'zebra tour' }
+				{ alias: 'ALPHA-A', name: 'alpha tour', adminTouched: false },
+				{ alias: 'ALPHA-B', name: 'Alpha Tour', adminTouched: false },
+				{ alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false },
+				{ alias: 'HIDDEN-1', name: 'Hidden Tour', adminTouched: false },
+				{ alias: 'ZEBRA-1', name: 'zebra tour', adminTouched: false }
 			]
 		});
 		api.close();
@@ -148,7 +181,7 @@ describe('admin Tour detail and hidden Tours', () => {
 			topicCount: 3,
 			authoredFields: 9,
 			notApplicableFields: 3,
-			emptyFields: 6,
+			emptyFields: 12,
 			status: 'partial'
 		});
 
@@ -212,7 +245,7 @@ describe('admin Tour detail and hidden Tours', () => {
 
 		const edited: AdminSectionDraft = structuredClone(draft);
 		edited.section.name = 'Finished Hidden Section';
-		edited.topics[0].fields[0].text = 'Authored hidden fact.';
+		edited.topics[0].milestones[0].fields[0].text = 'Authored hidden fact.';
 		const reversed = [...edited.topics].reverse();
 		edited.topics = reversed;
 
@@ -231,6 +264,7 @@ describe('admin Tour detail and hidden Tours', () => {
 			id: draft.topics[0].id,
 			name: 'First Hidden Topic'
 		});
+		expect(review.topics[0].milestones).toHaveLength(1);
 		expect(review.reordered).toBe(true);
 
 		const saveResponse = await api.app.request('/api/admin/tours/HIDDEN-1/sections/1', {
@@ -244,7 +278,11 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(saved.draft.topics.map((topic) => topic.id)).toEqual(
 			reversed.map((topic) => topic.id)
 		);
-		expect(saved.draft.topics[1].fields[0].text).toBe('Authored hidden fact.');
+		expect(saved.draft.topics[1].milestones[0].fields[0].text).toBe('Authored hidden fact.');
+
+		const listResponse = await api.app.request('/api/admin/tours', { headers: { cookie } });
+		const list = (await listResponse.json()) as AdminTourListResponse;
+		expect(list.tours.find((tour) => tour.alias === 'HIDDEN-1')?.adminTouched).toBe(true);
 
 		const orderResponse = await api.app.request(
 			'/api/admin/tours/HIDDEN-1/sections/1/order',
@@ -280,12 +318,86 @@ describe('admin Tour detail and hidden Tours', () => {
 			.find((row) => row.id === draft.topics[0].id);
 		expect(firstTopic).toBeDefined();
 		const what = api.db
-			.select({ text: topicFields.text })
-			.from(topicFields)
-			.where(eq(topicFields.topicId, draft.topics[0].id))
+			.select({ text: milestoneFields.text })
+			.from(milestoneFields)
+			.where(eq(milestoneFields.milestoneId, milestoneForTopic(api, firstTopic!.id).id))
 			.all()
 			.find((row) => row.text === 'Authored hidden fact.');
 		expect(what).toBeDefined();
+		api.close();
+	});
+
+	it('sets Admin-touched on hidden Tours through save, no-op save and reorder per Tour', async () => {
+		const api = createAdminApi();
+		const cookie = await adminCookie(api);
+		persistHiddenTour(api, 'HIDDEN-EDIT', 'Hidden Edit');
+		persistHiddenTour(api, 'HIDDEN-NOOP', 'Hidden Noop');
+		persistHiddenTour(api, 'HIDDEN-ORDER', 'Hidden Order');
+		persistHiddenTour(api, 'HIDDEN-UNTOUCHED', 'Hidden Untouched');
+
+		async function flags(): Promise<Map<string, boolean>> {
+			const response = await api.app.request('/api/admin/tours', { headers: { cookie } });
+			expect(response.status).toBe(200);
+			const body = (await response.json()) as AdminTourListResponse;
+			return new Map(body.tours.map((tour) => [tour.alias, tour.adminTouched]));
+		}
+
+		async function hiddenDraft(alias: string): Promise<AdminSectionDraft> {
+			const response = await api.app.request(`/api/admin/tours/${alias}/sections/1`, {
+				headers: { cookie }
+			});
+			expect(response.status).toBe(200);
+			return (await response.json()) as AdminSectionDraft;
+		}
+
+		async function saveDraft(alias: string, draft: AdminSectionDraft): Promise<Response> {
+			return api.app.request(`/api/admin/tours/${alias}/sections/1`, {
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({ name: draft.section.name, topics: draft.topics })
+			});
+		}
+
+		const initial = await flags();
+		expect(initial.get('HIDDEN-EDIT')).toBe(false);
+		expect(initial.get('HIDDEN-NOOP')).toBe(false);
+		expect(initial.get('HIDDEN-ORDER')).toBe(false);
+		expect(initial.get('HIDDEN-UNTOUCHED')).toBe(false);
+
+		const edited = await hiddenDraft('HIDDEN-EDIT');
+		edited.section.name = 'Edited hidden Section';
+		edited.topics[0].milestones[0].fields[0].text = 'Authored hidden fact.';
+		expect((await saveDraft('HIDDEN-EDIT', edited)).status).toBe(200);
+
+		const noop = await hiddenDraft('HIDDEN-NOOP');
+		const preview = await api.app.request('/api/admin/tours/HIDDEN-NOOP/sections/1/review', {
+			method: 'POST',
+			headers: { cookie, 'content-type': 'application/json' },
+			body: JSON.stringify({ name: noop.section.name, topics: noop.topics })
+		});
+		expect(preview.status).toBe(200);
+		expect((await flags()).get('HIDDEN-NOOP')).toBe(false);
+		expect((await saveDraft('HIDDEN-NOOP', noop)).status).toBe(200);
+
+		const ordered = await hiddenDraft('HIDDEN-ORDER');
+		const orderResponse = await api.app.request(
+			'/api/admin/tours/HIDDEN-ORDER/sections/1/order',
+			{
+				method: 'PUT',
+				headers: { cookie, 'content-type': 'application/json' },
+				body: JSON.stringify({
+					topicIds: ordered.topics.map((topic) => topic.id).reverse()
+				})
+			}
+		);
+		expect(orderResponse.status).toBe(200);
+
+		const final = await flags();
+		expect(final.get('HIDDEN-EDIT')).toBe(true);
+		expect(final.get('HIDDEN-NOOP')).toBe(true);
+		expect(final.get('HIDDEN-ORDER')).toBe(true);
+		expect(final.get('HIDDEN-UNTOUCHED')).toBe(false);
+		expect(final.get('HARTCO-2026')).toBe(false);
 		api.close();
 	});
 
@@ -318,9 +430,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(foreignTopic.status).toBe(404);
 
 		const learner = await cookieForLearner(api, LEARNER_TELEGRAM_ID);
-		const otherFirstId = otherDraft.topics[0].id;
+		const otherFirstMilestoneId = otherDraft.topics[0].milestones[0].id;
 		const gradeResponse = await api.app.request(
-			`/api/tours/OTHER-2026/topics/${otherFirstId}/progress`,
+			`/api/tours/OTHER-2026/milestones/${otherFirstMilestoneId}/progress`,
 			{
 				method: 'POST',
 				headers: { cookie: learner, 'content-type': 'application/json' },
@@ -331,7 +443,7 @@ describe('admin Tour detail and hidden Tours', () => {
 
 		const editedOther: AdminSectionDraft = structuredClone(otherDraft);
 		editedOther.section.name = 'Other Section Renamed';
-		editedOther.topics[0].fields[0].text = 'Other first fact corrected.';
+		editedOther.topics[0].milestones[0].fields[0].text = 'Other first fact corrected.';
 		const saveResponse = await api.app.request('/api/admin/tours/OTHER-2026/sections/1', {
 			method: 'PUT',
 			headers: { cookie, 'content-type': 'application/json' },
@@ -344,7 +456,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(saveResponse.status).toBe(200);
 		const saved = (await saveResponse.json()) as AdminSectionSaveResponse;
 		expect(saved.draft.section.name).toBe('Other Section Renamed');
-		expect(saved.draft.topics[0].fields[0].text).toBe('Other first fact corrected.');
+		expect(saved.draft.topics[0].milestones[0].fields[0].text).toBe(
+			'Other first fact corrected.'
+		);
 
 		const reordered: AdminSectionDraft = structuredClone(saved.draft);
 		reordered.topics = [...reordered.topics].reverse();
@@ -364,7 +478,9 @@ describe('admin Tour detail and hidden Tours', () => {
 		expect(hartcoAfter.topics.map((topic) => topic.id)).toEqual(
 			hartcoDraft.topics.map((topic) => topic.id)
 		);
-		expect(hartcoAfter.topics[0].fields[0].text).toBe(hartcoDraft.topics[0].fields[0].text);
+		expect(hartcoAfter.topics[0].milestones[0].fields[0].text).toBe(
+			hartcoDraft.topics[0].milestones[0].fields[0].text
+		);
 
 		const otherAfter = (await (
 			await api.app.request('/api/admin/tours/OTHER-2026/sections/1', {

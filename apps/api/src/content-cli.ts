@@ -1,11 +1,65 @@
 import { readFileSync } from 'node:fs';
 import { ContentFormatError, parseContent, type ContentFile } from './content';
+import type { DatabaseReadiness } from './db';
 import { INSTANCE_FLAGS, instanceFromArgv, INSTANCE_REQUIRED_MESSAGE, type Instance } from './instance';
 
-export type InstanceFileCliOptions = {
-	instance: Instance;
+export type FileCliOptions = {
 	filePath: string;
 };
+
+export type InstanceFileCliOptions = FileCliOptions & {
+	instance: Instance;
+};
+
+/**
+ * Parses the arguments every file-only CLI shares: a required --file, --help,
+ * and nothing else. `fileKind` names the file in the missing-path error
+ * ("Content", "Quiz"). A parse error prints the message and the usage text,
+ * sets a failing exit code and returns null; the caller then returns without
+ * touching anything.
+ */
+export function parseFileOnlyCliArgs(
+	argv: string[],
+	usage: string,
+	fileKind: string
+): FileCliOptions | null {
+	exitOnHelp(argv, usage);
+
+	try {
+		return { filePath: parseRequiredFilePath(argv, fileKind, rejectUnexpectedArgument) };
+	} catch (error) {
+		reportUsageError(error, usage);
+		return null;
+	}
+}
+
+/**
+ * Reads the single required --file path. Every other argument is passed to
+ * `reject`; a repeated or missing --file is a usage error.
+ */
+function parseRequiredFilePath(
+	argv: string[],
+	fileKind: string,
+	reject: (argument: string) => void
+): string {
+	let filePath: string | null = null;
+	for (let index = 0; index < argv.length; index += 1) {
+		const argument = argv[index];
+		if (argument === '--file') {
+			if (filePath !== null) {
+				throw new Error('--file may be passed only once.');
+			}
+			filePath = nextValue(argv, ++index, '--file');
+			continue;
+		}
+		reject(argument);
+	}
+
+	if (filePath === null) {
+		throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
+	}
+	return filePath;
+}
 
 /**
  * Parses the arguments every instance-targeted file CLI shares: exactly one
@@ -27,23 +81,13 @@ export function parseInstanceFileCliArgs(
 			throw new Error(INSTANCE_REQUIRED_MESSAGE);
 		}
 
-		let filePath: string | null = null;
-		for (let index = 0; index < argv.length; index += 1) {
-			const argument = argv[index];
+		const filePath = parseRequiredFilePath(argv, fileKind, (argument) => {
 			if (INSTANCE_FLAGS.includes(argument)) {
 				// Already consumed by instanceFromArgv above.
-				continue;
-			}
-			if (argument === '--file') {
-				filePath = nextValue(argv, ++index, '--file');
-				continue;
+				return;
 			}
 			throw new Error(`Unknown argument: ${argument}`);
-		}
-
-		if (filePath === null) {
-			throw new Error(`A ${fileKind} file path is required: pass --file <yaml>.`);
-		}
+		});
 
 		return { instance, filePath };
 	} catch (error) {
@@ -73,6 +117,31 @@ export function reportUsageError(error: unknown, usage: string): void {
 	process.exitCode = 1;
 }
 
+/** Explains why an instance database cannot be used yet. */
+export function databaseNotReadyDetail(
+	instance: Instance,
+	file: string,
+	readiness: Exclude<DatabaseReadiness, { status: 'ready' }>
+): string {
+	return readiness.status === 'missing'
+		? `The ${instance} database does not exist at ${file}.`
+		: `The ${instance} database is not initialized: ${readiness.reason}.`;
+}
+
+/**
+ * Reports a missing or uninitialized instance database and points at db:init.
+ * The caller returns without creating or migrating anything.
+ */
+export function reportDatabaseNotReady(
+	instance: Instance,
+	file: string,
+	readiness: Exclude<DatabaseReadiness, { status: 'ready' }>
+): void {
+	console.error(databaseNotReadyDetail(instance, file, readiness));
+	console.error(`Run pnpm db:init --${instance} first.`);
+	process.exitCode = 1;
+}
+
 /** Reports an invalid Content file, naming its path and the offending lines. */
 export function reportInvalidContent(filePath: string, error: ContentFormatError): void {
 	console.error(`Invalid content file ${filePath}:`);
@@ -84,6 +153,19 @@ export type ContentLoadResult =
 	| { status: 'loaded'; content: ContentFile }
 	| { status: 'missing' }
 	| { status: 'invalid'; error: ContentFormatError };
+
+/** Reports a missing or invalid Content file and sets a failing exit code. */
+export function reportContentLoadFailure(
+	filePath: string,
+	loaded: Exclude<ContentLoadResult, { status: 'loaded' }>
+): void {
+	if (loaded.status === 'missing') {
+		console.error(`Content file not found at ${filePath}.`);
+		process.exitCode = 1;
+		return;
+	}
+	reportInvalidContent(filePath, loaded.error);
+}
 
 /** Reads a Content file once; a missing or invalid file is a status, not a throw. */
 export function readContentFile(filePath: string): ContentLoadResult {
@@ -103,16 +185,11 @@ export function readContentFile(filePath: string): ContentLoadResult {
 	}
 }
 
-/** The value following a flag; a missing value or another flag is an error. */
-export function nextValue(
-	argv: string[],
-	index: number,
-	flag: string,
-	noun = 'path'
-): string {
+/** The path following a flag; a missing path or another flag is an error. */
+export function nextValue(argv: string[], index: number, flag: string): string {
 	const value = argv[index];
 	if (!value || value.startsWith('--')) {
-		throw new Error(`${flag} needs a ${noun}.`);
+		throw new Error(`${flag} needs a path.`);
 	}
 	return value;
 }

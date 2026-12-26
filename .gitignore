@@ -1,11 +1,9 @@
 # OS noise
 .DS_Store
 
-# Source documents — HKTB copyrighted, not for redistribution
+# Source documents — copyrighted research material, not for redistribution
 /*.pdf
 /*.docx
-# Committed test fixtures only: forged PDFs (and cleared samples) for the suite.
-!apps/api/test/fixtures/**/*.pdf
 
 # Scratch work, local-only files and agent logs
 _local/

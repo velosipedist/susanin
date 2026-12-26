@@ -8,22 +8,50 @@ sections:
     topics:                   # array order is the route order
       - name: Sample Ferry Pier
         side: left            # left | supplementary | right; null/omitted when
-                              # the Syllabus does not name the Topic
-        fields:
-          what:
-            text: A fictional pier where the example ferry docks.
-          when:
-            text: Built in the invented year 1901.
-          where: {}           # unwritten: still waiting to be authored
-          why:
-            notApplicable: true   # Marked not applicable: permanently unaskable
-          who:
-            notApplicable: true
-          how:
-            text: Walk the example promenade to the pier gate.
-      - name: Unnamed Statue  # no side: the Syllabus is silent
-        fields:
-          what:
-            text: A statue of an invented person.
-          who:
-            text: Depicts the fictional explorer Example Explorer.
+                              # unset (deprecated compatibility metadata)
+        milestones:           # required, non-empty; array order is Milestone order
+          - name: Early Pier  # required, trimmed non-empty, max 200
+            fields:           # all six explicit Field keys are required
+              what:
+                text: A fictional pier where the example ferry docks.
+              when:
+                text: Built in the invented year 1901.
+              where: {}       # unwritten: still waiting to be authored
+              why:
+                notApplicable: true   # Marked not applicable: permanently unaskable
+              who:
+                notApplicable: true
+              how:
+                text: Walk the example promenade to the pier gate.
+          - name: Planned Pier Rebuild
+            fields:           # unwritten Fields still need explicit entries
+              what: {}
+              when: {}
+              where: {}
+              why: {}
+              who: {}
+              how: {}
+      - name: Unnamed Statue  # no side set
+        milestones:
+          - name: Statue Dedication
+            fields:
+              what:
+                text: A statue of an invented person.
+              when: null      # explicit entry: unwritten and applicable
+              where: {}
+              why:
+                text: ''
+              who:
+                text: Depicts the fictional explorer Example Explorer.
+              how: {}
+# Superset keys are allowed and ignored at every object level, including inside
+# `fields`; required keys, types and the six canonical Field keys stay validated.
+# Validation collects every invalid path in one pass.
+#
+# Check offline: pnpm tour:persist:validate --file <yaml>
+# Install:       pnpm tour:persist --dev|--prod --file <yaml>
+# An Admin-touched Tour requires typing its exact Tour Alias on persist (plus
+# `prod` on prod); a confirmed persist clears the flag and resets only that
+# Tour's Field States. `pnpm tour:progress:reset --dev|--prod` deletes all Field
+# States while keeping content. The retired `tour:parse:sides` and
+# `tour:parse:topics` commands are gone; see docs/content-format.md.

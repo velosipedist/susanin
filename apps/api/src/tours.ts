@@ -1,7 +1,7 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { TourListResponse, TourSummary } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { sections, topicFields, topics, tours } from './db/schema';
+import { milestoneFields, tours } from './db/schema';
 
 /** A stored Tour with its internal id, resolved by its case-sensitive alias. */
 export type StoredTour = TourSummary & { id: number };
@@ -26,31 +26,71 @@ export function compareTourSummaries(left: TourSummary, right: TourSummary): num
 	return 0;
 }
 
-/** A field is authored when it has text and is not marked not applicable. */
-export function authoredFieldCondition() {
-	return and(eq(topicFields.notApplicable, false), ne(topicFields.text, ''));
+/**
+ * SQLite's single-argument trim removes only spaces, while JavaScript trim
+ * (used by Content reports and learner cards) strips every ECMAScript
+ * whitespace code point. Name them explicitly so both sides agree.
+ */
+const ECMASCRIPT_WHITESPACE_SQL = sql.raw(
+	'char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)'
+);
+
+function trimmedFieldText() {
+	return sql`trim(${milestoneFields.text}, ${ECMASCRIPT_WHITESPACE_SQL})`;
+}
+
+/** A field is authored when it has non-whitespace text and is not marked not applicable. */
+export function authoredFieldCondition(): SQL {
+	return sql`(${eq(milestoneFields.notApplicable, false)} and ${trimmedFieldText()} <> '')`;
+}
+
+/** A field is empty when it is applicable and its text contains only whitespace. */
+export function emptyFieldCondition(): SQL {
+	return sql`(${eq(milestoneFields.notApplicable, false)} and ${trimmedFieldText()} = '')`;
 }
 
 /**
- * The Showable Tours' stored rows: a Tour is Showable while it has at least one
- * Section with a Topic holding an authored, applicable Field.
+ * A Showable Tour has at least one authored, applicable Milestone Field and
+ * every Topic has at least one Milestone. The authored Field implies at least
+ * one Topic; empty Sections are allowed, while a milestone-less Topic hides
+ * the Tour.
  */
-function selectShowableTours(db: SusaninDatabase) {
+function showableTourCondition() {
+	return sql`(
+		not exists (
+			select 1 from topics
+			where topics.tour_id = tours.id
+				and not exists (
+					select 1 from milestones
+					where milestones.topic_id = topics.id
+				)
+		)
+		and exists (
+			select 1 from topics
+			inner join milestones on milestones.topic_id = topics.id
+			inner join milestone_fields on milestone_fields.milestone_id = milestones.id
+			where topics.tour_id = tours.id
+				and ${authoredFieldCondition()}
+		)
+	)`;
+}
+
+/** Showable Tour rows derived on read, optionally narrowed to one exact alias. */
+function selectShowableTours(db: SusaninDatabase, alias?: string) {
+	const condition =
+		alias === undefined
+			? showableTourCondition()
+			: and(showableTourCondition(), eq(tours.alias, alias));
+
 	return db
 		.select({ id: tours.id, alias: tours.alias, name: tours.name })
 		.from(tours)
-		.innerJoin(sections, eq(sections.tourId, tours.id))
-		.innerJoin(
-			topics,
-			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
-		)
-		.innerJoin(topicFields, and(eq(topicFields.topicId, topics.id), authoredFieldCondition()));
+		.where(condition);
 }
 
 /** Showable Tours ordered by display name with alias tiebreak; hidden Tours are omitted. */
 export function loadShowableTourList(db: SusaninDatabase): TourListResponse {
 	const rows = selectShowableTours(db)
-		.groupBy(tours.id, tours.alias, tours.name)
 		.all()
 		.map(({ alias, name }) => ({ alias, name }));
 	rows.sort(compareTourSummaries);
@@ -62,5 +102,5 @@ export function resolveShowableTour(
 	db: SusaninDatabase,
 	alias: string
 ): StoredTour | undefined {
-	return selectShowableTours(db).where(eq(tours.alias, alias)).limit(1).get();
+	return selectShowableTours(db, alias).limit(1).get();
 }

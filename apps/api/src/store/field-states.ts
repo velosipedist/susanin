@@ -3,25 +3,25 @@ import type { FieldKey, FieldStateValue } from '@susanin/shared';
 import type { SusaninDatabase } from '../db';
 import { fieldStates } from '../db/schema';
 
-export type TopicFieldStates = Partial<Record<FieldKey, FieldStateValue>>;
+export type MilestoneFieldStates = Partial<Record<FieldKey, FieldStateValue>>;
 
 /**
- * Replaces one topic's verdicts for one account in a single transaction.
+ * Replaces one milestone's verdicts for one account in a single transaction.
  * A partial card is never persisted by the card flow; this function is the
- * single write seam for a whole topic.
+ * single write seam for a whole milestone.
  */
-export function writeTopicFieldStates(
+export function writeMilestoneFieldStates(
 	db: SusaninDatabase,
 	input: {
 		accountId: number;
-		topicId: number;
+		milestoneId: number;
 		gradedAt: number;
-		states: TopicFieldStates;
+		states: MilestoneFieldStates;
 	}
 ): void {
 	const rows = Object.entries(input.states).map(([fieldKey, value]) => ({
 		accountId: input.accountId,
-		topicId: input.topicId,
+		milestoneId: input.milestoneId,
 		fieldKey: fieldKey as FieldKey,
 		value: value as FieldStateValue,
 		gradedAt: input.gradedAt
@@ -32,7 +32,7 @@ export function writeTopicFieldStates(
 			.where(
 				and(
 					eq(fieldStates.accountId, input.accountId),
-					eq(fieldStates.topicId, input.topicId)
+					eq(fieldStates.milestoneId, input.milestoneId)
 				)
 			)
 			.run();

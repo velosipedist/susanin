@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { HomeResponse, SectionListResponse, SectionProgress } from '@susanin/shared';
 import type { SusaninDatabase } from './db';
-import { fieldStates, sections, topicFields, topics } from './db/schema';
+import { fieldStates, milestoneFields, milestones, sections, topics } from './db/schema';
 import { authoredFieldCondition, type StoredTour } from './tours';
 
 type ProgressRow = {
@@ -27,16 +27,17 @@ function loadProgressRows(
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
+		.innerJoin(milestones, eq(milestones.topicId, topics.id))
 		.innerJoin(
-			topicFields,
-			and(eq(topicFields.topicId, topics.id), authoredFieldCondition())
+			milestoneFields,
+			and(eq(milestoneFields.milestoneId, milestones.id), authoredFieldCondition())
 		)
 		.leftJoin(
 			fieldStates,
 			and(
 				eq(fieldStates.accountId, accountId),
-				eq(fieldStates.topicId, topics.id),
-				eq(fieldStates.fieldKey, topicFields.key)
+				eq(fieldStates.milestoneId, milestones.id),
+				eq(fieldStates.fieldKey, milestoneFields.key)
 			)
 		)
 		.where(eq(sections.tourId, tourId))

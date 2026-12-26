@@ -8,12 +8,13 @@ import type {
 	HomeResponse
 } from '@susanin/shared';
 import type { OidcClient, OidcIdentity } from '../src/auth/oidc';
-import { topicFields, topics } from '../src/db/schema';
+import { milestoneFields, topics } from '../src/db/schema';
 import {
 	createTestApi,
 	extractCookie,
 	extractSessionCookie,
 	getHome,
+	milestoneForTopic,
 	onboardLearner,
 	signIn
 } from './helpers';
@@ -345,7 +346,7 @@ describe('admin Tour sections over HTTP', () => {
 			topicCount: 3,
 			authoredFields: 9,
 			notApplicableFields: 3,
-			emptyFields: 6,
+			emptyFields: 12,
 			status: 'partial'
 		});
 		api.close();
@@ -372,27 +373,35 @@ describe('admin Tour sections over HTTP', () => {
 			.where(eq(topics.sectionNumber, 3))
 			.all();
 
+		const secondMilestoneId = milestoneForTopic(api, secondSectionTopics[0].id).id;
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ notApplicable: true })
 			.where(
-				and(eq(topicFields.topicId, secondSectionTopics[0].id), eq(topicFields.key, 'what'))
+				and(eq(milestoneFields.milestoneId, secondMilestoneId), eq(milestoneFields.key, 'what'))
 			)
 			.run();
 		api.db
-			.update(topicFields)
-			.set({ text: '' })
+			.update(milestoneFields)
+			.set({ text: '   ' })
 			.where(
-				and(eq(topicFields.topicId, secondSectionTopics[0].id), eq(topicFields.key, 'when'))
+				and(eq(milestoneFields.milestoneId, secondMilestoneId), eq(milestoneFields.key, 'when'))
 			)
 			.run();
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
+			.set({ text: '\t\n' })
+			.where(
+				and(eq(milestoneFields.milestoneId, secondMilestoneId), eq(milestoneFields.key, 'where'))
+			)
+			.run();
+		api.db
+			.update(milestoneFields)
 			.set({ text: '' })
 			.where(
 				inArray(
-					topicFields.topicId,
-					thirdSectionTopics.map((topic) => topic.id)
+					milestoneFields.milestoneId,
+					thirdSectionTopics.map((topic) => milestoneForTopic(api, topic.id).id)
 				)
 			)
 			.run();
@@ -405,9 +414,9 @@ describe('admin Tour sections over HTTP', () => {
 			number: 2,
 			name: 'Sample Old Town',
 			topicCount: 2,
-			authoredFields: 8,
+			authoredFields: 7,
 			notApplicableFields: 2,
-			emptyFields: 2,
+			emptyFields: 3,
 			status: 'partial'
 		});
 		expect(third).toEqual({

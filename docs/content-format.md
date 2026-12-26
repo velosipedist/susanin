@@ -2,45 +2,47 @@
 
 One Tour's content is carried by a single YAML file: top-level Tour identity
 (`tour_alias` and `name`), Sections with their Topics in route order and their
-Side, and all six Field answers per Topic. `tour:parse:topics` creates and
-updates the file; `tour:persist` installs it into one database. The file is the
-source of truth for that Tour — persist overwrites admin UI edits for the named
-Tour — and replacing one Tour never touches another.
+deprecated Side, and each Topic's ordered Milestones with all six Field answers
+per Milestone. Authors edit and validate the Content YAML against this
+specification; `tour:persist` validates it again and installs it into one
+database. The file is the source of truth for that Tour — persist overwrites
+admin UI edits for the named Tour — and replacing one Tour never touches another.
 
 The committed example fixture is
 [`apps/api/test/fixtures/content.yaml`](../apps/api/test/fixtures/content.yaml).
 Every name and fact in it is invented; none of it is verified Tour material. Real
-content is parsed from the copyrighted PDFs into the gitignored `_local/`
-directory and is never committed.
+content stays in the gitignored `_local/` directory and is never committed.
 
-## The four-step pipeline
+## The installation pipeline
 
 Every path argument is required; no command reads or writes a `_local` default.
-`tour:parse:topics` requires both `--alias` and `--name` for a new output file.
 
 ```sh
 # 1. Schema and migrations only: no Tours, content or seed rows.
 pnpm db:init --dev|--prod
 
-# 2. Syllabus PDF -> hand-editable Sides cache (identity-free, file only).
-pnpm tour:parse:sides --syllabus path/to/syllabus.pdf --out path/to/sides.json
+# 2. Optionally check the Content YAML offline; no database or instance flag.
+pnpm tour:persist:validate --file path/to/content.yaml
 
-# 3. Brief PDF + Sides cache -> Content file (the durable Field cache).
-pnpm tour:parse:topics \
-  --brief path/to/brief.pdf \
-  --sides path/to/sides.json \
-  --out path/to/content.yaml \
-  --alias <alias> \
-  --name <name>
-
-# 4. Content file -> one database instance.
+# 3. Validate the Content YAML against this document, then install one Tour.
 pnpm tour:persist --dev|--prod --file path/to/content.yaml
 ```
 
-The parse steps run locally and never open a database, so they take no instance
-flag. Only `db:init` and `tour:persist` target an instance and require exactly
-one of `--dev` or `--prod`. Dev is the fixed local file; prod honours
-`DATABASE_FILE` and otherwise uses `data/susanin-prod.db`.
+The PDF parse commands (`tour:parse:sides` and `tour:parse:topics`) are removed;
+the Content YAML is authored and validated against this specification before
+persistence. `db:init`, `tour:persist`, and `tour:progress:reset` each target
+an instance and require exactly one of `--dev` or `--prod`;
+`tour:persist:validate` is file-only and takes no instance flag. Dev is the
+fixed local file; prod honours `DATABASE_FILE` and otherwise uses
+`data/susanin-prod.db`.
+
+`tour:persist:validate --file <yaml>` checks one file with the same validation
+unit as `tour:persist`. It is file-only: it needs no database, no network and no
+instance flag; it accepts only `--file` (required) and `--help`, and rejects
+unknown arguments including `--dev` and `--prod`. On success it prints the Tour
+Alias and display name plus Section, Topic and Milestone counts and authored,
+not-applicable and unwritten Field counts, then exits zero. On a missing or
+invalid file it exits nonzero and lists every invalid path in one pass.
 
 Every step is rerunnable:
 
@@ -48,40 +50,22 @@ Every step is rerunnable:
   seeds no rows, and never destroys content or accounts. Rerunning it leaves
   existing Tours untouched, including a renamed `HARTCO-2026`. `--wipe` is the
   explicit destructive rebuild (see below).
-- `tour:parse:sides` refuses to overwrite an existing cache without `--force`,
-  so hand edits survive an accidental rerun.
-- `tour:parse:topics` on an existing file preserves its stored `tour_alias` and
-  `name`; any supplied `--alias` or `--name` must match exactly (including the
-  alias's case) or the command errors and writes nothing. It skips Topics
-  already present under the same Section number and name, spending no model
-  calls and preserving their authored Fields. It always re-derives every Side
-  from the cache and writes the merged file through a temporary file and atomic
-  rename after each completed Topic. A crash keeps every finished Topic and
-  loses at most the in-flight one. `--force-regenerate-fields` re-authors
-  existing Topics' Fields.
 - `tour:persist` is deterministic and rerunnable: it calls no model and uses no
-  network. Re-running it installs the file again, replaces only the named
-  Tour's content, and resets only that Tour's progress.
+  network. It validates the whole Content YAML first, then installs the file,
+  replacing only the named Tour's content and resetting only that Tour's
+  progress. A missing or invalid file writes nothing.
 
-Neither parse command opens the database. `tour:parse:sides` stays
-identity-free and file-only. `tour:parse:topics` owns only the Tour header,
-Sections, Topics, Sides, and Fields; Section-level assignment keys are not part
-of the format.
+`tour:persist` owns only the Tour header, Sections, Topics, Milestones, Sides,
+and Fields; Section-level assignment keys are not part of the format.
 
-## Legacy Content compatibility
+## Legacy Content files
 
-A legacy Content file without `tour_alias` and/or `name` is accepted by
-`tour:parse:topics` on its read-and-rewrite path: each missing header key
-defaults to `HARTCO-2026`, and legacy section-level `group:` keys are dropped
-when the file is rewritten while Sections, Topics, Sides, and Fields are
-preserved. A present header key is still validated strictly, and every other
-unknown key remains an error.
-
-`tour:persist` is strict: the Content file must carry a valid `tour_alias` and
-`name`, and a legacy `group:` key is refused as an unknown key. Rewrite a legacy
-file with `tour:parse:topics` before persisting it. `HARTCO-2026` is the only
-legacy default; new Content files never silently join a default Tour and must
-pass explicit `--alias` and `--name` flags.
+The Content file must carry a valid `tour_alias` and `name`. A legacy `group:`
+key is ignored as an unknown superset key (see Superset keys below). Correct a
+legacy Milestone-less file to the current Content YAML shape and validate it
+against this document before running `tour:persist`. `HARTCO-2026` is the only
+pre-Tour database migration default; new Content files never silently join a
+default Tour.
 
 ## The YAML shape
 
@@ -102,8 +86,7 @@ See [the spec file](./import-shape-tour.yaml).
 
 - `number` is the route order within this Tour: an integer from 1 to 999,
   unique within the file. Section numbers are scoped per Tour, so two Tours may
-  both have Section 1. The same generic bound applies to Section numbers
-  detected in the Brief and Syllabus documents.
+  both have Section 1.
 - `name` is required, non-empty after trimming, at most 200 characters.
 - `topics` is the ordered list of the section's Topics; it may be omitted or
   empty for a section with no content yet.
@@ -111,35 +94,55 @@ See [the spec file](./import-shape-tour.yaml).
 ### Topics
 
 - `name` is required, non-empty after trimming, at most 200 characters.
-- `side` is `left`, `supplementary` or `right`. It is null when omitted or
-  explicitly null — the Syllabus is the only source of a Topic's Side, and it
-  does not name every Topic. Side is displayed, never graded.
+- `side` is `left`, `supplementary` or `right`, or null when omitted or
+  explicitly null. Side is deprecated compatibility metadata retained in
+  Content files and stored on a Topic; it is never graded.
+- `milestones` is required and non-empty: the Topic's ordered list of
+  Milestones. A missing or empty list is an error.
 - A Topic's position is its array order: the first entry is position 1. There is
   no position key.
-- `fields` carries the six Field answers (see below); it may be omitted, which
-  leaves all six unwritten.
+
+### Milestones
+
+- `name` is required, non-empty after trimming, at most 200 characters.
+- `fields` is required and must carry all six explicit Field keys (see below).
+- A Milestone's position is its array order within its Topic: the first entry is
+  position 1. There is no position key.
 
 ### Fields
 
-Every Topic is answered by the six canonical Fields: `what`, `when`, `where`,
-`why`, `who`, `how`. Each field entry distinguishes three states:
+Every Milestone is answered by the six canonical Fields: `what`, `when`, `where`,
+`why`, `who`, `how`. Every Milestone's `fields` mapping requires all six keys
+explicitly; a missing key is an error naming its path. Each field entry
+distinguishes three states:
 
 | State | How the file expresses it | What learners see |
 | --- | --- | --- |
 | Authored | `text: <non-empty string>` | the fact, gradeable |
-| Unwritten | key omitted, `null`, `{}`, or empty/absent `text` | nothing yet; not gradeable |
+| Unwritten | explicit `null`, `{}`, or empty/absent `text` (for example `text: ""`) | nothing yet; not gradeable |
 | Marked not applicable | `notApplicable: true` | hidden, excluded from progress and stats |
 
-`notApplicable` is an explicit per-field flag, never inferred from empty text: a
-Field still waiting to be written must not disappear from the authoring worklist.
-When a Topic is a person, `who` describes the person, not the author, builder or
-owner of a place.
+An object field entry accepts optional `text` and `notApplicable`. Only
+`notApplicable: true` hides a Field: `notApplicable` is an explicit per-field
+flag, never inferred from empty text, so a Field still waiting to be written
+must not disappear from the authoring worklist. When a Topic is a person, `who`
+describes the person, not the author, builder or owner of a place.
 
-Unknown keys are refused anywhere in the file, so a typo (`whatt`,
-`notApplicable:` with a non-boolean value, an unknown side, or a legacy
-`group:` key) is an error naming the offending path rather than a silent
-default. Strict persist rejects `group:`; only the legacy `tour:parse:topics`
-rewrite path drops it.
+### Superset keys and validation
+
+Superset keys are allowed and ignored at every object level, including inside
+`fields` and inside individual field entries. Unknown extra keys never cause an
+error as long as all required keys are present and valid, so a research snapshot
+carrying extra metadata can be validated and persisted without error.
+
+Required keys, value types, Section number uniqueness and range, Tour Alias
+rules, name bounds and the six canonical Field keys are still validated.
+Validation reports every invalid path in one pass, including multiple missing
+Field keys across different Topics and Milestones and duplicate Section numbers;
+a missing required key is an error even if a misspelled extra key sits beside
+it. `tour:persist:validate` and `tour:persist` share this validation unit and
+accept or reject the same file; `tour:persist` validates the whole file first
+and writes nothing when it is invalid.
 
 ## What tour:persist writes
 
@@ -149,68 +152,103 @@ transaction:
 1. The Tour is upserted by exact `tour_alias`; its display `name` is updated
    from the file. A new alias creates a new Tour and leaves every existing Tour
    untouched.
-2. Every Field State belonging to the named Tour's Topics is deleted, so that
-   Tour's learner progress is reset. Other Tours' Field States are untouched.
-3. Every stored Topic of the named Tour is deleted — cascading its six Fields
-   and every verdict — so the file's Topics are inserted fresh.
+2. Every Field State belonging to the named Tour's Milestones is deleted, so
+   that Tour's learner progress is reset. Other Tours' Field States are
+   untouched.
+3. Every stored Topic of the named Tour is deleted — cascading its Milestones,
+   their six Fields and every verdict — so the file's Topics are inserted fresh.
 4. Sections of the named Tour that the file does not name are deleted, and each
    Section in the file is upserted by number within that Tour (the file's
-   `name` wins) with its Topics inserted in array order and their Side.
+   `name` wins). Its Topics are inserted in array order with their Side, and
+   each Topic's Milestones are inserted in array order with their names.
 5. All six Field texts and per-field Marked not applicable flags are written
-   for every inserted Topic; the database triggers keep exactly six rows per
-   Topic.
+   for every inserted Milestone; the database triggers keep exactly six rows per
+   Milestone.
 
 A partial file therefore produces a partial Tour for the named Tour only: the
 file is the whole truth for that Tour, and small fixes between reinstallations
 belong in the admin app. Because the file is the source of truth, persist
-overwrites admin UI edits to that Tour's names, sides, field texts, and flags.
-The Fact check workflow (admin corrections between persists) is unaffected.
+overwrites admin UI edits to that Tour's names, sides, milestone names, field
+texts, and flags after the Admin-touched guard below. The Fact check workflow
+(admin corrections between persists) is unaffected.
+
+## Admin-touched Tour guard
+
+An Admin-touched Tour is a Tour whose content was saved or reordered through the
+admin app: any successful Tour content save (a Section draft save, including a
+Topic or Milestone edit or a no-op) or Topic reorder sets its `admin_touched`
+flag. `tour:persist` checks only that flag, not a content diff. When the flag is
+set, persist writes nothing until the operator types the exact Tour Alias in an
+interactive terminal, on both dev and prod; prod also still requires typing
+`prod`, in either order. A wrong value, EOF or non-interactive input aborts
+nonzero with the database and flag unchanged. A confirmed persist clears the
+flag in the same transaction as the content replacement and progress reset.
+There are no partial keep/overwrite controls and no content diff for the guard.
+
+## Resetting learner progress
+
+`pnpm tour:progress:reset --dev|--prod` deletes every Field State for every Tour
+and Account in the chosen instance. It requires exactly one instance flag and
+accepts no Tour argument or file; a missing, doubled, or unknown flag errors.
+All Tours and their content (Sections, Topics, Milestones, Fields, and Sides),
+Accounts, invite attempts, Quizzes, quiz progress, and Admin-touched flags are
+kept.
+
+Dev never prompts. Prod prints the exact destruction counts — Field States split
+learned/unlearned, affected Accounts, and affected Tours — and requires typing
+`prod` in an interactive terminal; a wrong answer, EOF, or non-interactive input
+aborts nonzero with nothing changed. A missing or uninitialized database exits
+nonzero pointing at `db:init` without creating or migrating the file.
 
 ## What tour:persist never touches
 
-- **Other Tours.** Their Sections, Topics, Fields, Sides, Field States, and
-  progress are never modified; same-numbered Sections and Topic ids cannot
-  cross Tours.
+- **Other Tours.** Their Sections, Topics, Milestones, Fields, Sides, Field
+  States, and progress are never modified; same-numbered Sections and Topic ids
+  cannot cross Tours.
 - **Accounts and invite attempts.** Learners stay onboarded across a content
   replacement; only the named Tour's Field States are wiped.
 - **Quizzes and quiz progress.** Quizzes are global and independent of Tours.
 - **The Tour itself when its alias changes.** A different alias creates a new
   Tour; the old Tour remains stored with its content and progress. There is no
-  Tour delete command and no `admin_touched` guard on Tour persist.
+  Tour delete command. A confirmed persist clears only the named Tour's
+  Admin-touched flag; other Tours' flags are untouched.
 
 ## Destructive operations, kept distinct
 
-Three different operations destroy data; they are not interchangeable (ADR 0007,
-ADR 0009, and ADR 0014):
+Four different operations destroy data; they are not interchangeable (ADR 0007,
+ADR 0009, ADR 0014, and [ADR 0015](adr/0015-topic-milestones.md)):
 
 | Operation | What it destroys | What it keeps |
 | --- | --- | --- |
 | `pnpm db:init --wipe --dev\|--prod` | Every row and user table, then recreates the schema from migrations | Nothing but the migrated schema — zero Tours, Accounts, or other rows |
 | `pnpm tour:persist --dev\|--prod --file <yaml>` | The named Tour's content, its Field States and progress | Other Tours and their progress, Accounts, invite attempts, Quizzes, and quiz progress; the named Tour is rebuilt from the file |
-| The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected Topics' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
+| `pnpm tour:progress:reset --dev\|--prod` | Every Tour Field State for every Account | Tours and all content, Accounts, invite attempts, Quizzes, quiz progress, and Admin-touched flags |
+| The admin edit-time Keep/Reset prompt ([ADR 0003](adr/0003-save-time-reset-choice.md)) | Only the affected changed Milestones' verdicts, and only when Reset is chosen | Everything else; the confirmed edit is written either way |
 
-On prod both `db:init --wipe` and `tour:persist` first show exact destruction
-counts and require the operator to type `prod`. The persist summary names the
-Tour alias and display name and shows counts for that Tour only; the wipe
-summary counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
-and Fields. A wrong answer or EOF aborts with a nonzero exit and nothing
-touched. Dev never prompts.
+On prod `db:init --wipe`, `tour:persist`, and `tour:progress:reset` first show
+exact destruction counts and require the operator to type `prod` in an
+interactive terminal. The persist summary names the Tour alias and display name
+and shows counts for that Tour only, including Section, Topic, Milestone and
+Field counts for both the stored Tour and the Content file; the wipe summary
+counts Accounts, Field States, invite attempts, Tours, Sections, Topics,
+Milestones, and Fields; the progress-reset summary counts Field States split
+learned/unlearned plus affected Accounts and Tours. For all of them, a wrong
+answer, EOF or non-interactive input aborts with a nonzero exit and nothing
+touched. Dev never prompts for a Tour that is not Admin-touched or for a
+progress reset; an Admin-touched Tour requires the exact Tour Alias in an
+interactive terminal on both dev and prod, with prod also requiring `prod` as
+above.
 
 ## Warnings and errors
 
 - A missing or invalid Content file — including a missing Tour header, an
-  invalid Tour Alias or display name, or a legacy `group:` key on strict persist
-  — makes `tour:persist` exit nonzero, name the problem and point at
-  `tour:parse:topics`; nothing is written.
-- A new output for `tour:parse:topics` without both `--alias` and `--name`
-  fails with no defaults and writes nothing. On an existing file, a supplied
-  flag that does not match the stored header (or its legacy `HARTCO-2026`
-  default) fails naming the mismatch and writes nothing.
-- A missing or invalid Sides cache makes `tour:parse:topics` exit nonzero and
-  point at `tour:parse:sides`; no model call is made and nothing is written.
-- An uninitialised database makes `tour:persist` exit nonzero and point at
-  `db:init`; the database file is not created or migrated.
-- A missing Brief or Syllabus PDF fails before any output is written.
-- On success, each command prints the four-step checklist with the next command.
-  A missing prerequisite is marked in the checklist with the command to run
-  first, so the next step is always explicit.
+  invalid Tour Alias or display name, a missing Milestone list or Milestone
+  name, a missing Field key, or an invalid value — makes both
+  `tour:persist:validate` and `tour:persist` exit nonzero and name every invalid
+  path; `tour:persist` also directs the operator to validate the Content YAML
+  against this document before running `tour:persist`, and nothing is written.
+- An uninitialised database makes `tour:persist` and `tour:progress:reset` exit
+  nonzero and point at `db:init`; the database file is not created or migrated.
+- On success, `db:init` and `tour:persist` print the installation checklist with
+  the next command. A missing prerequisite is marked in the checklist with the
+  command to run first, so the next step is always explicit.

@@ -2,10 +2,11 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { AdminPeopleResponse } from '@susanin/shared';
 import { accounts, topics } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	cookieForLearner,
 	createTestApi,
+	milestoneForTopic,
 	onboardLearner,
 	signIn,
 	type TestApi
@@ -60,15 +61,15 @@ describe('admin people list over HTTP', () => {
 			.where(eq(accounts.telegramId, 9004))
 			.get();
 
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 2).id,
+			milestoneId: milestoneForTopic(api, topicInSection(api, 2).id).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 3).id,
+			milestoneId: milestoneForTopic(api, topicInSection(api, 3).id).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -92,9 +93,9 @@ describe('admin people list over HTTP', () => {
 		}
 
 		// One more verdict inside an already touched section does not add a section.
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId: learner!.id,
-			topicId: topicInSection(api, 2).id,
+			milestoneId: milestoneForTopic(api, topicInSection(api, 2).id).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'learned', where: 'learned', why: 'learned' }
 		});

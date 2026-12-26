@@ -3,7 +3,14 @@ import { contentReport, formatContentReport, type ContentReport } from '../conte
 import type { SusaninDatabase } from '../db';
 import { insertSectionTopics, upsertSection } from '../db/content-writer';
 import type { FieldStateCounts } from '../db/counts';
-import { fieldStates, sections, topicFields, topics, tours } from '../db/schema';
+import {
+	fieldStates,
+	milestoneFields,
+	milestones,
+	sections,
+	topics,
+	tours
+} from '../db/schema';
 import type { ContentFile } from '../content';
 
 export type PersistReport = ContentReport & {
@@ -24,6 +31,7 @@ export type PersistCounts = {
 	sections: number;
 	absentSections: number;
 	topics: number;
+	milestones: number;
 	fields: number;
 };
 
@@ -32,7 +40,20 @@ function findTourId(db: PersistDatabase, alias: string): number | undefined {
 	return db.select({ id: tours.id }).from(tours).where(eq(tours.alias, alias)).get()?.id;
 }
 
-/** Creates a Tour or renames the existing one with the same alias; returns its id. */
+/** Whether an installed Tour carries the Admin-touched flag; a missing Tour is unflagged. */
+export function isTourAdminTouched(db: SusaninDatabase, alias: string): boolean {
+	const stored = db
+		.select({ adminTouched: tours.adminTouched })
+		.from(tours)
+		.where(eq(tours.alias, alias))
+		.get();
+	return stored?.adminTouched ?? false;
+}
+
+/**
+ * Creates a Tour or renames the existing one with the same alias, clearing its
+ * Admin-touched flag; returns its id.
+ */
 function upsertTour(tx: PersistDatabase, content: ContentFile): number {
 	const existing = tx
 		.select({ id: tours.id })
@@ -40,12 +61,15 @@ function upsertTour(tx: PersistDatabase, content: ContentFile): number {
 		.where(eq(tours.alias, content.tour_alias))
 		.get();
 	if (existing) {
-		tx.update(tours).set({ name: content.name }).where(eq(tours.id, existing.id)).run();
+		tx.update(tours)
+			.set({ name: content.name, adminTouched: false })
+			.where(eq(tours.id, existing.id))
+			.run();
 		return existing.id;
 	}
 	const inserted = tx
 		.insert(tours)
-		.values({ alias: content.tour_alias, name: content.name })
+		.values({ alias: content.tour_alias, name: content.name, adminTouched: false })
 		.returning({ id: tours.id })
 		.get();
 	if (!inserted) {
@@ -59,7 +83,8 @@ function tourFieldStateCounts(db: PersistDatabase, tourId: number): FieldStateCo
 	const rows = db
 		.select({ value: fieldStates.value, count: sql<number>`count(*)` })
 		.from(fieldStates)
-		.innerJoin(topics, eq(topics.id, fieldStates.topicId))
+		.innerJoin(milestones, eq(milestones.id, fieldStates.milestoneId))
+		.innerJoin(topics, eq(topics.id, milestones.topicId))
 		.where(eq(topics.tourId, tourId))
 		.groupBy(fieldStates.value)
 		.all();
@@ -77,6 +102,7 @@ export function persistCounts(db: SusaninDatabase, content: ContentFile): Persis
 			sections: 0,
 			absentSections: 0,
 			topics: 0,
+			milestones: 0,
 			fields: 0
 		};
 	}
@@ -93,10 +119,17 @@ export function persistCounts(db: SusaninDatabase, content: ContentFile): Persis
 		.from(topics)
 		.where(eq(topics.tourId, tourId))
 		.get()?.count;
+	const milestoneCount = db
+		.select({ count: sql<number>`count(*)` })
+		.from(milestones)
+		.innerJoin(topics, eq(topics.id, milestones.topicId))
+		.where(eq(topics.tourId, tourId))
+		.get()?.count;
 	const fieldCount = db
 		.select({ count: sql<number>`count(*)` })
-		.from(topicFields)
-		.innerJoin(topics, eq(topics.id, topicFields.topicId))
+		.from(milestoneFields)
+		.innerJoin(milestones, eq(milestones.id, milestoneFields.milestoneId))
+		.innerJoin(topics, eq(topics.id, milestones.topicId))
 		.where(eq(topics.tourId, tourId))
 		.get()?.count;
 
@@ -105,6 +138,7 @@ export function persistCounts(db: SusaninDatabase, content: ContentFile): Persis
 		sections: storedSectionNumbers.length,
 		absentSections: storedSectionNumbers.filter((number) => !fileNumbers.has(number)).length,
 		topics: topicCount ?? 0,
+		milestones: milestoneCount ?? 0,
 		fields: fieldCount ?? 0
 	};
 }
@@ -117,8 +151,9 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
 		`  Field States to destroy: ${counts.fieldStates.total} (${counts.fieldStates.learned} learned, ${counts.fieldStates.unlearned} unlearned)`,
 		`  Sections stored: ${counts.sections}; ${counts.absentSections} absent from the Content file and deleted`,
 		`  Topics stored and replaced: ${counts.topics}`,
+		`  Milestones stored and replaced: ${counts.milestones}`,
 		`  Fields stored and replaced: ${counts.fields}`,
-		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
+		`  Content file: Sections ${file.sectionCount}, Topics ${file.topicCount}, Milestones ${file.milestoneCount}; Fields: ${file.authoredFieldCount} authored, ${file.notApplicableFieldCount} not applicable, ${file.unwrittenFieldCount} unwritten`,
 		`  ${KEPT_DATA} are kept.`
 	].join('\n');
 }
@@ -127,11 +162,13 @@ export function formatPersistSummary(counts: PersistCounts, content: ContentFile
  * Replaces the named Tour's content with the Content file in one transaction.
  * The Tour is upserted by its case-sensitive alias: a changed display name
  * updates the same Tour, while a new alias creates a new Tour and leaves the
- * old one intact. Every Field State belonging to this Tour's Topics is reset;
- * Sections of this Tour absent from the file are deleted with their Topics and
- * verdicts; the file's Sections are upserted and their Topics, Fields and Sides
- * replaced. Other Tours, Accounts, invite attempts, Quizzes and quiz progress
- * are never touched, and no model or network is used.
+ * old one intact. Every Field State belonging to this Tour's Milestones is
+ * reset; Sections of this Tour absent from the file are deleted with their
+ * Topics, Milestones and verdicts; the file's Sections are upserted and their
+ * Topics, Milestones, Fields and Sides replaced. The Tour's `admin_touched`
+ * flag clears in the same transaction as the content write. Other Tours,
+ * Accounts, invite attempts, Quizzes and quiz progress are never touched, and
+ * no model or network is used.
  */
 export function persistContent(input: {
 	db: SusaninDatabase;
@@ -146,15 +183,19 @@ export function persistContent(input: {
 		tx.delete(fieldStates)
 			.where(
 				inArray(
-					fieldStates.topicId,
-					tx.select({ id: topics.id }).from(topics).where(eq(topics.tourId, tourId))
+					fieldStates.milestoneId,
+					tx
+						.select({ id: milestones.id })
+						.from(milestones)
+						.innerJoin(topics, eq(topics.id, milestones.topicId))
+						.where(eq(topics.tourId, tourId))
 				)
 			)
 			.run();
 
 		// Every retained Section of this Tour comes from the file, so its Topic
-		// set is rebuilt from scratch. Deleting Topics cascades their six Fields
-		// and any remaining verdicts; other Tours are untouched.
+		// set is rebuilt from scratch. Deleting Topics cascades their Milestones,
+		// six Fields and any remaining verdicts; other Tours are untouched.
 		tx.delete(topics).where(eq(topics.tourId, tourId)).run();
 
 		const fileNumbers = content.sections.map((section) => section.number);
@@ -186,7 +227,7 @@ export function persistContent(input: {
 export function formatPersistReport(report: PersistReport): string {
 	return [
 		`Tour "${report.tourName}" (${report.tourAlias})`,
-		formatContentReport(report, 'Persisted'),
+		formatContentReport(report),
 		`Reset ${report.previousFieldStateCount} Field State(s); ${KEPT_DATA} were kept.`
 	].join('\n');
 }

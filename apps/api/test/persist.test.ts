@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { FIELD_KEYS } from '@susanin/shared';
@@ -13,18 +13,20 @@ import {
 	blindRuns,
 	fieldStates,
 	inviteAttempts,
+	milestoneFields,
+	milestones,
 	quizOptions,
 	quizQuestions,
 	quizzes,
 	sections,
-	topicFields,
 	topics,
 	tours
 } from '../src/db/schema';
 import { persistContent } from '../src/persist/persist';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	devFile,
+	firstMilestoneOf,
 	FIXTURE,
 	prodEnv,
 	prodFile,
@@ -32,9 +34,11 @@ import {
 	provisionSchema,
 	provisionWalkedState,
 	runCli,
+	runCliAsync,
 	snapshotOf,
 	tempDir as makeTempDir
 } from './cli-helpers';
+import { contentMilestone, contentTopic } from './content-builders';
 
 const CLI = fileURLToPath(new URL('../src/persist/cli.ts', import.meta.url));
 
@@ -49,6 +53,25 @@ function runPersist(
 	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
 ) {
 	return runCli(CLI, cwd, args, options);
+}
+
+/** Runs the persist CLI under a pseudo-terminal for interactive confirmations. */
+function runPersistTty(
+	cwd: string,
+	args: string[],
+	options: { stdin?: string; env?: NodeJS.ProcessEnv } = {}
+) {
+	return runCliAsync(CLI, cwd, args, { ...options, tty: true });
+}
+
+/** Sets one Tour's Admin-touched flag directly. */
+function setAdminTouched(file: string, alias: string): void {
+	const { db, close } = openDatabase(file);
+	try {
+		db.update(tours).set({ adminTouched: true }).where(eq(tours.alias, alias)).run();
+	} finally {
+		close();
+	}
 }
 
 /** Writes a Content file into the temp directory with a valid Tour header. */
@@ -119,12 +142,25 @@ function addQuizProgress(db: SusaninDatabase, accountId: number): void {
 		.run();
 }
 
-function fieldsOf(db: SusaninDatabase, topicId: number) {
+function fieldsOfMilestone(db: SusaninDatabase, milestoneId: number) {
 	return db
 		.select()
-		.from(topicFields)
-		.where(eq(topicFields.topicId, topicId))
-		.orderBy(topicFields.key)
+		.from(milestoneFields)
+		.where(eq(milestoneFields.milestoneId, milestoneId))
+		.orderBy(milestoneFields.key)
+		.all();
+}
+
+function fieldsOf(db: SusaninDatabase, topicId: number) {
+	return fieldsOfMilestone(db, firstMilestoneOf(db, topicId).id);
+}
+
+function milestonesOfTopic(db: SusaninDatabase, topicId: number) {
+	return db
+		.select()
+		.from(milestones)
+		.where(eq(milestones.topicId, topicId))
+		.orderBy(milestones.position)
 		.all();
 }
 
@@ -200,6 +236,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(unknown.status).toBe(1);
 		expect(unknown.stderr).toMatch(/Unknown argument: --reset-progress/);
 
+		const duplicateFile = runPersist(cwd, ['--dev', '--file', file, '--file', file]);
+		expect(duplicateFile.status).toBe(1);
+		expect(duplicateFile.stderr).toMatch(/--file may be passed only once/);
+		expect(duplicateFile.stderr).toContain('Usage: pnpm tour:persist');
+
 		expect(existsSync(devFile(cwd))).toBe(false);
 	});
 
@@ -215,25 +256,26 @@ describe('tour:persist at the CLI process boundary', () => {
 					number: 1,
 					name: 'Replacement Waterfront',
 					topics: [
-						{
-							name: 'Fresh Pier',
+						contentTopic('Fresh Pier', {
 							side: 'right',
-							fields: {
-								what: { text: 'A fresh fictional pier.' },
-								when: { text: 'Built in a fresh invented year.' },
-								where: { text: 'At the fresh example waterfront.' },
-								why: { notApplicable: true },
-								who: { notApplicable: true },
-								how: { text: 'Walk to the fresh pier gate.' }
-							}
-						},
-						{
-							name: 'Fresh Tower',
+							milestones: [
+								contentMilestone('Original Pier', {
+									what: { text: 'A fresh fictional pier.' },
+									when: { text: 'Built in a fresh invented year.' },
+									where: { text: 'At the fresh example waterfront.' },
+									why: { notApplicable: true },
+									who: { notApplicable: true },
+									how: { text: 'Walk to the fresh pier gate.' }
+								}),
+								contentMilestone('Rebuilt Pier')
+							]
+						}),
+						contentTopic('Fresh Tower', {
 							side: 'left',
 							fields: {
 								what: { text: 'A fresh fictional clock tower.' }
 							}
-						}
+						})
 					]
 				},
 				{ number: 2, name: 'Second Town', topics: [] },
@@ -244,7 +286,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file], { stdin: '' });
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Persisted 3 sections and 2 topics.');
+		expect(stdout).toContain('Persisted 3 sections, 2 topics and 3 milestones.');
 		expect(stdout).not.toContain('Type "prod"');
 
 		const { db, close } = openDatabase(devFile(cwd));
@@ -265,6 +307,15 @@ describe('tour:persist at the CLI process boundary', () => {
 			[2, 'Fresh Tower', 'left']
 		]);
 
+		const pierMilestones = milestonesOfTopic(db, replacementTopics[0].id);
+		expect(pierMilestones.map((milestone) => [milestone.position, milestone.name])).toEqual([
+			[1, 'Original Pier'],
+			[2, 'Rebuilt Pier']
+		]);
+		expect(
+			milestonesOfTopic(db, replacementTopics[1].id).map((milestone) => milestone.name)
+		).toEqual(['Overview']);
+
 		const pierFields = fieldsOf(db, replacementTopics[0].id);
 		expect(pierFields.map((field) => field.key)).toEqual([...FIELD_KEYS].sort());
 		expect(pierFields.find((field) => field.key === 'what')).toEqual(
@@ -279,6 +330,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(pierFields.find((field) => field.key === 'how')).toEqual(
 			expect.objectContaining({ text: 'Walk to the fresh pier gate.' })
 		);
+		expect(
+			fieldsOfMilestone(db, pierMilestones[1].id).every(
+				(field) => field.text === '' && !field.notApplicable
+			)
+		).toBe(true);
 		const towerFields = fieldsOf(db, replacementTopics[1].id);
 		expect(towerFields.find((field) => field.key === 'what')?.text).toBe(
 			'A fresh fictional clock tower.'
@@ -299,7 +355,7 @@ describe('tour:persist at the CLI process boundary', () => {
 				{
 					number: 4,
 					name: 'Only Imaginary Bay',
-					topics: [{ name: 'Only Sample Beach', side: 'left' }]
+					topics: [contentTopic('Only Sample Beach', { side: 'left' })]
 				}
 			]
 		});
@@ -331,11 +387,12 @@ describe('tour:persist at the CLI process boundary', () => {
 		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file]);
 
 		expect(status).toBe(0);
-		expect(stdout).toContain('Persisted 0 sections and 0 topics.');
+		expect(stdout).toContain('Persisted 0 sections, 0 topics and 0 milestones.');
 		const { db, close } = openDatabase(devFile(cwd));
 		expect(db.select().from(sections).all()).toEqual([]);
 		expect(db.select().from(topics).all()).toEqual([]);
-		expect(db.select().from(topicFields).all()).toEqual([]);
+		expect(db.select().from(milestones).all()).toEqual([]);
+		expect(db.select().from(milestoneFields).all()).toEqual([]);
 		expect(db.select().from(fieldStates).all()).toEqual([]);
 		expect(db.select().from(accounts).all()).toEqual(before.accounts);
 		expect(db.select().from(inviteAttempts).all()).toEqual(before.attempts);
@@ -370,11 +427,10 @@ describe('tour:persist at the CLI process boundary', () => {
 						number: 1,
 						name: 'Alpha One',
 						topics: [
-							{
-								name: 'Alpha Topic',
+							contentTopic('Alpha Topic', {
 								side: 'left',
 								fields: { what: { text: 'Alpha fact.' } }
-							}
+							})
 						]
 					}
 				]
@@ -387,9 +443,9 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tour = tourByAlias(setup.db, 'TOUR-ALPHA');
 		const topic = firstTopicOf(setup.db, tour.id);
 		const accountId = addAccount(setup.db, 7501, 'Alpha learner');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topic.id,
+			milestoneId: firstMilestoneOf(setup.db, topic.id).id,
 			gradedAt: 1,
 			states: { what: 'learned' }
 		});
@@ -404,7 +460,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'Alpha Renamed Section',
-						topics: [{ name: 'Renamed Topic' }]
+						topics: [contentTopic('Renamed Topic')]
 					}
 				]
 			},
@@ -416,7 +472,7 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(stdout).toContain('Tour "Alpha Renamed" (TOUR-ALPHA)');
 		const after = openDatabase(devFile(cwd));
 		expect(after.db.select().from(tours).all()).toEqual([
-			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed' }
+			{ id: tour.id, alias: 'TOUR-ALPHA', name: 'Alpha Renamed', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tour.id)).toEqual([
 			{ tourId: tour.id, number: 1, name: 'Alpha Renamed Section' }
@@ -446,11 +502,10 @@ describe('tour:persist at the CLI process boundary', () => {
 						number: 1,
 						name: 'A Section',
 						topics: [
-							{
-								name: 'A Topic',
+							contentTopic('A Topic', {
 								side: 'left',
 								fields: { what: { text: 'A fact.' } }
-							}
+							})
 						]
 					}
 				]
@@ -464,9 +519,9 @@ describe('tour:persist at the CLI process boundary', () => {
 		const topicA = firstTopicOf(setup.db, tourA.id);
 		const accountId = addAccount(setup.db, 7601, 'Tour A learner');
 		setup.db.insert(inviteAttempts).values({ telegramId: 7699, attemptedAt: 1 }).run();
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicA.id,
+			milestoneId: firstMilestoneOf(setup.db, topicA.id).id,
 			gradedAt: 5,
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -483,7 +538,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', side: 'right' }]
+						topics: [contentTopic('B Topic', { side: 'right' })]
 					}
 				]
 			},
@@ -495,8 +550,8 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourB = tourByAlias(after.db, 'TOUR-B');
 		expect(tourB.id).not.toBe(tourA.id);
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourA.id)
@@ -504,11 +559,20 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(topicsOf(after.db, tourA.id)).toEqual(
 			before.topics.filter((topic) => topic.tourId === tourA.id)
 		);
+		const milestoneA = firstMilestoneOf(after.db, topicA.id);
 		expect(
-			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicA.id)).all()
-		).toEqual(before.fields.filter((field) => field.topicId === topicA.id));
+			after.db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestoneA.id))
+				.all()
+		).toEqual(before.fields.filter((field) => field.milestoneId === milestoneA.id));
 		expect(
-			after.db.select().from(fieldStates).where(eq(fieldStates.topicId, topicA.id)).all()
+			after.db
+				.select()
+				.from(fieldStates)
+				.where(eq(fieldStates.milestoneId, milestoneA.id))
+				.all()
 		).toEqual(before.states);
 		expect(sectionsOf(after.db, tourB.id)).toEqual([
 			{ tourId: tourB.id, number: 1, name: 'B Section' }
@@ -543,7 +607,14 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'A Section',
-						topics: [{ name: 'A Topic', fields: { what: { text: 'A fact.' } } }]
+						topics: [
+							contentTopic('A Topic', {
+								milestones: [
+									contentMilestone('A First', { what: { text: 'A fact.' } }),
+									contentMilestone('A Second')
+								]
+							})
+						]
 					}
 				]
 			},
@@ -558,7 +629,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'B fact.' } } })]
 					}
 				]
 			},
@@ -572,16 +643,24 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicA = firstTopicOf(setup.db, tourA.id);
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestonesA = milestonesOfTopic(setup.db, topicA.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7701, 'Both tours');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicA.id,
+			milestoneId: milestonesA[0].id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'learned' }
 		});
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestonesA[1].id,
+			gradedAt: 1,
+			states: { where: 'unlearned' }
+		});
+		writeMilestoneFieldStates(setup.db, {
+			accountId,
+			milestoneId: milestoneB.id,
 			gradedAt: 2,
 			states: { what: 'unlearned', when: 'unlearned' }
 		});
@@ -593,7 +672,13 @@ describe('tour:persist at the CLI process boundary', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Tour A',
-				sections: [{ number: 2, name: 'A Replaced', topics: [{ name: 'A New Topic' }] }]
+				sections: [
+					{
+						number: 2,
+						name: 'A Replaced',
+						topics: [contentTopic('A New Topic')]
+					}
+				]
 			},
 			'tour-a-replacement.yaml'
 		);
@@ -606,6 +691,13 @@ describe('tour:persist at the CLI process boundary', () => {
 		expect(topicsOf(after.db, tourA.id)).toEqual([
 			expect.objectContaining({ tourId: tourA.id, sectionNumber: 2, name: 'A New Topic' })
 		]);
+		expect(after.db.select().from(milestones).where(eq(milestones.topicId, topicA.id)).all()).toEqual(
+			[]
+		);
+		const newTopicA = topicsOf(after.db, tourA.id)[0];
+		expect(milestonesOfTopic(after.db, newTopicA.id).map((milestone) => milestone.name)).toEqual(
+			['Overview']
+		);
 		expect(sectionsOf(after.db, tourB.id)).toEqual(
 			before.sections.filter((section) => section.tourId === tourB.id)
 		);
@@ -613,10 +705,14 @@ describe('tour:persist at the CLI process boundary', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(
-			after.db.select().from(topicFields).where(eq(topicFields.topicId, topicB.id)).all()
-		).toEqual(before.fields.filter((field) => field.topicId === topicB.id));
+			after.db
+				.select()
+				.from(milestoneFields)
+				.where(eq(milestoneFields.milestoneId, milestoneB.id))
+				.all()
+		).toEqual(before.fields.filter((field) => field.milestoneId === milestoneB.id));
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		after.close();
 	});
@@ -629,7 +725,9 @@ describe('tour:persist at the CLI process boundary', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Tour A',
-				sections: [{ number: 1, name: 'A Section', topics: [{ name: 'A Topic' }] }]
+				sections: [
+					{ number: 1, name: 'A Section', topics: [contentTopic('A Topic')] }
+				]
 			},
 			'tour-a.yaml'
 		);
@@ -642,7 +740,7 @@ describe('tour:persist at the CLI process boundary', () => {
 					{
 						number: 1,
 						name: 'B Section',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'B fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'B fact.' } } })]
 					}
 				]
 			},
@@ -655,10 +753,11 @@ describe('tour:persist at the CLI process boundary', () => {
 		const tourA = tourByAlias(setup.db, 'TOUR-A');
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7801, 'Keep B progress');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestoneB.id,
 			gradedAt: 1,
 			states: { what: 'learned' }
 		});
@@ -674,8 +773,8 @@ describe('tour:persist at the CLI process boundary', () => {
 
 		const after = openDatabase(devFile(cwd));
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Tour A', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Tour B', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual([]);
 		expect(topicsOf(after.db, tourA.id)).toEqual([]);
@@ -686,7 +785,7 @@ describe('tour:persist at the CLI process boundary', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		after.close();
 	});
@@ -701,28 +800,27 @@ describe('tour:persist prod safety', () => {
 					number: 1,
 					name: 'Only Imaginary Bay',
 					topics: [
-						{
-							name: 'Only Sample Beach',
+						contentTopic('Only Sample Beach', {
 							side: 'left',
 							fields: {
 								what: { text: 'A replacement fictional beach.' },
 								why: { notApplicable: true }
 							}
-						},
-						{ name: 'Second Sample Tower' }
+						}),
+						contentTopic('Second Sample Tower')
 					]
 				}
 			]
 		});
 	}
 
-	it('shows exact database and Content-file counts and proceeds on the typed word prod', () => {
+	it('shows exact database and Content-file counts and proceeds on the typed word prod', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout } = runPersist(cwd, ['--prod', '--file', file], {
+		const { status, stdout } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			stdin: 'prod\n',
 			env: prodEnv(cwd)
 		});
@@ -732,11 +830,13 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 5; 4 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 8/);
-		expect(stdout).toMatch(/Fields stored and replaced: 48/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(stdout).toMatch(/Fields stored and replaced: 54/);
 		expect(stdout).toMatch(
-			/Content file: Sections 1, Topics 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
+			/Content file: Sections 1, Topics 2, Milestones 2; Fields: 1 authored, 1 not applicable, 10 unwritten/
 		);
 		expect(stdout).not.toMatch(/group/i);
+		expect(stdout).not.toContain('Admin-touched Tour');
 		expect(stdout).toMatch(/Type "prod" to proceed/);
 
 		const { db, close } = openDatabase(prodFile(cwd));
@@ -749,37 +849,55 @@ describe('tour:persist prod safety', () => {
 		close();
 	});
 
-	it('a wrong answer aborts nonzero with nothing written', () => {
+	it('a wrong answer aborts nonzero with nothing written', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+		const { status, stdout, stderr } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			stdin: 'yes\n',
 			env: prodEnv(cwd)
 		});
 
 		expect(status).toBe(1);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
-		expect(stderr).toMatch(/[Aa]borted/);
+		expect(`${stdout}${stderr}`).toMatch(/[Aa]borted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 	});
 
-	it('EOF on stdin aborts nonzero with nothing written', () => {
+	it('EOF in an interactive terminal aborts nonzero with nothing written', async () => {
 		const cwd = tempDir();
 		provisionWalkedState(cwd, prodFile(cwd));
 		const before = snapshotOf(prodFile(cwd));
 		const file = replacementContent(cwd);
 
-		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
-			stdin: '',
+		const { status, stdout, stderr } = await runPersistTty(cwd, ['--prod', '--file', file], {
 			env: prodEnv(cwd)
 		});
 
 		expect(status).toBe(1);
 		expect(stdout).toMatch(/Field States to destroy: 4/);
 		expect(stdout).toMatch(/Type "prod" to proceed/);
+		expect(`${stdout}${stderr}`).toMatch(/[Aa]borted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+	});
+
+	it('non-interactive input aborts nonzero even when it contains prod', () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		const before = snapshotOf(prodFile(cwd));
+		const file = replacementContent(cwd);
+
+		const { status, stdout, stderr } = runPersist(cwd, ['--prod', '--file', file], {
+			stdin: 'prod\n',
+			env: prodEnv(cwd)
+		});
+
+		expect(status).toBe(1);
+		expect(stdout).toMatch(/Field States to destroy: 4/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(stdout).toMatch(/interactive terminal/i);
 		expect(stderr).toMatch(/[Aa]borted/);
 		expect(snapshotOf(prodFile(cwd))).toEqual(before);
 	});
@@ -794,11 +912,12 @@ describe('tour:persist prod safety', () => {
 		expect(status).toBe(0);
 		expect(stdout).not.toContain('Type "prod" to proceed');
 		expect(stdout).not.toContain('Field States to destroy');
+		expect(stdout).not.toContain('Admin-touched Tour');
 		expect(snapshotOf(devFile(cwd)).states).toEqual([]);
 		expect(snapshotOf(devFile(cwd)).accounts).toEqual(before.accounts);
 	});
 
-	it('names the target Tour and reports destruction counts scoped to that Tour only', () => {
+	it('names the target Tour and reports destruction counts scoped to that Tour only', async () => {
 		const cwd = tempDir();
 		const fileA = writeContent(
 			cwd,
@@ -809,9 +928,9 @@ describe('tour:persist prod safety', () => {
 					{
 						number: 1,
 						name: 'A One',
-						topics: [{ name: 'A Topic 1' }, { name: 'A Topic 2' }]
+						topics: [contentTopic('A Topic 1'), contentTopic('A Topic 2')]
 					},
-					{ number: 2, name: 'A Two', topics: [{ name: 'A Topic 3' }] }
+					{ number: 2, name: 'A Two', topics: [contentTopic('A Topic 3')] }
 				]
 			},
 			'tour-a.yaml'
@@ -825,7 +944,7 @@ describe('tour:persist prod safety', () => {
 					{
 						number: 1,
 						name: 'B One',
-						topics: [{ name: 'B Topic', fields: { what: { text: 'Beta fact.' } } }]
+						topics: [contentTopic('B Topic', { fields: { what: { text: 'Beta fact.' } } })]
 					}
 				]
 			},
@@ -839,16 +958,17 @@ describe('tour:persist prod safety', () => {
 		const tourB = tourByAlias(setup.db, 'TOUR-B');
 		const topicsA = topicsOf(setup.db, tourA.id);
 		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
 		const accountId = addAccount(setup.db, 7901, 'Scoped learner');
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicsA[0].id,
+			milestoneId: firstMilestoneOf(setup.db, topicsA[0].id).id,
 			gradedAt: 1,
 			states: { what: 'learned', when: 'unlearned' }
 		});
-		writeTopicFieldStates(setup.db, {
+		writeMilestoneFieldStates(setup.db, {
 			accountId,
-			topicId: topicB.id,
+			milestoneId: milestoneB.id,
 			gradedAt: 2,
 			states: { what: 'learned', when: 'learned', where: 'unlearned', why: 'unlearned' }
 		});
@@ -860,11 +980,13 @@ describe('tour:persist prod safety', () => {
 			{
 				tour_alias: 'TOUR-A',
 				name: 'Alpha Renamed',
-				sections: [{ number: 1, name: 'Alpha New', topics: [{ name: 'New Topic' }] }]
+				sections: [
+					{ number: 1, name: 'Alpha New', topics: [contentTopic('New Topic')] }
+				]
 			},
 			'tour-a-replacement.yaml'
 		);
-		const { status, stdout } = runPersist(cwd, ['--prod', '--file', replacement], {
+		const { status, stdout } = await runPersistTty(cwd, ['--prod', '--file', replacement], {
 			stdin: 'prod\n',
 			env: prodEnv(cwd)
 		});
@@ -874,14 +996,15 @@ describe('tour:persist prod safety', () => {
 		expect(stdout).toMatch(/Field States to destroy: 2 \(1 learned, 1 unlearned\)/);
 		expect(stdout).toMatch(/Sections stored: 2; 1 absent from the Content file and deleted/);
 		expect(stdout).toMatch(/Topics stored and replaced: 3/);
+		expect(stdout).toMatch(/Milestones stored and replaced: 3/);
 		expect(stdout).toMatch(/Fields stored and replaced: 18/);
 		expect(stdout).not.toContain('TOUR-B');
 		expect(stdout).not.toContain('Beta Tour');
 
 		const after = openDatabase(prodFile(cwd));
 		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
-			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed' },
-			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour' }
+			{ id: tourA.id, alias: 'TOUR-A', name: 'Alpha Renamed', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour', adminTouched: false }
 		]);
 		expect(sectionsOf(after.db, tourA.id)).toEqual([
 			{ tourId: tourA.id, number: 1, name: 'Alpha New' }
@@ -893,15 +1016,338 @@ describe('tour:persist prod safety', () => {
 			before.topics.filter((topic) => topic.tourId === tourB.id)
 		);
 		expect(after.db.select().from(fieldStates).all()).toEqual(
-			before.states.filter((state) => state.topicId === topicB.id)
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
 		);
 		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
 		after.close();
 	});
 });
 
+describe('tour:persist Admin-touched guard', () => {
+	it('dev flagged Tour aborts with wrong alias, EOF and non-interactive input without writing', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		setAdminTouched(devFile(cwd), 'HARTCO-2026');
+		const before = snapshotOf(devFile(cwd));
+
+		const noStdin = runPersist(cwd, ['--dev', '--file', FIXTURE]);
+		expect(noStdin.status).toBe(1);
+		expect(noStdin.stdout).toContain('Admin-touched Tour');
+		expect(noStdin.stdout).toContain('HARTCO-2026');
+		expect(noStdin.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		const nonTty = runPersist(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: 'HARTCO-2026\n'
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+
+		for (const answer of ['hartco-2026\n', 'HARTCO-2026-extra\n', '\n']) {
+			const wrong = await runPersistTty(cwd, ['--dev', '--file', FIXTURE], {
+				stdin: answer
+			});
+			expect(wrong.status, answer).toBe(1);
+			expect(wrong.stdout).toContain('HARTCO-2026');
+			expect(`${wrong.stdout}${wrong.stderr}`).toMatch(/Aborted/);
+			expect(snapshotOf(devFile(cwd))).toEqual(before);
+		}
+
+		const eof = await runPersistTty(cwd, ['--dev', '--file', FIXTURE]);
+		expect(eof.status).toBe(1);
+		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+	});
+
+	it('dev flagged Tour confirmed with the exact Tour Alias replaces only it, resets only its progress and clears its flag', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		const fileB = writeContent(
+			cwd,
+			{
+				tour_alias: 'TOUR-B',
+				name: 'Beta Tour',
+				sections: [
+					{
+						number: 1,
+						name: 'Beta Waterfront',
+						topics: [
+							contentTopic('Beta Pier', {
+								side: 'right',
+								fields: { what: { text: 'A fictional second-Tour pier.' } }
+							})
+						]
+					}
+				]
+			},
+			'tour-b.yaml'
+		);
+		persistFileContent(devFile(cwd), fileB);
+
+		const setup = openDatabase(devFile(cwd));
+		const tourA = tourByAlias(setup.db, 'HARTCO-2026');
+		const tourB = tourByAlias(setup.db, 'TOUR-B');
+		const topicB = firstTopicOf(setup.db, tourB.id);
+		const milestoneB = firstMilestoneOf(setup.db, topicB.id);
+		const learner = setup.db
+			.select()
+			.from(accounts)
+			.where(eq(accounts.telegramId, 9100))
+			.get();
+		if (!learner) throw new Error('Fixture learner is missing.');
+		writeMilestoneFieldStates(setup.db, {
+			accountId: learner.id,
+			milestoneId: milestoneB.id,
+			gradedAt: 3,
+			states: { what: 'learned', when: 'unlearned' }
+		});
+		addQuizProgress(setup.db, learner.id);
+		setup.db.update(tours).set({ adminTouched: true }).where(eq(tours.id, tourA.id)).run();
+		setup.db.update(tours).set({ adminTouched: true }).where(eq(tours.id, tourB.id)).run();
+		setup.close();
+		const before = snapshotOf(devFile(cwd));
+		expect(before.states).toHaveLength(6);
+		expect(before.tours.every((tour) => tour.adminTouched)).toBe(true);
+
+		const replacement = writeContent(
+			cwd,
+			{
+				name: 'HARTCO Replaced',
+				sections: [
+					{
+						number: 2,
+						name: 'Replacement Bay',
+						topics: [
+							contentTopic('Replacement Pier', {
+								side: 'right',
+								milestones: [
+									contentMilestone('Built', {
+										what: { text: 'A replacement fictional pier.' },
+										why: { notApplicable: true }
+									}),
+									contentMilestone('Reopened')
+								]
+							}),
+							contentTopic('Replacement Tower', {
+								side: 'left',
+								fields: { what: { text: 'A replacement fictional tower.' } }
+							})
+						]
+					}
+				]
+			},
+			'hartco-replacement.yaml'
+		);
+
+		const { status, stdout, stderr } = await runPersistTty(
+			cwd,
+			['--dev', '--file', replacement],
+			{ stdin: 'HARTCO-2026\n' }
+		);
+
+		expect(status).toBe(0);
+		expect(stderr).toBe('');
+		expect(stdout).toContain('Admin-touched Tour');
+		expect(stdout).toContain('WARNING: "HARTCO Replaced" (HARTCO-2026) is an Admin-touched Tour.');
+		expect(stdout).not.toContain('Type "prod" to proceed');
+		expect(stdout).toContain('Tour "HARTCO Replaced" (HARTCO-2026)');
+		expect(stdout).toContain('Persisted 1 sections, 2 topics and 3 milestones.');
+		expect(stdout).toContain('Fields: 2 authored, 1 marked not applicable, 15 unwritten.');
+		expect(stdout).toContain(
+			'Reset 4 Field State(s); Accounts, invite attempts, other Tours, Quizzes and quiz progress were kept.'
+		);
+
+		const after = openDatabase(devFile(cwd));
+		expect(after.db.select().from(tours).orderBy(tours.id).all()).toEqual([
+			{ id: tourA.id, alias: 'HARTCO-2026', name: 'HARTCO Replaced', adminTouched: false },
+			{ id: tourB.id, alias: 'TOUR-B', name: 'Beta Tour', adminTouched: true }
+		]);
+		expect(sectionsOf(after.db, tourA.id)).toEqual([
+			{ tourId: tourA.id, number: 2, name: 'Replacement Bay' }
+		]);
+		const replacementTopics = topicsOf(after.db, tourA.id);
+		expect(replacementTopics.map((topic) => [topic.position, topic.name, topic.side])).toEqual([
+			[1, 'Replacement Pier', 'right'],
+			[2, 'Replacement Tower', 'left']
+		]);
+		const replacementMilestones = milestonesOfTopic(after.db, replacementTopics[0].id);
+		expect(replacementMilestones.map((milestone) => milestone.name)).toEqual([
+			'Built',
+			'Reopened'
+		]);
+		const builtFields = fieldsOfMilestone(after.db, replacementMilestones[0].id);
+		expect(builtFields.find((field) => field.key === 'what')).toEqual(
+			expect.objectContaining({ text: 'A replacement fictional pier.', notApplicable: false })
+		);
+		expect(builtFields.find((field) => field.key === 'why')).toEqual(
+			expect.objectContaining({ text: '', notApplicable: true })
+		);
+		expect(after.db.select().from(fieldStates).all()).toEqual(
+			before.states.filter((state) => state.milestoneId === milestoneB.id)
+		);
+		expect(sectionsOf(after.db, tourB.id)).toEqual(
+			before.sections.filter((section) => section.tourId === tourB.id)
+		);
+		expect(topicsOf(after.db, tourB.id)).toEqual(
+			before.topics.filter((topic) => topic.tourId === tourB.id)
+		);
+		expect(after.db.select().from(accounts).all()).toEqual(before.accounts);
+		expect(after.db.select().from(inviteAttempts).all()).toEqual(before.attempts);
+		expect(after.db.select().from(quizzes).all()).toEqual(before.quizzes);
+		expect(after.db.select().from(quizQuestions).all()).toEqual(before.quizQuestions);
+		expect(after.db.select().from(quizOptions).all()).toEqual(before.quizOptions);
+		expect(after.db.select().from(blindRuns).all()).toEqual(before.blindRuns);
+		expect(after.db.select().from(blindReplyChoices).all()).toEqual(before.blindReplies);
+		after.close();
+	});
+
+	it('a failed confirmed persist rolls back the Admin-touched clear and every other change', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd);
+		setAdminTouched(devFile(cwd), 'HARTCO-2026');
+		const { db, close } = openDatabase(devFile(cwd));
+		try {
+			db.run(
+				sql.raw(
+					"CREATE TRIGGER fail_topic_insert BEFORE INSERT ON topics " +
+						"BEGIN SELECT RAISE(ABORT, 'forced persist failure'); END"
+				)
+			);
+		} finally {
+			close();
+		}
+		const before = snapshotOf(devFile(cwd));
+
+		const result = await runPersistTty(cwd, ['--dev', '--file', FIXTURE], {
+			stdin: 'HARTCO-2026\n'
+		});
+
+		expect(result.status).toBe(1);
+		expect(`${result.stdout}${result.stderr}`).toContain('forced persist failure');
+		expect(snapshotOf(devFile(cwd))).toEqual(before);
+		const after = openDatabase(devFile(cwd));
+		try {
+			expect(tourByAlias(after.db, 'HARTCO-2026').adminTouched).toBe(true);
+		} finally {
+			after.close();
+		}
+	});
+
+	it('prod flagged Tour requires the exact Tour Alias and prod in an interactive terminal before writing', async () => {
+		const cwd = tempDir();
+		provisionWalkedState(cwd, prodFile(cwd));
+		setAdminTouched(prodFile(cwd), 'HARTCO-2026');
+		const before = snapshotOf(prodFile(cwd));
+
+		const changedFile = writeContent(
+			cwd,
+			{
+				name: 'Prod Guard Replacement',
+				sections: [
+					{
+						number: 1,
+						name: 'Prod Guard Bay',
+						topics: [contentTopic('Prod Guard Pier')]
+					}
+				]
+			},
+			'flagged-prod.yaml'
+		);
+
+		const aliasOnly = await runPersistTty(
+			cwd,
+			['--prod', '--file', changedFile],
+			{ stdin: 'HARTCO-2026\n', env: prodEnv(cwd) }
+		);
+		expect(aliasOnly.status).toBe(1);
+		expect(aliasOnly.stdout).toMatch(/Field States to destroy: 4 \(2 learned, 2 unlearned\)/);
+		expect(aliasOnly.stdout).toMatch(/Milestones stored and replaced: 9/);
+		expect(`${aliasOnly.stdout}${aliasOnly.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		for (const [label, stdin] of [
+			['prod only', 'prod\n'],
+			['wrong alias then prod', 'wrong-alias\nprod\n'],
+			['alias then wrong prod', 'HARTCO-2026\nyes\n'],
+			['lowercase alias then prod', 'hartco-2026\nprod\n']
+		] as const) {
+			const wrong = await runPersistTty(
+				cwd,
+				['--prod', '--file', changedFile],
+				{ stdin, env: prodEnv(cwd) }
+			);
+			expect(wrong.status, label).toBe(1);
+			expect(`${wrong.stdout}${wrong.stderr}`).toMatch(/Aborted/);
+			expect(snapshotOf(prodFile(cwd)), label).toEqual(before);
+		}
+
+		const nonTty = runPersist(cwd, ['--prod', '--file', changedFile], {
+			stdin: 'HARTCO-2026\nprod\n',
+			env: prodEnv(cwd)
+		});
+		expect(nonTty.status).toBe(1);
+		expect(nonTty.stdout).toContain('interactive terminal');
+		expect(nonTty.stderr).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const eof = await runPersistTty(cwd, ['--prod', '--file', changedFile], {
+			env: prodEnv(cwd)
+		});
+		expect(eof.status).toBe(1);
+		expect(eof.stdout).toMatch(/Field States to destroy: 4/);
+		expect(`${eof.stdout}${eof.stderr}`).toMatch(/Aborted/);
+		expect(snapshotOf(prodFile(cwd))).toEqual(before);
+
+		const confirmations = [
+			{ stdin: 'prod\nHARTCO-2026\n', name: 'Prod Guard Replacement' },
+			{ stdin: 'HARTCO-2026\nprod\n', name: 'Prod Guard Replacement Again' }
+		] as const;
+		for (const [index, { stdin, name }] of confirmations.entries()) {
+			setAdminTouched(prodFile(cwd), 'HARTCO-2026');
+			const confirmationFile = writeContent(
+				cwd,
+				{
+					name,
+					sections: [
+						{
+							number: 1,
+							name: 'Prod Guard Bay',
+							topics: [contentTopic('Prod Guard Pier')]
+						}
+					]
+				},
+				`confirmed-prod-${index}.yaml`
+			);
+			const confirmed = await runPersistTty(
+				cwd,
+				['--prod', '--file', confirmationFile],
+				{ stdin, env: prodEnv(cwd) }
+			);
+			expect(confirmed.status, stdin).toBe(0);
+			expect(confirmed.stdout).toContain('Admin-touched Tour');
+			expect(confirmed.stdout).toMatch(
+				/Content file: Sections 1, Topics 1, Milestones 1; Fields: 0 authored, 0 not applicable, 6 unwritten/
+			);
+			expect(confirmed.stdout).toContain(`Tour "${name}" (HARTCO-2026)`);
+			expect(confirmed.stdout).toContain('Persisted 1 sections, 1 topics and 1 milestones.');
+
+			const after = openDatabase(prodFile(cwd));
+			try {
+				const updated = tourByAlias(after.db, 'HARTCO-2026');
+				expect(updated.name).toBe(name);
+				expect(updated.adminTouched).toBe(false);
+				expect(after.db.select().from(fieldStates).all()).toEqual([]);
+			} finally {
+				after.close();
+			}
+		}
+	});
+});
+
 describe('tour:persist prerequisites leave everything untouched', () => {
-	it('a missing Content file fails nonzero and points at tour:parse:topics', () => {
+	it('a missing Content file fails nonzero and points at Content YAML validation and tour:persist', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -914,11 +1360,13 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 
 		expect(status).toBe(1);
 		expect(stderr).toMatch(/not found/i);
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('an invalid Content file fails nonzero and points at tour:parse:topics', () => {
+	it('an invalid Content file fails nonzero and points at Content YAML validation and tour:persist', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
@@ -933,24 +1381,107 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toContain('duplicate section number');
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
-	it('rejects a Content file carrying a legacy group key and leaves the database untouched', () => {
+	it('accepts and ignores superset keys at every object level when persisting', () => {
+		const cwd = tempDir();
+		provisionSchema(cwd);
+		const file = writeContent(cwd, {
+			source: { snapshot: 'research' },
+			sections: [
+				{
+					number: 1,
+					name: 'One',
+					group: 'A',
+					topics: [
+						{
+							name: 'Topic',
+							side: 'left',
+							fields: { what: { text: 'Ignored legacy block.' } },
+							extra_topic: true,
+							milestones: [
+								{
+									name: 'Milestone',
+									extra_milestone: 'ignored',
+									fields: {
+										what: { text: 'Fact.', extra_entry: 1 },
+										when: {},
+										where: {},
+										why: {},
+										who: {},
+										how: {},
+										whatt: { text: 'Typo superset key.' }
+									}
+								}
+							]
+						}
+					]
+				}
+			]
+		});
+
+		const { status, stdout } = runPersist(cwd, ['--dev', '--file', file]);
+
+		expect(status).toBe(0);
+		expect(stdout).toContain('Persisted 1 sections, 1 topics and 1 milestones.');
+		const { db, close } = openDatabase(devFile(cwd));
+		const tour = tourByAlias(db, 'HARTCO-2026');
+		const topic = firstTopicOf(db, tour.id);
+		expect(topic).toMatchObject({ name: 'Topic', side: 'left' });
+		const milestone = firstMilestoneOf(db, topic.id);
+		expect(milestone).toMatchObject({ position: 1, name: 'Milestone' });
+		expect(
+			fieldsOfMilestone(db, milestone.id).find((field) => field.key === 'what')?.text
+		).toBe('Fact.');
+		close();
+	});
+
+	it('rejects missing Milestones and missing Field keys in one pass, naming every path', () => {
 		const cwd = tempDir();
 		provisionFixture(cwd);
 		const before = snapshotOf(devFile(cwd));
 		const file = writeContent(cwd, {
-			sections: [{ number: 1, name: 'One', group: 'A', topics: [] }]
+			sections: [
+				{
+					number: 1,
+					name: 'One',
+					topics: [
+						{ name: 'Missing Milestones' },
+						{
+							name: 'Missing Fields',
+							milestones: [
+								{
+									name: 'First',
+									fields: { what: { text: 'Fact.' }, when: {} }
+								},
+								{
+									name: 'Second',
+									fields: { where: {} }
+								}
+							]
+						}
+					]
+				}
+			]
 		});
 
 		const { status, stderr } = runPersist(cwd, ['--dev', '--file', file]);
 
 		expect(status).toBe(1);
 		expect(stderr).toContain('Invalid content file');
-		expect(stderr).toMatch(/group/);
-		expect(stderr).toContain('tour:parse:topics');
+		for (const path of [
+			'sections.0.topics.0.milestones',
+			'sections.0.topics.1.milestones.0.fields.where',
+			'sections.0.topics.1.milestones.0.fields.how',
+			'sections.0.topics.1.milestones.1.fields.what',
+			'sections.0.topics.1.milestones.1.fields.when'
+		]) {
+			expect(stderr, path).toContain(path);
+		}
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
@@ -967,7 +1498,9 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(stderr).toContain('Invalid content file');
 		expect(stderr).toContain('tour_alias');
 		expect(stderr).toContain('name');
-		expect(stderr).toContain('tour:parse:topics');
+		expect(stderr).toContain('docs/content-format.md');
+		expect(stderr).toContain('tour:persist');
+		expect(stderr).not.toContain('tour:parse');
 		expect(snapshotOf(devFile(cwd))).toEqual(before);
 	});
 
@@ -981,7 +1514,7 @@ describe('tour:persist prerequisites leave everything untouched', () => {
 		expect(status).toBe(0);
 		const opened = openDatabase(devFile(cwd));
 		expect(opened.db.select().from(tours).all()).toEqual([
-			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026' }
+			{ id: 1, alias: 'HARTCO-2026', name: 'HARTCO-2026', adminTouched: false }
 		]);
 		expect(opened.db.select().from(sections).all()).toEqual([
 			{ tourId: 1, number: 1, name: 'One' }

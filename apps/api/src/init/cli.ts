@@ -86,7 +86,7 @@ async function main(argv: string[]): Promise<void> {
 			);
 		}
 		console.log('');
-		console.log(formatPipelineChecklist({ completed: ['db-init'], next: 'parse-sides' }));
+		console.log(formatPipelineChecklist({ completed: ['db-init'], next: 'persist' }));
 	} finally {
 		close();
 	}

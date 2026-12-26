@@ -76,7 +76,7 @@ import {
 	type BlindRunOutcome
 } from './quiz-runs';
 import { loadQuizList } from './quizzes';
-import { gradeTopic, loadSectionRun, loadTourRun } from './runs';
+import { gradeMilestone, loadSectionRun, loadTourRun } from './runs';
 import {
 	findAccountById,
 	findAccountByTelegramId,
@@ -385,7 +385,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'section-not-found' }, 404);
 		}
 
-		const run = loadSectionRun(db, tour.id, sectionNumber);
+		const run = loadSectionRun(db, account.id, tour.id, sectionNumber);
 		if (!run) {
 			return c.json({ error: 'section-not-found' }, 404);
 		}
@@ -393,16 +393,16 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 		return c.json(run);
 	});
 
-	app.post('/api/tours/:alias/topics/:topicId/progress', async (c) => {
+	app.post('/api/tours/:alias/milestones/:milestoneId/progress', async (c) => {
 		const account = requireAccount(c, db, config);
 		if (account instanceof Response) return account;
 
 		const tour = requireShowableTour(c, db, c.req.param('alias'));
 		if (tour instanceof Response) return tour;
 
-		const topicId = routeId(c.req.param('topicId'));
-		if (topicId === undefined) {
-			return c.json({ error: 'topic-not-found' }, 404);
+		const milestoneId = routeId(c.req.param('milestoneId'));
+		if (milestoneId === undefined) {
+			return c.json({ error: 'milestone-not-found' }, 404);
 		}
 
 		const parsed = verdictsSchema.safeParse(await readJson(c.req.raw));
@@ -410,10 +410,10 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			return c.json({ error: 'invalid-verdicts' }, 400);
 		}
 
-		const result = gradeTopic(db, {
+		const result = gradeMilestone(db, {
 			accountId: account.id,
 			tourId: tour.id,
-			topicId,
+			milestoneId,
 			gradedAt: config.now(),
 			verdicts: parsed.data.verdicts
 		});
@@ -422,7 +422,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 			case 'ok':
 				return c.json({ ok: true });
 			case 'not-found':
-				return c.json({ error: 'topic-not-found' }, 404);
+				return c.json({ error: 'milestone-not-found' }, 404);
 			case 'no-fields':
 				return c.json({ error: 'no-gradeable-fields' }, 400);
 			case 'incomplete':
@@ -629,7 +629,7 @@ export function createApp({ db, config, oidc: providedOidc }: ApiContext): Hono 
 				return c.json(
 					{
 						error: 'progress-affected',
-						affectedTopicIds: result.review.affectedTopicIds,
+						affectedMilestoneIds: result.review.affectedMilestoneIds,
 						affectedLearners: result.review.affectedLearners,
 						review: result.review
 					},

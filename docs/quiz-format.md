@@ -6,8 +6,8 @@ and refinement: its stable `quiz_code`, display name, numbered Questions, their
 Slots (when present), and — once generated — three Distractors per Slot or per
 Slot-less Question.
 `quiz:parse:distractors` authors missing distractors into that same file;
-`quiz:persist` installs the file into one database. The two commands mirror the
-parse/persist split of the Tour pipeline ([ADR 0009](adr/0009-four-step-tour-installation.md)).
+`quiz:persist` installs the file into one database. The two commands keep
+authoring separate from deterministic installation ([ADR 0009](adr/0009-four-step-tour-installation.md)).
 [ADR 0013](adr/0013-entity-first-admin-and-quiz-edit-guard.md) amends that
 file-is-truth rule for Quizzes edited in the admin app: after an admin edit, the
 database is authoritative for that Admin-touched Quiz until a confirmed
@@ -107,7 +107,7 @@ default.
 
 - Validates the whole file first and refuses to write anything if it is
   invalid. Requires `DEEPSEEK_API_KEY` (and optionally `DEEPSEEK_API_BASE`) in
-  the root `.env`, like the Tour parse step.
+  the root `.env`.
 - For every Question with a question-level option set (the `answer` shorthand or
   `choice`) and every Slot with fewer than three Distractors, asks the model for
   only the missing ones. A fully generated file is skipped, so re-runs spend no

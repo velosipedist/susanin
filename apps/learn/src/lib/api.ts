@@ -325,13 +325,13 @@ async function loadRun<T extends { cards: unknown[] }>(path: string): Promise<Lo
 
 export type SaveProgressResult = 'ok' | 'rejected' | 'unavailable';
 
-/** Writes a whole card's verdicts for one Tour; the API refuses anything partial. */
-export async function saveTopicProgress(
+/** Writes a whole Milestone's verdicts for one Tour; the API refuses anything partial. */
+export async function saveMilestoneProgress(
 	alias: string,
-	topicId: number,
+	milestoneId: number,
 	verdicts: Verdicts
 ): Promise<SaveProgressResult> {
-	const response = await request(`${tourPath(alias)}/topics/${topicId}/progress`, {
+	const response = await request(`${tourPath(alias)}/milestones/${milestoneId}/progress`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ verdicts })

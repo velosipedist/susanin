@@ -1,5 +1,5 @@
 import { confirmAdminTouchedQuiz, confirmTypedProd } from '../confirm';
-import { parseInstanceFileCliArgs } from '../content-cli';
+import { parseInstanceFileCliArgs, reportDatabaseNotReady } from '../content-cli';
 import { databaseReadiness, openDatabase, withExistingDatabase } from '../db';
 import { databaseFileFor, INSTANCE_USAGE } from '../instance';
 import { quizPlayabilityIssues, readQuizFile, type QuizPlayabilityIssue } from './format';
@@ -55,13 +55,7 @@ async function main(argv: string[]): Promise<void> {
 	const file = databaseFileFor(options.instance, process.env);
 	const readiness = databaseReadiness(file);
 	if (readiness.status !== 'ready') {
-		const detail =
-			readiness.status === 'missing'
-				? `The ${options.instance} database does not exist at ${file}.`
-				: `The ${options.instance} database is not initialized: ${readiness.reason}.`;
-		console.error(detail);
-		console.error(`Run pnpm db:init --${options.instance} first.`);
-		process.exitCode = 1;
+		reportDatabaseNotReady(options.instance, file, readiness);
 		return;
 	}
 

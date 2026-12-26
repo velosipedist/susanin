@@ -29,20 +29,6 @@ export function deepSeekEnv(apiBase: string): NodeJS.ProcessEnv {
 	return { DEEPSEEK_API_BASE: apiBase, DEEPSEEK_API_KEY: 'test-key' };
 }
 
-/** A valid six-Field answer with a distinguishable what text. */
-export function sixFieldReply(what: string): FakeReply {
-	return {
-		content: JSON.stringify({
-			what: { text: what },
-			when: {},
-			where: {},
-			why: { notApplicable: true },
-			who: { notApplicable: true },
-			how: {}
-		})
-	};
-}
-
 /** The user prompt of each recorded request, in call order. */
 export function userPrompts(fake: FakeDeepSeek | null): string[] {
 	return (fake?.requests ?? []).map((request) => {

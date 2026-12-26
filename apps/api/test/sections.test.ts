@@ -1,14 +1,14 @@
 import { eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { SectionListResponse } from '@susanin/shared';
-import { accounts, topicFields, topics } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
+import { accounts, milestoneFields, milestones, topics } from '../src/db/schema';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
 import {
 	clearAllFields,
 	clearSectionFields,
 	cookieForLearner,
 	createTestApi,
-	topicIn,
+	milestoneIn,
 	type TestApi
 } from './helpers';
 
@@ -43,9 +43,9 @@ describe('all sections list over HTTP', () => {
 		const cookie = await cookieForLearner(api, 8202);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
 
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 1, 1).id,
+			milestoneId: milestoneIn(api, 1, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned', when: 'unlearned' }
 		});
@@ -85,17 +85,18 @@ describe('all sections list over HTTP', () => {
 		const api = createTestApi();
 		const cookie = await cookieForLearner(api, 8206);
 
-		const topicIds = api.db
-			.select({ id: topics.id })
-			.from(topics)
+		const milestoneIds = api.db
+			.select({ id: milestones.id })
+			.from(milestones)
+			.innerJoin(topics, eq(topics.id, milestones.topicId))
 			.where(eq(topics.sectionNumber, 4))
 			.all()
-			.map((topic) => topic.id);
+			.map((milestone) => milestone.id);
 
 		api.db
-			.update(topicFields)
+			.update(milestoneFields)
 			.set({ notApplicable: true })
-			.where(inArray(topicFields.topicId, topicIds))
+			.where(inArray(milestoneFields.milestoneId, milestoneIds))
 			.run();
 
 		const list = await listFor(api, cookie);

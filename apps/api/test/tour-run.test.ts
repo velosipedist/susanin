@@ -1,15 +1,24 @@
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
 	buildRun,
 	selectedSectionNumbers,
 	stepRun,
+	type HomeResponse,
 	type Run,
 	type RunSectionInput,
 	type TourRunKind
 } from '@susanin/shared';
-import { accounts } from '../src/db/schema';
-import { writeTopicFieldStates } from '../src/store/field-states';
-import { cookieForLearner, createTestApi, topicIn, type TestApi } from './helpers';
+import { accounts, milestoneFields, milestones, topics } from '../src/db/schema';
+import { writeMilestoneFieldStates } from '../src/store/field-states';
+import {
+	cookieForLearner,
+	createTestApi,
+	getHome,
+	milestoneIn,
+	tourIdFor,
+	type TestApi
+} from './helpers';
 
 async function runFor(api: TestApi, cookie: string, kind: TourRunKind): Promise<Run> {
 	const response = await api.app.request(`/api/tours/HARTCO-2026/runs/${kind}`, {
@@ -41,29 +50,29 @@ describe('whole-Tour runs over HTTP', () => {
 		const cookie = await cookieForLearner(api, 8102);
 		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
 
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 3, 1).id,
+			milestoneId: milestoneIn(api, 3, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 4, 1).id,
+			milestoneId: milestoneIn(api, 4, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
 		// A section with only learned fields makes no gap.
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 2, 2).id,
+			milestoneId: milestoneIn(api, 2, 2).id,
 			gradedAt: api.config.now(),
 			states: { what: 'learned' }
 		});
 		// A gap in the first section is part of Repeat too.
-		writeTopicFieldStates(api.db, {
+		writeMilestoneFieldStates(api.db, {
 			accountId,
-			topicId: topicIn(api, 1, 1).id,
+			milestoneId: milestoneIn(api, 1, 1).id,
 			gradedAt: api.config.now(),
 			states: { what: 'unlearned' }
 		});
@@ -82,6 +91,62 @@ describe('whole-Tour runs over HTTP', () => {
 		const run = await runFor(api, cookie, 'repeat-gaps');
 
 		expect(run).toEqual({ kind: 'repeat-gaps', cards: [] });
+		api.close();
+	});
+
+	it('derives home and Repeat gaps totals from authored Milestone Fields across siblings', async () => {
+		const api = createTestApi();
+		const cookie = await cookieForLearner(api, 8105);
+		const accountId = api.db.select({ id: accounts.id }).from(accounts).get()!.id;
+		const topic = api.db
+			.select()
+			.from(topics)
+			.where(and(eq(topics.tourId, tourIdFor(api)), eq(topics.sectionNumber, 1)))
+			.orderBy(topics.position)
+			.get();
+		const sibling = api.db
+			.select()
+			.from(milestones)
+			.where(and(eq(milestones.topicId, topic!.id), eq(milestones.position, 2)))
+			.get();
+
+		api.db
+			.update(milestoneFields)
+			.set({ text: 'A rebuilt pier.' })
+			.where(
+				and(
+					eq(milestoneFields.milestoneId, sibling!.id),
+					eq(milestoneFields.key, 'what')
+				)
+			)
+			.run();
+		writeMilestoneFieldStates(api.db, {
+			accountId,
+			milestoneId: sibling!.id,
+			gradedAt: api.config.now(),
+			states: { what: 'unlearned', when: 'unlearned' }
+		});
+
+		// An Unlearned state on an empty, non-authored field creates no gap.
+		const emptyFieldMilestone = milestoneIn(api, 4, 1);
+		writeMilestoneFieldStates(api.db, {
+			accountId,
+			milestoneId: emptyFieldMilestone.id,
+			gradedAt: api.config.now(),
+			states: { when: 'unlearned' }
+		});
+
+		const home = (await (await getHome(api, cookie)).json()) as HomeResponse;
+		const sectionOne = home.sections.find((section) => section.number === 1);
+		expect(sectionOne).toMatchObject({ learned: 0, unlearned: 1, untouched: 9 });
+
+		const run = await runFor(api, cookie, 'repeat-gaps');
+		expect(run.cards.map((card) => card.section.number)).toEqual([1, 1, 1]);
+		expect(run.cards[0].milestones.map((milestone) => milestone.name)).toEqual([
+			'Early Pier',
+			'Planned Pier Rebuild'
+		]);
+		expect(run.cards[0].milestones[1].fields).toEqual([{ key: 'what', text: 'A rebuilt pier.' }]);
 		api.close();
 	});
 
@@ -108,8 +173,14 @@ describe('run construction rules', () => {
 				id: number * 10,
 				position: 1,
 				name: `${name} topic`,
-				side: null,
-				fields: [{ key: 'what', text: 'A fact', notApplicable: false }]
+				milestones: [
+					{
+						id: number * 100,
+						position: 1,
+						name: 'Overview',
+						fields: [{ key: 'what', text: 'A fact', notApplicable: false }]
+					}
+				]
 			}
 		]
 	});

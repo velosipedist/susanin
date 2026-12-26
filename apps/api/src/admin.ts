@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type {
 	AdminPeopleResponse,
 	AdminSectionStatus,
@@ -7,8 +7,21 @@ import type {
 } from '@susanin/shared';
 import type { ApiConfig } from './config';
 import type { SusaninDatabase } from './db';
-import { accounts, fieldStates, sections, topicFields, topics, tours } from './db/schema';
-import { compareTourSummaries, type StoredTour } from './tours';
+import {
+	accounts,
+	fieldStates,
+	milestoneFields,
+	milestones,
+	sections,
+	topics,
+	tours
+} from './db/schema';
+import {
+	authoredFieldCondition,
+	compareTourSummaries,
+	emptyFieldCondition,
+	type StoredTour
+} from './tours';
 
 /**
  * Admin rights are granted by `ADMIN_IDS` or by the stored in-app flag. Both
@@ -23,7 +36,10 @@ export function isAdminAccount(
 
 /** Every installed Tour, including hidden ones, in directory order. */
 export function loadTourList(db: SusaninDatabase): AdminTourListResponse {
-	const rows = db.select({ alias: tours.alias, name: tours.name }).from(tours).all();
+	const rows = db
+		.select({ alias: tours.alias, name: tours.name, adminTouched: tours.adminTouched })
+		.from(tours)
+		.all();
 	rows.sort(compareTourSummaries);
 	return { tours: rows };
 }
@@ -38,16 +54,17 @@ export function loadTourDetail(
 			number: sections.number,
 			name: sections.name,
 			topicCount: sql<number>`count(distinct ${topics.id})`,
-			authoredFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 0 and ${topicFields.text} <> '' then 1 else 0 end), 0)`,
-			notApplicableFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 1 then 1 else 0 end), 0)`,
-			emptyFields: sql<number>`coalesce(sum(case when ${topicFields.notApplicable} = 0 and ${topicFields.text} = '' then 1 else 0 end), 0)`
+			authoredFields: fieldCount(authoredFieldCondition()),
+			notApplicableFields: fieldCount(eq(milestoneFields.notApplicable, true)),
+			emptyFields: fieldCount(emptyFieldCondition())
 		})
 		.from(sections)
 		.leftJoin(
 			topics,
 			and(eq(topics.tourId, sections.tourId), eq(topics.sectionNumber, sections.number))
 		)
-		.leftJoin(topicFields, eq(topicFields.topicId, topics.id))
+		.leftJoin(milestones, eq(milestones.topicId, topics.id))
+		.leftJoin(milestoneFields, eq(milestoneFields.milestoneId, milestones.id))
 		.where(eq(sections.tourId, tour.id))
 		.groupBy(sections.tourId, sections.number, sections.name)
 		.orderBy(sections.number)
@@ -60,6 +77,11 @@ export function loadTourDetail(
 		sections: summaries,
 		totalSections: summaries.length
 	};
+}
+
+/** Counts joined Milestone Field rows that satisfy one SQL condition. */
+function fieldCount(condition: SQL): SQL<number> {
+	return sql<number>`coalesce(sum(case when ${condition} then 1 else 0 end), 0)`;
 }
 
 function sectionStatus(row: {
@@ -86,7 +108,8 @@ export function loadPeople(db: SusaninDatabase, config: ApiConfig): AdminPeopleR
 		})
 		.from(accounts)
 		.leftJoin(fieldStates, eq(fieldStates.accountId, accounts.id))
-		.leftJoin(topics, eq(topics.id, fieldStates.topicId))
+		.leftJoin(milestones, eq(milestones.id, fieldStates.milestoneId))
+		.leftJoin(topics, eq(topics.id, milestones.topicId))
 		.groupBy(accounts.id)
 		.orderBy(accounts.displayName, accounts.telegramId)
 		.all();

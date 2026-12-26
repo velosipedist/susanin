@@ -70,6 +70,7 @@
 				<tr>
 					<th scope="col">Tour</th>
 					<th scope="col">Tour Alias</th>
+					<th scope="col">Admin-touched</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -81,6 +82,13 @@
 							</a>
 						</td>
 						<td><code>{tour.alias}</code></td>
+						<td>
+							{#if tour.adminTouched}
+								<span class="admin-touched">Admin-touched</span>
+							{:else}
+								<span class="muted">—</span>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
