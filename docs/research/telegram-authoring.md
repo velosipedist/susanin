@@ -5,7 +5,8 @@ Research for wayfinder ticket [#115](https://github.com/velosipedist/susanin/iss
 Webhook, FAQ and Telegram Login/OIDC documentation, plus the project's own
 decision records where the question compares a capability with Susanin's
 existing design. Access date: 2026-12-28. Telegram documentation is live and
-versioned; the Bot API page currently shows **Bot API 10.2 (July 14, 2026)**;
+versioned; the Bot API changelog currently lists **Bot API 10.5 (November 22,
+2026)** ([Bot API changelog](https://core.telegram.org/bots/api-changelog));
 numbers below are from the pages cited and Telegram notes limits may change.
 
 ## Summary of constraints and recommendations
@@ -331,6 +332,11 @@ progress step.
   possible to know whether that request succeeded or get its result**
   ([Bot API — Making requests when getting updates](https://core.telegram.org/bots/api#making-requests-when-getting-updates),
   [Bot FAQ — How can I make requests in response to updates?](https://core.telegram.org/bots/faq#how-can-i-make-requests-in-response-to-updates)).
+- The Bot API changelog adds that a webhook can use the `Retry-After` response
+  header to configure retry delay after an unsuccessful response, and that a
+  webhook returning HTTP `410 Gone` for all requests for more than **23 hours
+  successively** can be automatically removed
+  ([Bot API changelog — July 26, 2018](https://core.telegram.org/bots/api-changelog#july-26-2018)).
 - `getWebhookInfo` reports `pending_update_count`, `last_error_date`,
   `last_error_message`, `max_connections` and `allowed_updates` for monitoring
   ([Bot API — WebhookInfo](https://core.telegram.org/bots/api#webhookinfo)).
@@ -496,9 +502,11 @@ mobile WebViews, but should be treated as progressive enhancement:
    OSM servers.
 2. Detect WebGL2 at runtime before constructing the map (`MapLibre` throws
    `GPUInitializationError` when missing; Mapbox offers `mapboxgl.supported()`)
-   and provide a static map fallback (pre-rendered image or an external
-   `openLink` to a map URL). `WebApp.openLink` may be called only in response to
-   user interaction ([Bot Mini Apps — openLink](https://core.telegram.org/bots/webapps#initializing-mini-apps)).
+   and provide a fallback: a static map image, an external `openLink` to a map
+   URL, Leaflet with non-WebGL raster tiles, or MapLibre GL JS v5 (the prior
+   major with WebGL1 support) where WebGL1 is available. `WebApp.openLink` may
+   be called only in response to user interaction
+   ([Bot Mini Apps — openLink](https://core.telegram.org/bots/webapps#initializing-mini-apps)).
 3. Account for Telegram gestures and chrome: use safe-area/viewport fields,
    consider `disableVerticalSwipes()` (Bot API 7.7+) while panning a map, and
    test in full-screen and compact modes; follow Telegram's design guidance to
